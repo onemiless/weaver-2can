@@ -5641,7 +5641,7 @@ static void featureCfgLoad() {
     const bool persistedIsaSuppressionControl =
         featuresOpened && prefs.getBool("isaSuppress", false);
     const uint8_t persistedBlinkerTx = prefs.getUChar("blinkTx", 0xFFu);
-    const bool storedLab = found ? bytes[1] != 0u : prefs.getBool("lab", false);
+    const bool storedLab = found ? bytes[1] != 0u : prefs.getBool("lab", true);
     const bool storedBanned = found ? bytes[2] != 0u : prefs.getBool("banned", false);
     const bool storedDoor = found ? bytes[3] != 0u : prefs.getBool("doorCancel", false);
     const bool storedRestore = found ? bytes[4] != 0u : prefs.getBool("tlRestore", false);

@@ -355,14 +355,48 @@ static void chCanSetSubscription(uint16_t handle, bool subscribed) {
 }
 #endif
 
+#if defined(CONFIG_NIMBLE_ENABLED)
+// Connected central (phone/app) list for the dashboard, keyed like chCanSubscribers.
+struct ChCanBleClient {
+  uint32_t key;  // conn handle + 1; zero = empty slot
+  uint8_t addr[6];
+  uint32_t connectedMs;
+};
+static ChCanBleClient chCanBleClients[CONFIG_BT_NIMBLE_MAX_CONNECTIONS] = {};
+static void chCanSetClient(const ble_gap_conn_desc *desc, bool connected) {
+  if (!desc || desc->role != BLE_GAP_ROLE_SLAVE) return;  // only centrals that connected to us
+  const uint32_t key = (uint32_t)desc->conn_handle + 1;
+  portENTER_CRITICAL(&chCanBridgeMux);
+  ChCanBleClient *empty = nullptr;
+  bool found = false;
+  for (auto &slot : chCanBleClients) {
+    if (!slot.key && !empty) empty = &slot;
+    if (slot.key == key) {
+      found = true;
+      if (!connected) slot.key = 0;
+    }
+  }
+  if (connected && !found && empty) {
+    empty->key = key;
+    memcpy(empty->addr, desc->peer_id_addr.val, 6);
+    empty->connectedMs = (uint32_t)millis();
+  }
+  portEXIT_CRITICAL(&chCanBridgeMux);
+}
+#endif
+
 class ChCanBleServerCallbacks : public BLEServerCallbacks {
   void onConnect(BLEServer *server) override {
     (void)server;
     if (chCanBleConnectedCount < 255) chCanBleConnectedCount++;
   }
 #if defined(CONFIG_NIMBLE_ENABLED)
+  void onConnect(BLEServer *, ble_gap_conn_desc *desc) override {
+    chCanSetClient(desc, true);
+  }
   void onDisconnect(BLEServer *, ble_gap_conn_desc *desc) override {
     chCanSetSubscription(desc->conn_handle, false);
+    chCanSetClient(desc, false);
   }
 #endif
   void onDisconnect(BLEServer *server) override {
@@ -471,6 +505,7 @@ static void chCanBleClearServerState() {
 #if defined(CONFIG_NIMBLE_ENABLED)
   portENTER_CRITICAL(&chCanBridgeMux);
   memset(chCanSubscribers, 0, sizeof(chCanSubscribers));
+  memset(chCanBleClients, 0, sizeof(chCanBleClients));
   portEXIT_CRITICAL(&chCanBridgeMux);
 #endif
   chCanBleServer = nullptr;

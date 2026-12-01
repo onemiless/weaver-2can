@@ -13,7 +13,6 @@ for required in [
     "blinkIntent", "向左 · 原始值 2", "向右 · 原始值 3",
     "tlsscForceToggle", "panelRoad238", "road238Raw", "road238Country",
     "blindSpotLeft", "blindSpotRight", "1 级 · 原始值 1", "2 级 · 原始值 2",
-    "panelGps", "gpsLat", "gpsLon", "gpsSpeed", "gpsHeading", "gpsHdop",
     "R79 bit18", "NOA Start Wait", "Cancel Wait",
     "ISA Suppression", "isaSuppressionToggle", "/api/isa-suppression/config",
     "driverMonitoringToggle", "/api/driver-monitoring/config",

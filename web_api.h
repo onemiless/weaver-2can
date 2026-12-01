@@ -1,5 +1,7 @@
 #pragma once
 #include "text_format_arduino.h"
+#include <esp_wifi.h>
+#include <esp_netif.h>
 
 // WEB API / OTA / DASHBOARD SERVICE
 // Kept in the same translation unit to preserve proven runtime behavior.
@@ -1724,6 +1726,33 @@ static String wifiApStatusJson() {
   jw.string("ssid", wifiApJsonEscape(ssid));
   jw.boolean("passwordIsDefault", password == "12345678");
   jw.string("ip", WiFi.softAPIP().toString());
+  // Stations currently associated with the dashboard AP, with DHCP lease IPs.
+  wifi_sta_list_t staList = {};
+  esp_netif_pair_mac_ip_t pairs[ESP_WIFI_MAX_CONN_NUM] = {};
+  int staCount = 0;
+  if (esp_wifi_ap_get_sta_list(&staList) == ESP_OK) {
+    staCount = staList.num < ESP_WIFI_MAX_CONN_NUM ? staList.num : ESP_WIFI_MAX_CONN_NUM;
+    for (int i = 0; i < staCount; ++i) memcpy(pairs[i].mac, staList.sta[i].mac, 6);
+    esp_netif_t *apNetif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+    if (!apNetif || staCount == 0 ||
+        esp_netif_dhcps_get_clients_by_mac(apNetif, staCount, pairs) != ESP_OK) {
+      for (int i = 0; i < staCount; ++i) pairs[i].ip.addr = 0;
+    }
+  }
+  jw.beginArray("clients");
+  for (int i = 0; i < staCount; ++i) {
+    if (i) j += ',';
+    char mac[18], ip[16] = "";
+    const uint8_t *m = staList.sta[i].mac;
+    snprintf(mac, sizeof(mac), "%02X:%02X:%02X:%02X:%02X:%02X", m[0], m[1], m[2], m[3], m[4], m[5]);
+    if (pairs[i].ip.addr) snprintf(ip, sizeof(ip), IPSTR, IP2STR(&pairs[i].ip));
+    JsonWriterArduino cw(j);
+    cw.string("mac", mac);
+    cw.string("ip", ip);
+    cw.i32("rssi", staList.sta[i].rssi);
+    cw.finish();
+  }
+  jw.endArray();
   jw.finish();
   return j;
 }
@@ -2030,6 +2059,34 @@ static String chCanBridgeStatusJson() {
   jw.u32("maxIds", CH_CAN_BRIDGE_MAX_IDS);
   jw.u32("maxObserved", CH_CAN_BRIDGE_MAX_OBSERVED);
   jw.u32("observedOverflow", observedOverflow);
+  jw.beginArray("clients");
+#if defined(CONFIG_NIMBLE_ENABLED)
+  {
+    ChCanBleClient clients[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
+    uint32_t subs[CONFIG_BT_NIMBLE_MAX_CONNECTIONS];
+    portENTER_CRITICAL(&chCanBridgeMux);
+    memcpy(clients, chCanBleClients, sizeof(clients));
+    memcpy(subs, chCanSubscribers, sizeof(subs));
+    portEXIT_CRITICAL(&chCanBridgeMux);
+    bool firstClient = true;
+    for (const auto &c : clients) {
+      if (!c.key) continue;
+      bool sub = false;
+      for (uint32_t k : subs) sub = sub || k == c.key;
+      if (!firstClient) j += ',';
+      firstClient = false;
+      char addr[18];
+      snprintf(addr, sizeof(addr), "%02X:%02X:%02X:%02X:%02X:%02X",
+               c.addr[5], c.addr[4], c.addr[3], c.addr[2], c.addr[1], c.addr[0]);
+      JsonWriterArduino cw(j);
+      cw.string("address", addr);
+      cw.boolean("subscribed", sub);
+      cw.u32("connectedMs", now - c.connectedMs);
+      cw.finish();
+    }
+  }
+#endif
+  jw.endArray();
   jw.beginArray("filters");
   for (uint8_t i = 0; i < count; ++i) {
     if (i) j += ',';

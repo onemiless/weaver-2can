@@ -28,11 +28,8 @@ class GpsChCanContractTest(unittest.TestCase):
         self.assertIn('jw.u32("positionId", gpsPositionId);', web)
         self.assertIn('jw.u32("speedId", gpsSpeedId);', web)
         self.assertIn('jw.boolean("accuracyValid", gpsPosition.accuracyValid);', web)
-        self.assertIn('id="gpsPosTitle"', dash)
-        self.assertIn('id="gpsSpeedTitle"', dash)
-        self.assertIn("s.positionValid&&s.accuracyValid", dash)
-        self.assertIn("0x04F 经纬度/精度", dash)
-        self.assertIn("0x2F8 速度/航向", dash)
+        # The GPS dashboard panel was retired; /api/gps/stats remains.
+        self.assertNotIn('id="panelGps"', dash)
 
     def test_non_ch_gps_ids_are_not_mislabelled(self):
         pure = (ROOT / "ch_can_bridge_pure.h").read_text()

@@ -15,8 +15,8 @@ ino = ino_files[0].read_text(encoding='utf-8')
 for token in ('PEDAL_MAP_RAW_STOCK', 'requestPedalMapMode', 'pedalMapClearSessionOnParkTransition'):
     assert token in logic, f'missing runtime session symbol {token}'
 assert 'S3XY_ACTION_PERFORMANCE_MODE' in ble
-assert 'performance_mode' in ble and 'performance_mode' in html
-assert 'Acceleration Mode Toggle' in ble and 'accel_mode_toggle' in html
+assert 'performance_mode' in ble  # S3XY action UI retired from dashboard
+assert 'Acceleration Mode Toggle' in ble
 
 # LAB direct selection + dedicated Performance button.
 for token in ('Pedal Response', 'pedalMapSelect', 'pedalMapPerformance'):

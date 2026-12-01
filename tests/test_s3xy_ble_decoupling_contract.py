@@ -31,10 +31,8 @@ class S3xyBleDecouplingContractTest(unittest.TestCase):
         master = master.split("window.__applyS3xyMaster=applyS3xyMaster;", 1)[0]
         self.assertIn("v?'/api/s3xy/bluetooth-enable':'/api/s3xy/bluetooth-disable'", master)
         self.assertNotIn("/api/features/s3xy", master)
-        feature = dash.split("q('s3xyFeatureToggle').onchange=", 1)[1]
-        feature = feature.split("q('bannedCarToggle')", 1)[0]
-        self.assertIn("/api/features/s3xy?enabled=", feature)
-        self.assertNotIn("applyS3xyMaster", feature)
+        # S3XY feature toggle UI was retired with the Devices page.
+        self.assertNotIn("s3xyFeatureToggle", dash)
         self.assertNotIn("q('s3MasterToggle')).checked=s3xyEnabled", dash)
 
 

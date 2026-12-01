@@ -104,10 +104,9 @@ class DashboardProfilesContracts(unittest.TestCase):
         assert 'body.t2-2027 .bottomnav.labHidden,body.t2-2027 .bottomnav.devicesHidden' in DASH
         assert 'body.t2-2027 .hiddenByProfile' in DASH
 
-        # Empty S3XY registry remains a normal user-facing state.
-        assert "if(!devs.length){line.textContent='Ready to add an S3XY Button'" in DASH
-        assert 'No paired S3XY buttons.<br>Tap + Add Button to get started.' in DASH
-        assert 'Bluetooth is off.<br>Saved button settings remain preserved.' in DASH
+        # The S3XY Devices page was retired; Bluetooth lives on the Wireless page.
+        assert 'data-page="devices"' not in DASH and 'id="panelPair"' not in DASH
+        assert '<main class="page" data-page="wireless">' in DASH and 'id="bleClientList"' in DASH
 
         print('dashboard profile/BLE visibility regression checks passed')
 

@@ -22,7 +22,7 @@ assert 'tlsscBlockInNoa' in api and 'tlsscBlockInNoa' in html
 for token in ('S3XY_ACTION_TLSSC_TOGGLE', 'S3XY_ACTION_AUTO_BLINKER_TOGGLE'):
     assert token in ble, f'missing S3XY action {token}'
 for code in ('tlssc_toggle', 'auto_blinker_toggle'):
-    assert code in ble and code in html, f'missing S3XY action code {code}'
+    assert code in ble, f'missing S3XY action code {code}'  # dashboard S3XY UI retired
 
 # AP Pedal / Regen Profile still forces CHILL on 0x334. Regen target/topology support is
 # covered by the newer v3.6b7 contract.

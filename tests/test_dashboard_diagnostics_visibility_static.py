@@ -6,7 +6,7 @@ root = Path(__file__).resolve().parents[1]
 dashboard = (root / "dashboard_source.html").read_text()
 
 assert 'id="diagBleLabel"' in dashboard
-render = re.search(r"function renderDevices\(s\)\{(.*?)\nfunction ", dashboard, re.S)
+render = re.search(r"function renderBluetooth\(s\)\{(.*?)\n(?:function |let )", dashboard, re.S)
 assert render
 body = render.group(1)
 assert "diagBleLabel" in body and "diagBleCard" in body
