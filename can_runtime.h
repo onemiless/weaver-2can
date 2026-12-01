@@ -457,7 +457,6 @@ static void canTaskMcp(void* arg) {
       if (partyId == (activeProfileIsModelS2017() ? 0x218u : UI_CHASSIS_CONTROL_ID) && rxf.can_dlc >= 8)
         uiAutoLaneChangeObserveAndInjectCanA(rxf);
       if (activeProfileIsModelS2017() && partyId == 0x331u && rxf.can_dlc == 8u) {
-        tlsscRestoreBootHoldObserveReal(rxf.can_dlc, rxf.data);
         twai_message_t stock = {}; // Payload container; Restore TX uses CAN A.
         stock.identifier = 0x331u;
         stock.data_length_code = 8u;
@@ -540,7 +539,6 @@ static void canTaskMcp(void* arg) {
                                      (uint32_t)millis());
     if (activeProfileIsModelS2017()) {
       r79TransportTick();
-      tlsscRestoreBootHoldTick();
     }
     continuousApService(ContApRoute::BodyA);
     tsl9InputServiceCanA();
@@ -584,7 +582,6 @@ static void canTaskMcp(void* arg) {
                         eflg, consecutive);
           invalidateCanTxStateForCanARecovery();
           if (!mcpReinit()) requestCanSubsystemRestart(CAN_SUP_HARD_STALE, CAN_REC_MCP_REINIT_FAIL);
-          else if (activeProfileIsModelS2017()) tlsscRestoreBootHoldOnBusRecovery();
         }
       } else if (consecutive > 0 || (eflg & (MCP2515::EFLG_TXWAR | MCP2515::EFLG_RXWAR))) {
         mcpState = 1; // Warning
@@ -885,7 +882,7 @@ static void canTaskTwai(void* arg) {
             canTwaiRestartOkCount++;
             canTwaiResetErrorAlertWindow();
             twaiReady = true;
-            tlsscRestoreBootHoldOnBusRecovery();
+            if (tlsscRestoreBootHoldSupported()) tlsscRestoreBootHoldOnBusRecovery();
             T2CAN_SERIAL_PRINTLN("[CAN B] TWAI recovery complete -> restarted");
           } else {
             canTwaiRestartFailCount++;

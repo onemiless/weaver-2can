@@ -4298,19 +4298,25 @@ static void doInjectTlsscRestore(const twai_message_t &src) {
     else __atomic_add_fetch(&tlsscRestoreTxFail, 1u, __ATOMIC_RELAXED);
 }
 
-// ── TLSSC Restore (0x331) Reboot Protection ──
+// ── TLSSC Restore (0x331) Reboot Protection (Standard 3/Y CAN B Chassis) ──
 // Single-shot NVS cache of a real vehicle 0x331 frame, with 10 Hz replay up to
 // 60 s (600 frames) on boot, bus recovery, or >15 s real-0x331 silence, and
 // immediate backoff once real/bench 0x331 frames resume.
 static portMUX_TYPE tlsscRestoreHoldMux = portMUX_INITIALIZER_UNLOCKED;
 static TlsscRestoreBootHoldPure tlsscRestoreBootHold = {};
 
+static bool tlsscRestoreBootHoldSupported() {
+  return !activeProfileIsModelS2017() &&
+      activeProfileTlsscRestoreSupported() &&
+      activeCanBIsChassis();
+}
+
 static void tlsscRestoreBootHoldLoadAndArmOnBoot() {
   uint8_t blob[TLSSC_RESTORE_CACHE_BLOB_SIZE_PURE] = {};
   bool found = false;
   uint8_t dlc = 0u;
   uint8_t data[8] = {};
-  const bool loaded = activeProfileTlsscRestoreSupported() &&
+  const bool loaded = tlsscRestoreBootHoldSupported() &&
       nvsCheckedReadBlob("features", "tlRst331", blob, sizeof(blob), found) &&
       found &&
       tlsscRestoreCacheDecodePure(blob, activeVehicleProfile, dlc, data);
@@ -4328,7 +4334,7 @@ static void tlsscRestoreBootHoldLoadAndArmOnBoot() {
 }
 
 static void tlsscRestoreBootHoldObserveReal(uint8_t dlc, const uint8_t *data) {
-  if (!activeProfileTlsscRestoreSupported()) return;
+  if (!tlsscRestoreBootHoldSupported()) return;
   if (!data || dlc < 1u || dlc > 8u) return;
   const uint32_t now = (uint32_t)millis();
   portENTER_CRITICAL(&tlsscRestoreHoldMux);
@@ -4338,7 +4344,7 @@ static void tlsscRestoreBootHoldObserveReal(uint8_t dlc, const uint8_t *data) {
 }
 
 static void tlsscRestoreBootHoldOnBusRecovery() {
-  if (!activeProfileTlsscRestoreSupported() || !tlsscRestoreEnabled) return;
+  if (!tlsscRestoreBootHoldSupported() || !tlsscRestoreEnabled) return;
   const uint32_t now = (uint32_t)millis();
   portENTER_CRITICAL(&tlsscRestoreHoldMux);
   (void)tlsscRestoreBootHoldArmPure(
@@ -4354,7 +4360,7 @@ static void tlsscRestoreBootHoldSyncEnabled(bool enabled) {
 }
 
 static void tlsscRestoreBootHoldPersistService() {
-  if (!activeProfileTlsscRestoreSupported()) return;
+  if (!tlsscRestoreBootHoldSupported()) return;
   uint8_t dlc = 0u;
   uint8_t data[8] = {};
   bool shouldWrite = false;
@@ -4394,14 +4400,15 @@ static void tlsscRestoreBootHoldPersistService() {
 }
 
 static esp_err_t tlsscRestoreBootHoldTransmitGuarded(
-    uint8_t dlc, const uint8_t data[8], uint32_t expectedRealRxMs,
-    bool expectedSeenReal) {
+    uint8_t dlc, const uint8_t data[8], uint32_t txEpoch,
+    uint32_t expectedRealRxMs, bool expectedSeenReal) {
   if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE)
     return ESP_ERR_TIMEOUT;
   esp_err_t err = ESP_ERR_INVALID_STATE;
   bool stillAllowed = !canTxAdministrativeHold && !canUsbPassive() &&
-      activeProfileTlsscRestoreSupported() && tlsscRestoreEnabled &&
-      vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology);
+      tlsscRestoreBootHoldSupported() && tlsscRestoreEnabled && twaiReady &&
+      vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology) &&
+      canTxBarrierAllowsMaskedPure(canTxBarrierState, txEpoch, CAN_TX_FRESH_VH);
   if (stillAllowed) {
     portENTER_CRITICAL(&tlsscRestoreHoldMux);
     // Abort immediately if a real/bench 0x331 frame arrived while taking lock.
@@ -4411,40 +4418,28 @@ static esp_err_t tlsscRestoreBootHoldTransmitGuarded(
     }
     portEXIT_CRITICAL(&tlsscRestoreHoldMux);
   }
-  if (stillAllowed) {
-    if (activeProfileIsModelS2017()) {
-      if (mcpReady) {
-        struct can_frame out = {};
-        out.can_id = 0x331u;
-        out.can_dlc = dlc;
-        memcpy(out.data, data, dlc);
-        const MCP2515::ERROR mcpErr = Can_A.sendMessage(&out);
-        const bool ok = mcpErr == MCP2515::ERROR_OK;
-        canATraceRecordTx(&out, ok ? MCP_TX_OK : MCP_TX_SEND_ERROR, mcpErr,
-                          CAN_TX_TRACE_SOURCE_DEFAULT);
-        if (ok) { mcpTxOk++; mcpTxFailConsecutive = 0; }
-        else { mcpTxFail++; if (mcpTxFailConsecutive < 255u) mcpTxFailConsecutive++; }
-        err = ok ? ESP_OK : ESP_FAIL;
-      }
-    } else if (twaiReady && activeCanBIsChassis() && twaiNonSummonAdmissionOpen()) {
-      twai_message_t out = {};
-      out.identifier = 0x331u;
-      out.data_length_code = dlc;
-      out.flags = 0;
-      memcpy(out.data, data, dlc);
-      err = twai_transmit(&out, pdMS_TO_TICKS(5));
-      canBTraceRecordTx(&out, err);
-      chCanBridgeObserveTx(out.identifier, 0, out.data_length_code, out.data, (int)err);
-    }
+  if (stillAllowed && twaiNonSummonAdmissionOpen()) {
+    twai_message_t out = {};
+    out.identifier = 0x331u;
+    out.data_length_code = dlc;
+    out.flags = 0;
+    memcpy(out.data, data, dlc);
+    err = twai_transmit(&out, pdMS_TO_TICKS(5));
+    canBTraceRecordTx(&out, err);
+    chCanBridgeObserveTx(out.identifier, 0, out.data_length_code, out.data, (int)err);
   }
   xSemaphoreGive(canTxBarrierMutex);
   return err;
 }
 
 static void tlsscRestoreBootHoldTick() {
-  if (!activeProfileTlsscRestoreSupported() || canUsbPassive()) return;
+  if (!tlsscRestoreBootHoldSupported() || canUsbPassive()) return;
   const uint32_t now = (uint32_t)millis();
   const bool enabled = tlsscRestoreEnabled && !canTxAdministrativeHold;
+  const uint32_t txEpoch = canTxEpochSnapshot();
+  const bool busFresh = twaiReady && txEpoch != 0u &&
+      ((__atomic_load_n(&canTxFreshMaskFast, __ATOMIC_ACQUIRE) & CAN_TX_FRESH_VH) ==
+       CAN_TX_FRESH_VH);
   uint8_t dlc = 0u;
   uint8_t data[8] = {};
   uint32_t expectedRealRxMs = 0u;
@@ -4454,12 +4449,12 @@ static void tlsscRestoreBootHoldTick() {
   expectedSeenReal = tlsscRestoreBootHold.seenRealFrame;
   expectedRealRxMs = tlsscRestoreBootHold.lastRealRxMs;
   shouldTx = tlsscRestoreBootHoldStepPure(
-      tlsscRestoreBootHold, now, enabled, dlc, data);
+      tlsscRestoreBootHold, now, enabled, dlc, data, busFresh);
   portEXIT_CRITICAL(&tlsscRestoreHoldMux);
   if (!shouldTx) return;
 
   const esp_err_t err = tlsscRestoreBootHoldTransmitGuarded(
-      dlc, data, expectedRealRxMs, expectedSeenReal);
+      dlc, data, txEpoch, expectedRealRxMs, expectedSeenReal);
   __atomic_store_n(&tlsscRestoreLastError, err, __ATOMIC_RELAXED);
   __atomic_store_n(&tlsscRestoreLastTxMs, now, __ATOMIC_RELAXED);
   if (err == ESP_OK) __atomic_add_fetch(&tlsscRestoreTxOk, 1u, __ATOMIC_RELAXED);

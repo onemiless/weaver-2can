@@ -250,6 +250,7 @@ static bool lab3f8AnyOverrideSelected();
 static void injectDriverAssistControl(const twai_message_t &src);
 static bool injectUlcSnooze3fdMux1(const twai_message_t &src);
 static void doInjectTlsscRestore(const twai_message_t &src);
+static bool tlsscRestoreBootHoldSupported();
 static void tlsscRestoreBootHoldLoadAndArmOnBoot();
 static void tlsscRestoreBootHoldObserveReal(uint8_t dlc, const uint8_t *data);
 static void tlsscRestoreBootHoldOnBusRecovery();

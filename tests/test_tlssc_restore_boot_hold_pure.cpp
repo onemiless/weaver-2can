@@ -124,9 +124,77 @@ static void testBenchResumeImmediateBackoffAndSilenceTrigger() {
   assert(!tlsscRestoreBootHoldStepPure(st, 125100u, false, dlc, out));
 }
 
+static void testBusRecoveryConsumesSilenceTrigger() {
+  TlsscRestoreBootHoldPure st = {};
+  const uint8_t frame[6] = {0x80, 0x01, 0x02, 0x03, 0x04, 0x05};
+
+  // Receive one real 0x331 frame -> silence trigger is armed.
+  assert(!tlsscRestoreBootHoldObserveRealFramePure(st, 6u, frame, 1000u));
+  assert(st.seenRealFrame && st.silenceTriggerArmed);
+
+  // Bus recovery arms one 60 s / 600-frame window and consumes silenceTriggerArmed.
+  assert(tlsscRestoreBootHoldArmPure(
+      st, TLSSC_RESTORE_HOLD_TRIGGER_BUS_RECOVERY, 2000u, true));
+  assert(!st.silenceTriggerArmed);
+  assert(st.holdWindowCount == 1u);
+
+  uint8_t dlc = 0u;
+  uint8_t out[8] = {};
+  uint32_t sent = 0u;
+  // Step for 150 s with no new real 0x331 frames: must send strictly 1 window
+  // (600 frames / 60 s), NOT a second silence-triggered window (1,200 frames).
+  for (uint32_t t = 2000u; t <= 152000u; t += 10u) {
+    if (tlsscRestoreBootHoldStepPure(st, t, true, dlc, out, true)) {
+      sent++;
+    }
+  }
+  assert(sent == TLSSC_RESTORE_HOLD_MAX_FRAMES_PURE);
+  assert(st.holdWindowCount == 1u);
+  assert(!st.active);
+
+  // Only after a new real 0x331 arrives may >15 s silence trigger again.
+  assert(!tlsscRestoreBootHoldObserveRealFramePure(st, 6u, frame, 160000u));
+  assert(st.silenceTriggerArmed);
+  assert(!tlsscRestoreBootHoldStepPure(st, 175000u, true, dlc, out, true));
+  assert(tlsscRestoreBootHoldStepPure(st, 175001u, true, dlc, out, true));
+  assert(st.triggerReason == TLSSC_RESTORE_HOLD_TRIGGER_SILENCE);
+  assert(st.holdWindowCount == 2u);
+}
+
+static void testBusNotFreshBlocksReplayAndPreservesWindow() {
+  TlsscRestoreBootHoldPure st = {};
+  const uint8_t frame[6] = {0x40, 0x11, 0x22, 0x33, 0x44, 0x55};
+  tlsscRestoreBootHoldLoadCachePure(st, 6u, frame);
+  assert(tlsscRestoreBootHoldArmPure(
+      st, TLSSC_RESTORE_HOLD_TRIGGER_BUS_RECOVERY, 1000u, true));
+
+  uint8_t dlc = 0u;
+  uint8_t out[8] = {};
+  // Bus controller ready, but no fresh CAN B frame yet for 75 s (>60 s):
+  // must emit 0 frames and keep the 60 s / 600-frame window preserved.
+  for (uint32_t t = 1000u; t <= 76000u; t += 100u) {
+    assert(!tlsscRestoreBootHoldStepPure(st, t, true, dlc, out, false));
+  }
+  assert(st.active && st.framesSent == 0u);
+
+  // Once CAN B receives any fresh frame (busReady=true), full 600-frame
+  // 10 Hz replay executes starting at t=76100 ms.
+  uint32_t sent = 0u;
+  for (uint32_t t = 76100u; t <= 145000u; t += 10u) {
+    if (tlsscRestoreBootHoldStepPure(st, t, true, dlc, out, true)) {
+      sent++;
+      assert(out[0] == 0x5Bu);
+    }
+  }
+  assert(sent == TLSSC_RESTORE_HOLD_MAX_FRAMES_PURE);
+  assert(!st.active);
+}
+
 int main() {
   testCacheCodecAndProfileIsolation();
   testSingleShotNvsAndBoot60sLimit();
   testBenchResumeImmediateBackoffAndSilenceTrigger();
+  testBusRecoveryConsumesSilenceTrigger();
+  testBusNotFreshBlocksReplayAndPreservesWindow();
   return 0;
 }

@@ -104,9 +104,9 @@ static inline bool tlsscRestoreBootHoldArmPure(
   state.nextTxMs = nowMs;
   state.framesSent = 0u;
   state.holdWindowCount++;
-  if (trigger == TLSSC_RESTORE_HOLD_TRIGGER_SILENCE) {
-    state.silenceTriggerArmed = false;
-  }
+  // Any armed replay window consumes the silence trigger until a new real
+  // 0x331 frame arrives, preventing back-to-back recovery + silence windows.
+  state.silenceTriggerArmed = false;
   return true;
 }
 
@@ -144,10 +144,20 @@ static inline bool tlsscRestoreBootHoldObserveRealFramePure(
 
 static inline bool tlsscRestoreBootHoldStepPure(
     TlsscRestoreBootHoldPure &state, uint32_t nowMs, bool enabled,
-    uint8_t &dlcOut, uint8_t dataOut[8]) {
+    uint8_t &dlcOut, uint8_t dataOut[8], bool busReady = true) {
   if (!enabled || !state.cacheValid || state.cacheDlc < 1u ||
       state.cacheDlc > 8u) {
     state.active = false;
+    return false;
+  }
+
+  if (!busReady) {
+    // Do not burn the 60 s / 600-frame budget before CAN B sees its first
+    // fresh frame in this boot/recovery epoch.
+    if (state.active && state.framesSent == 0u) {
+      state.windowStartMs = nowMs;
+      state.nextTxMs = nowMs;
+    }
     return false;
   }
 
@@ -159,6 +169,10 @@ static inline bool tlsscRestoreBootHoldStepPure(
           state, TLSSC_RESTORE_HOLD_TRIGGER_SILENCE, nowMs, true);
     }
     if (!state.active) return false;
+  }
+
+  if (state.framesSent == 0u) {
+    state.windowStartMs = nowMs;
   }
 
   if (state.framesSent >= TLSSC_RESTORE_HOLD_MAX_FRAMES_PURE ||
