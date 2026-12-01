@@ -129,7 +129,7 @@ body.t2-2027 .page:is([data-page="forward"],[data-page="wireless"]) .settingTogg
 body.t2-2027 .page[data-page="wireless"] .detailRow{min-height:64px;padding:12px 18px}
 .clientAddr{font-family:"Geist Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
 .fwdRow{align-items:flex-start!important}.fwdRow .listdesc{white-space:normal}.fwdData{word-break:break-all;font-family:"Geist Mono",ui-monospace,monospace}
-.fwdActions{display:flex;align-items:center;gap:12px;flex:0 0 auto}.fwdRemove{color:var(--red);font-size:12px}
+.fwdRemove,body.t2-2027 .fwdRow .fwdRemove{display:block;color:var(--muted);font-size:12px;font-weight:600;padding:5px 0 0;opacity:.75}.fwdData:empty,.fwdRow [data-chcan-meta]:empty{display:none}
 .fwdAdd{flex:0 0 auto;padding:9px 16px;font-size:12px}.fwdAdd:disabled{opacity:.4}
 .fwdProto{margin-top:14px}.fwdProto summary{list-style:none;cursor:pointer;font-size:12px;opacity:.72;padding:8px 5px;display:flex;justify-content:space-between}
 body.t2-2027 .bottomnav .navbtn{padding:0 12px;min-width:0}
@@ -689,7 +689,7 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <div class="listrow clickable modelSMenuHidden" data-panel="panelVisionControl"><div><div class="listkey">Visual Speed Control</div><div class="listdesc">Request visual speed control off.</div></div><div class="rowRight"><span class="value" id="visionControlRowState">OFF</span><span class="chev">›</span></div></div>
 <div class="listrow clickable" data-panel="panelBlink" id="blinkSettingsRow"><div><div class="listkey">Auto Blinker</div><div class="listdesc" id="setBlinkDesc">Signal automatically for NOA lane changes.</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelTlssc"><div><div class="listkey">TLSSC</div><div class="listdesc">Request traffic-light and stop-sign control during AP.</div></div><span class="chev">›</span></div>
-<div class="listrow clickable" data-panel="panelLabAutoLaneChange"><div><div class="listkey">Auto Lane Change Enable</div><div class="listdesc">Experimental auto lane change for standard AP</div></div><div class="rowRight"><span class="value">EXP</span><span class="chev">›</span></div></div>
+<div class="listrow clickable" data-panel="panelLabAutoLaneChange"><div><div class="listkey">Auto Lane Change Enable</div><div class="listdesc">标准 AP 自动变道（实验）</div></div><span class="chev">›</span></div>
 <div class="listrow clickable modelSMenuHidden" data-panel="panelPedalMap" id="pedalMapSettingsRow"><div><div class="listkey">Pedal Response</div><div class="listdesc" id="pedalMapSettingsDesc">Change acceleration response for this drive.</div></div><span class="chev">›</span></div>
 <div class="listrow clickable modelSMenuHidden" data-panel="panelApDriveProfile" id="apDriveProfileSettingsRow"><div><div class="listkey">AP Accel / Regen</div><div class="listdesc" id="apDriveProfileDesc">Use Chill acceleration and chosen regen during AP.</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelBatteryPreheat" id="batteryPreheatSettingsRow"><div><div class="listkey">Battery Preheating</div><div class="listdesc">Preheat the battery and view thermal status.</div></div><span class="chev">›</span></div>
@@ -709,7 +709,7 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <main class="page" data-page="forward">
 <div class="pageTitle">无线转发</div><div class="pageSub">选择 CH CAN（CAN B）报文，通过蓝牙转发给已订阅的客户端。</div>
 <section class="card">
-<div class="settingToggleRow"><div><div class="listkey">CH CAN → Bluetooth</div><div class="listdesc">仅通过蓝牙发送下方已开启的 CH CAN（CAN B）接收帧。</div></div><label class="toggle"><input id="chCanBridgeToggle" type="checkbox"/><span class="track"></span></label></div>
+<div class="settingToggleRow"><div><div class="listkey">CH CAN → 蓝牙转发</div><div class="listdesc">仅通过蓝牙发送下方已开启的 CH CAN（CAN B）接收帧。</div></div><label class="toggle"><input id="chCanBridgeToggle" type="checkbox"/><span class="track"></span></label></div>
 <div class="body"><div class="r"><span class="rk2">客户端 / Notify 订阅</span><span id="chCanState">—</span></div><div class="r"><span class="rk2">已发送 / 丢弃 / 队列</span><span id="chCanStats">—</span></div></div>
 </section>
 <div class="sectionhead"><div class="sectiontitle">添加报文</div></div>
@@ -725,20 +725,19 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <main class="page" data-page="wireless">
 <div class="pageTitle">无线</div><div class="pageSub">蓝牙与 Wi-Fi 接入点，以及当前连接的客户端。</div>
 <div class="sectionhead"><div class="sectiontitle">蓝牙</div><div class="sectionnote" id="bleClientCount">—</div></div>
-<section class="card" id="wirelessOverviewCard"><div class="detailRow"><div><div class="detailLeft">蓝牙</div><div class="detailSub">关闭后无线转发也会停止。</div></div><div style="display:flex;align-items:center;gap:9px"><span class="wirelessStatus" id="s3MasterState">—</span><label class="toggle"><input id="s3MasterToggle" type="checkbox"/><span class="track"></span></label></div></div></section>
-<section class="card"><div class="fieldgrid"><div class="field full"><label>蓝牙设备名称</label><div style="display:flex;align-items:center;gap:8px"><input autocomplete="off" id="chCanName" maxlength="23" placeholder="T2CAN-CH" style="min-width:0;flex:1" type="text"/><button class="textbtn" id="chCanNameApply" style="flex:0 0 auto" type="button">保存</button></div></div></div></section>
+<section class="card" id="wirelessOverviewCard"><div class="detailRow"><div><div class="detailLeft">蓝牙</div><div class="detailSub">关闭后无线转发也会停止。</div></div><label class="toggle"><input id="s3MasterToggle" type="checkbox"/><span class="track"></span></label></div><div class="fieldgrid"><div class="field full"><label>蓝牙设备名称</label><div style="display:flex;align-items:center;gap:8px"><input autocomplete="off" id="chCanName" maxlength="23" placeholder="T2CAN-CH" style="min-width:0;flex:1" type="text"/><button class="textbtn" id="chCanNameApply" style="flex:0 0 auto" type="button">保存</button></div></div></div></section>
 <div class="detailSectionLabel">已连接的蓝牙客户端</div>
 <section class="card"><div id="bleClientList"><div class="empty">暂无蓝牙客户端连接</div></div></section>
 <div class="sectionhead"><div class="sectiontitle">Wi-Fi</div><div class="sectionnote" id="wifiClientCount">—</div></div>
-<section class="card"><div class="detailRow"><div><div class="detailLeft">接入点</div><div class="detailSub" id="wifiStatusSub">Dashboard access point</div></div><span class="detailValue good" id="wirelessWifiState">ON</span></div></section>
+<section class="card"><div class="detailRow"><div><div class="detailLeft">接入点</div><div class="detailSub" id="wifiStatusSub">仪表盘接入点</div></div><span class="detailValue good" id="wirelessWifiState">ON</span></div></section>
 <div class="detailSectionLabel">已连接的 Wi-Fi 客户端</div>
 <section class="card"><div id="wifiClientList"><div class="empty">暂无 Wi-Fi 客户端</div></div></section>
 <div class="detailSectionLabel">WI-FI 设置</div>
-<section class="card"><div class="fieldgrid"><div class="field full"><label>WI-FI NAME (SSID)</label><input autocomplete="off" id="wifiSsid" maxlength="32" placeholder="T2CAN-XXXX" type="text"/></div><div class="field full"><label>新密码 · 留空则保持当前密码</label><div style="display:flex;align-items:center;gap:8px"><input autocomplete="new-password" id="wifiPassword" maxlength="63" minlength="8" placeholder="Leave blank to keep current password" style="min-width:0;flex:1" type="password"/><button class="textbtn" id="wifiPasswordToggle" style="flex:0 0 auto;padding:5px" type="button">Show</button></div></div></div><div class="controlgrid"><button class="btn primary" id="wifiApply" style="grid-column:1/-1">Apply Wi-Fi Settings</button></div></section>
-<div class="softNote" id="wifiPasswordHint">Wi-Fi 设置保存在 NVS，重置功能时保留。应用后仅重启接入点，不影响 CAN、BLE 或 MCU。若未自动加入，请手动连接新 Wi-Fi。</div>
-<div class="detailSectionLabel">BLUETOOTH DATA</div>
-<section class="card"><div class="detailRow clickable destructiveRow" id="s3ResetAll"><div><div class="detailLeft">Reset Bluetooth Data</div><div class="detailSub">清除所有 BLE 绑定和缓存数据，然后重启 T-2CAN。</div></div><span class="chev">›</span></div></section>
-<div class="softNote">蓝牙主机和全局自动连接设置会保留。必须开启蓝牙才能完全清除控制器的 BLE 绑定数据库。</div>
+<section class="card"><div class="fieldgrid"><div class="field full"><label>Wi-Fi 名称（SSID）</label><input autocomplete="off" id="wifiSsid" maxlength="32" placeholder="T2CAN-XXXX" type="text"/></div><div class="field full"><label>新密码 · 留空则保持当前密码</label><div style="display:flex;align-items:center;gap:8px"><input autocomplete="new-password" id="wifiPassword" maxlength="63" minlength="8" placeholder="Leave blank to keep current password" style="min-width:0;flex:1" type="password"/><button class="textbtn" id="wifiPasswordToggle" style="flex:0 0 auto;padding:5px" type="button">Show</button></div></div></div><div class="controlgrid"><button class="btn primary" id="wifiApply" style="grid-column:1/-1">Apply Wi-Fi Settings</button></div></section>
+<div class="softNote" id="wifiPasswordHint">保存后只重启接入点，不影响 CAN 和蓝牙；如未自动重连，请手动连接新 Wi-Fi。</div>
+<div class="detailSectionLabel">蓝牙数据</div>
+<section class="card"><div class="detailRow clickable destructiveRow" id="s3ResetAll"><div><div class="detailLeft">清除蓝牙数据</div><div class="detailSub">清除所有 BLE 绑定和缓存数据，然后重启 T-2CAN。</div></div><span class="chev">›</span></div></section>
+<div class="softNote">蓝牙开关会保留。需开启蓝牙才能完全清除 BLE 绑定。</div>
 </main>
 <main class="page" data-page="system">
 <div class="pageTitle">系统</div><div class="pageSub">固件、显示、诊断与维护。</div>
@@ -759,7 +758,7 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <div class="listrow clickable" id="rebootRow"><div><div class="listkey">Reboot T-2CAN</div><div class="listdesc">Restart controller</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" id="resetSettingsBtn"><div><div class="listkey">Reset Feature Settings</div><div class="listdesc">重置功能 · 保留车型和连接</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" id="resetNvsKeepBleBtn"><div><div class="listkey">重置设置 · 保留蓝牙</div><div class="listdesc">重置车型、Wi-Fi 和功能 · 保留蓝牙绑定数据</div></div><span class="chev">›</span></div>
-<div class="listrow clickable" id="factoryResetBtn"><div><div class="listkey nvsDanger">Factory Reset</div><div class="listdesc">清除所有设置、Wi-Fi 和已配对按钮</div></div><span class="chev">›</span></div>
+<div class="listrow clickable" id="factoryResetBtn"><div><div class="listkey nvsDanger">Factory Reset</div><div class="listdesc">清除所有设置、Wi-Fi 和蓝牙数据</div></div><span class="chev">›</span></div>
 </section>
 <div class="sectionhead"><div class="sectiontitle">服务</div></div>
 <section class="card" id="serviceModeSettingsCard"><div class="listrow clickable" data-panel="panelServiceModeSettings" id="serviceModeSettingsRow"><div><div class="listkey">Service mode</div><div class="listdesc">Service Mode entry and TLSSC Restore.</div></div><span class="chev">›</span></div></section>
@@ -1232,14 +1231,14 @@ function forceHomeTop(){showPage('home');window.scrollTo({top:0,behavior:'auto'}
 async function reconnectProbe(){const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),1100);try{const r=await fetch('/api/profile/status?probe='+Date.now(),{cache:'no-store',signal:ctl.signal});return r.ok}catch(e){return false}finally{clearTimeout(timer)}}
 async function waitForT2CanReconnect(opts={}){const seq=++reconnectWatchSeq,start=Date.now(),minWait=Number(opts.minWaitMs)||2200;showReconnectScreen(opts.title||'Reconnecting to T-2CAN',opts.sub||'If Wi-Fi Auto-Join is disabled, reconnect to the T-2CAN access point manually.\nThis page will resume automatically.',opts.phase||'rebooting');for(;;){if(seq!==reconnectWatchSeq)return;await new Promise(r=>setTimeout(r,900));const up=await reconnectProbe();if(!up){setConn(false);continue}if(Date.now()-start<minWait)continue;if('scrollRestoration' in history)history.scrollRestoration='manual';location.replace('/?resume='+Date.now()+(opts.otaSuccess?'&ota=1':''));return}}
 window.waitForT2CanReconnect=waitForT2CanReconnect;
-async function fetchWifi(force=false){try{const w=await jget('/api/wifi/status'),clients=w.clients||[];$('wirelessWifiState').textContent='ON · '+w.ssid;$('wifiStatusSub').textContent=(w.ip||'192.168.4.1')+' · 仪表盘接入点';$('wifiClientCount').textContent=clients.length+' 个客户端';$('wifiClientList').innerHTML=clients.length?clients.map(c=>`<div class="detailRow"><div><div class="detailLeft clientAddr">${esc(c.ip||'等待 DHCP')}</div><div class="detailSub">${esc(c.mac)}</div></div><span class="detailValue">${Number.isFinite(Number(c.rssi))&&c.rssi!==0?c.rssi+' dBm':'—'}</span></div>`).join(''):'<div class="empty">暂无 Wi-Fi 客户端</div>';if($('wifiPasswordHint'))$('wifiPasswordHint').textContent=(w.passwordIsDefault?'DEFAULT PASSWORD · CHANGE RECOMMENDED. ':'')+'Wi-Fi settings are saved in NVS and preserved by Reset Feature Settings. Applying a change restarts only the access point, not CAN, BLE or the MCU.';if(force||!wifiDirty){$('wifiSsid').value=w.ssid||'';$('wifiPassword').value='';wifiDirty=false;$('wifiApply').textContent='Apply Wi-Fi Settings'}}catch(e){}}
+async function fetchWifi(force=false){try{const w=await jget('/api/wifi/status'),clients=w.clients||[];$('wirelessWifiState').textContent='ON · '+w.ssid;$('wifiStatusSub').textContent=(w.ip||'192.168.4.1')+' · 仪表盘接入点';$('wifiClientCount').textContent=clients.length+' 个客户端';$('wifiClientList').innerHTML=clients.length?clients.map(c=>`<div class="detailRow"><div><div class="detailLeft clientAddr">${esc(c.ip||'等待 DHCP')}</div><div class="detailSub">${esc(c.mac)}</div></div><span class="detailValue">${Number.isFinite(Number(c.rssi))&&c.rssi!==0?c.rssi+' dBm':'—'}</span></div>`).join(''):'<div class="empty">暂无 Wi-Fi 客户端</div>';if($('wifiPasswordHint'))$('wifiPasswordHint').textContent=(w.passwordIsDefault?'当前为默认密码，建议修改。':'')+'保存后只重启接入点，不影响 CAN 和蓝牙；如未自动重连，请手动连接新 Wi-Fi。';if(force||!wifiDirty){$('wifiSsid').value=w.ssid||'';$('wifiPassword').value='';wifiDirty=false;$('wifiApply').textContent='Apply Wi-Fi Settings'}}catch(e){}}
 function utf8Bytes(v){return new TextEncoder().encode(v).length}
 $('wifiSsid').oninput=$('wifiPassword').oninput=()=>{wifiDirty=true;$('wifiApply').textContent='Apply Wi-Fi Settings · Unsaved'};
 $('wifiPasswordToggle').onclick=()=>{const p=$('wifiPassword'),show=p.type==='password';p.type=show?'text':'password';$('wifiPasswordToggle').textContent=show?'Hide':'Show'};
 $('wifiApply').onclick=async()=>{const ssid=$('wifiSsid').value,password=$('wifiPassword').value,sb=utf8Bytes(ssid),pb=utf8Bytes(password);if(sb<1||sb>32)return ;if(pb!==0&&(pb<8||pb>63))return ;$('wifiApply').disabled=true;try{const r=await post('/api/wifi/apply?ssid='+encodeURIComponent(ssid)+'&password='+encodeURIComponent(password)),j=await r.json();wifiDirty=false;if(!j.reconnecting){$('wifiApply').disabled=false;$('wifiApply').textContent='Apply Wi-Fi Settings';;return fetchWifi(true)}const passLine=password?'Password: '+password:'Password unchanged';showReconnectScreen('Wi-Fi Access Point Changed','Connect to “'+ssid+'”\n'+passLine+'\n\nIf Auto-Join is disabled, reconnect manually. This page will resume automatically.','reconnecting');waitForT2CanReconnect({title:'Wi-Fi Access Point Changed',sub:'Connect to “'+ssid+'”\n'+passLine+'\n\nIf Auto-Join is disabled, reconnect manually. This page will resume automatically.',minWaitMs:1800,phase:'reconnecting'})}catch(e){$('wifiApply').disabled=false;}};
 function syncChecks(ids,v){ids.forEach(id=>{const e=$(id);if(e)e.checked=!!v})}
 function syncSettingChoices(attribute,value){document.querySelectorAll('['+attribute+']').forEach(button=>button.setAttribute('aria-pressed',String(button.getAttribute(attribute)===String(value))))}
-function renderDashboardPollRate(){const e=$('dashboardPollRate'),d=$('dashboardPollDesc');if(e)e.value=String(dashboardPollMs);if(d)d.textContent='Home updates · '+dashboardPollMs+' ms'+(dashboardPollMs===500?' · default':'');syncSettingChoices('data-poll-choice',dashboardPollMs)}function setDashboardPollRate(ms){ms=Number(ms);if(!DASHBOARD_POLL_OPTIONS.includes(ms))ms=500;dashboardPollMs=ms;try{localStorage.setItem('t2canDashboardPollMs',String(ms))}catch(e){}renderDashboardPollRate();if(typeof pollLast==='object')pollLast.homeSnap=0;if(universalBootReady&&typeof pollTick==='function')pollTick(true);}if($('dashboardPollRate')){$('dashboardPollRate').onchange=e=>setDashboardPollRate(e.target.value);renderDashboardPollRate()}
+function renderDashboardPollRate(){const e=$('dashboardPollRate'),d=$('dashboardPollDesc');if(e)e.value=String(dashboardPollMs);if(d)d.textContent='首页刷新 · '+dashboardPollMs+' ms'+(dashboardPollMs===500?' · 默认':'');syncSettingChoices('data-poll-choice',dashboardPollMs)}function setDashboardPollRate(ms){ms=Number(ms);if(!DASHBOARD_POLL_OPTIONS.includes(ms))ms=500;dashboardPollMs=ms;try{localStorage.setItem('t2canDashboardPollMs',String(ms))}catch(e){}renderDashboardPollRate();if(typeof pollLast==='object')pollLast.homeSnap=0;if(universalBootReady&&typeof pollTick==='function')pollTick(true);}if($('dashboardPollRate')){$('dashboardPollRate').onchange=e=>setDashboardPollRate(e.target.value);renderDashboardPollRate()}
 if($('dashboardThemeMode')){$('dashboardThemeMode').onchange=e=>{window.t2Theme.setMode(e.target.value);syncSettingChoices('data-theme-choice',window.t2Theme.mode)};window.t2Theme.refresh();syncSettingChoices('data-theme-choice',window.t2Theme.mode)}
 document.querySelectorAll('[data-theme-choice]').forEach(button=>button.onclick=()=>{window.t2Theme.setMode(button.dataset.themeChoice);syncSettingChoices('data-theme-choice',window.t2Theme.mode)});
 document.querySelectorAll('[data-poll-choice]').forEach(button=>button.onclick=()=>setDashboardPollRate(button.dataset.pollChoice));
@@ -1651,36 +1650,44 @@ function fmtMs(v){v=Number(v)||0;return v>=1000?(v/1000).toFixed(v>=10000?1:2)+'
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function signalLabel(rssi){rssi=Number(rssi);if(!Number.isFinite(rssi)||rssi<=-120)return'Signal unavailable';if(rssi>=-55)return'Excellent signal';if(rssi>=-70)return'Good signal';if(rssi>=-82)return'Weak signal';return'Very weak signal'}
 function renderBluetooth(s){const devs=s.devices||[],btOn=!!s.bluetoothEnabled,connected=Number(s.connectedCount)||0,diagOn=!!s.diagnosticsEnabled;const diagBleLabel=$('diagBleLabel'),diagBleCard=$('diagBleCard'),diagDisplay=diagOn?'':'none';if(diagBleLabel)diagBleLabel.style.display=diagDisplay;if(diagBleCard)diagBleCard.style.display=diagDisplay;$('homeS3xy').textContent=btOn?'ON':'OFF';$('homeS3xy').className='v '+(btOn?'good':'');
- $('s3MasterToggle').checked=btOn;$('s3MasterState').textContent=btOn?(s.bleInitialized?'ON':'ON · IDLE'):'OFF';$('s3MasterState').className='wirelessStatus '+(btOn?'good':'');if($('s3BtDiag')){$('s3BtDiag').textContent=btOn?'ON':'OFF';$('s3BtDiag').className=btOn?'good':''}if($('s3BtInit')){$('s3BtInit').textContent=s.bleInitialized?'YES':'NO';$('s3BtInit').className=s.bleInitialized?'good':''}if($('s3BtStack'))$('s3BtStack').textContent=s.bleStack||'—';if($('s3ArduinoCore'))$('s3ArduinoCore').textContent=s.arduinoCore||'—';if($('s3BtBonds'))$('s3BtBonds').textContent=(s.bootLocalBondCount??'—')+' / '+(s.localBondCount??0);if($('s3BondRepairArmed')){$('s3BondRepairArmed').textContent=s.bondRepairArmed?'YES':'NO';$('s3BondRepairArmed').className=s.bondRepairArmed?'warn':''}if($('s3BondRepairCounts'))$('s3BondRepairCounts').textContent=(s.bondRepairAttempts??0)+' / '+(s.bondRepairReady??0);if($('s3BondPersistMissing')){$('s3BondPersistMissing').textContent=s.bondPersistStillMissing??0;$('s3BondPersistMissing').className=(s.bondPersistStillMissing??0)>0?'bad':''}if($('s3IdentityProbe'))$('s3IdentityProbe').textContent=(s.identityProbeAttempts??0)+' / '+(s.identityProbeMatches??0);if($('s3IdentityRebind'))$('s3IdentityRebind').textContent=(s.identityRebinds??0)+' / '+(s.identityProbeMismatches??0);if($('s3AutoExact'))$('s3AutoExact').textContent=(s.autoExactHits??0)+' / '+(s.autoExactMisses??0);if($('s3AutoLinkFail'))$('s3AutoLinkFail').textContent=s.autoLinkFailures??0;if($('s3AutoTrace'))$('s3AutoTrace').textContent=s.autoTrace||'—';
+ $('s3MasterToggle').checked=btOn;if($('s3BtDiag')){$('s3BtDiag').textContent=btOn?'ON':'OFF';$('s3BtDiag').className=btOn?'good':''}if($('s3BtInit')){$('s3BtInit').textContent=s.bleInitialized?'YES':'NO';$('s3BtInit').className=s.bleInitialized?'good':''}if($('s3BtStack'))$('s3BtStack').textContent=s.bleStack||'—';if($('s3ArduinoCore'))$('s3ArduinoCore').textContent=s.arduinoCore||'—';if($('s3BtBonds'))$('s3BtBonds').textContent=(s.bootLocalBondCount??'—')+' / '+(s.localBondCount??0);if($('s3BondRepairArmed')){$('s3BondRepairArmed').textContent=s.bondRepairArmed?'YES':'NO';$('s3BondRepairArmed').className=s.bondRepairArmed?'warn':''}if($('s3BondRepairCounts'))$('s3BondRepairCounts').textContent=(s.bondRepairAttempts??0)+' / '+(s.bondRepairReady??0);if($('s3BondPersistMissing')){$('s3BondPersistMissing').textContent=s.bondPersistStillMissing??0;$('s3BondPersistMissing').className=(s.bondPersistStillMissing??0)>0?'bad':''}if($('s3IdentityProbe'))$('s3IdentityProbe').textContent=(s.identityProbeAttempts??0)+' / '+(s.identityProbeMatches??0);if($('s3IdentityRebind'))$('s3IdentityRebind').textContent=(s.identityRebinds??0)+' / '+(s.identityProbeMismatches??0);if($('s3AutoExact'))$('s3AutoExact').textContent=(s.autoExactHits??0)+' / '+(s.autoExactMisses??0);if($('s3AutoLinkFail'))$('s3AutoLinkFail').textContent=s.autoLinkFailures??0;if($('s3AutoTrace'))$('s3AutoTrace').textContent=s.autoTrace||'—';
 }
 let s3FetchBusy=false;async function fetchS3(prefetched=null){if(s3FetchBusy)return;s3FetchBusy=true;try{const s=lastS3=prefetched||await jget('/api/s3xy/stats');renderBluetooth(s);$('s3CancelCounts').textContent=s.ulcAccepted+' / '+s.ulcBlocked;$('s3CancelTx').textContent=s.ulcTxOk+' / '+s.ulcTxFail;const d=s.ulcLastDir===1?'LEFT':s.ulcLastDir===2?'RIGHT':'—';$('s3CancelResult').textContent=(s.ulcResult||'—')+(s.ulcLastDir?' · '+d:'')}catch(e){}finally{s3FetchBusy=false}}
 let chCanFetchBusy=false,chCanFilterSig='',chCanClientSig='',lastChCan=null;
 function chCanMeta(f){const kind=(f.flags&2)?'RTR':(f.flags&1)?'EXT':'STD';return f.count?`${f.count} 帧 · ${kind} · DLC ${f.dlc} · ${fmtMs(f.ageMs)}前`:'已保存 · 尚未接收'}
+function chCanRow(f,selected,full){const hex=esc(f.hex),desc=`<div class="listdesc">${esc(f.description||'未知 / 未标注报文')}</div><div class="listdesc" data-chcan-meta="${hex}"></div><div class="listdesc fwdData" data-chcan-data="${hex}"></div>`;
+  return selected?`<div class="settingToggleRow fwdRow"><div style="min-width:0"><div class="listkey">${hex} · ${f.enabled?'转发中':'已暂停'}</div>${desc}<button class="textbtn fwdRemove" data-chcan-remove="${hex}" type="button">移除</button></div><label class="toggle"><input data-chcan-toggle="${hex}" type="checkbox" ${f.enabled?'checked':''}/><span class="track"></span></label></div>`
+    :`<div class="settingToggleRow fwdRow"><div style="min-width:0"><div class="listkey">${hex}</div>${desc}</div><button class="btn fwdAdd" data-chcan-add="${hex}" type="button" ${full?'disabled':''}>添加</button></div>`}
 function renderChCan(s){
   lastChCan=s;
   if(document.activeElement!==$('chCanName'))$('chCanName').value=s.bluetoothName||'T2CAN-CH';
+  const btOn=s.bluetoothEnabled!==false;$('s3MasterToggle').checked=btOn;
   $('chCanBridgeToggle').checked=!!s.bridgeEnabled;
   const clients=s.clients||[],subs=clients.filter(c=>c.subscribed).length;
   $('chCanState').textContent=clients.length?`${clients.length} 已连接 / ${subs} 已订阅`:(s.clientConnected?'已连接':'未连接')+' / '+(s.subscribed?'已订阅':'未订阅');
   $('chCanStats').textContent=(s.sent||0)+' / '+(s.dropped||0)+' / '+(s.queued||0);
-  $('bleClientCount').textContent=s.bluetoothEnabled===false?'蓝牙已关闭':clients.length+' 个客户端';
+  $('bleClientCount').textContent=btOn?clients.length+' 个客户端':'蓝牙已关闭';
   const bleSig=JSON.stringify(clients.map(c=>[c.address,c.subscribed]));
   if(bleSig!==chCanClientSig){chCanClientSig=bleSig;$('bleClientList').innerHTML=clients.length?clients.map(c=>`<div class="detailRow"><div><div class="detailLeft clientAddr">${esc(c.address)}</div><div class="detailSub">${c.subscribed?'已订阅 Notify · 接收转发数据':'已连接 · 未订阅 Notify'}</div></div><span class="detailValue ${c.subscribed?'good':''}">${c.subscribed?'订阅中':'已连接'}</span></div>`).join(''):`<div class="empty">${s.clientConnected?'有客户端已连接（固件未提供地址）':'暂无蓝牙客户端连接'}</div>`}
   const filters=s.filters||[],observed=s.observed||[],maxIds=s.maxIds||24,byId=new Map(observed.map(o=>[String(o.id),o]));
   $('chCanSelectedNote').textContent=filters.filter(f=>f.enabled).length+' 转发中 · '+filters.length+' / '+maxIds;
   $('chCanObservedSummary').textContent=observed.length+' / '+(s.maxObserved||96)+' 个 ID'+(s.observedOverflow?' · 列表已满':'');
-  const selected=filters.map(f=>({...f,...(byId.get(String(f.id))||{count:0,dlc:0,flags:0,data:'',ageMs:null}),hex:f.hex,description:f.description,enabled:!!f.enabled}));
+  const selected=filters.map(f=>({...(byId.get(String(f.id))||{count:0,dlc:0,flags:0,data:'',ageMs:null}),hex:f.hex,description:f.description,enabled:!!f.enabled}));
   const q=($('chCanSearch').value||'').trim().toLowerCase().replace(/^0x/,'');
   const configured=new Set(filters.map(f=>String(f.id)));
   const candidates=observed.filter(o=>!configured.has(String(o.id))).filter(o=>!q||o.hex.toLowerCase().replace(/^0x/,'').includes(q)||String(o.description||'').toLowerCase().includes(q)).sort((x,y)=>x.id-y.id);
   const full=filters.length>=maxIds;
-  const sig=JSON.stringify([selected,candidates,full]);if(sig===chCanFilterSig)return;chCanFilterSig=sig;
-  $('chCanSelected').innerHTML=selected.length?selected.map(f=>`<div class="settingToggleRow fwdRow"><div style="min-width:0"><div class="listkey">${esc(f.hex)} · ${f.enabled?'转发中':'已暂停'}</div><div class="listdesc">${esc(f.description||'未知 / 未标注报文')}</div><div class="listdesc">${chCanMeta(f)}</div>${f.data?`<div class="listdesc fwdData">最新：${esc(f.data)}</div>`:''}</div><div class="fwdActions"><button class="textbtn fwdRemove" data-chcan-remove="${esc(f.hex)}" type="button">移除</button><label class="toggle"><input data-chcan-toggle="${esc(f.hex)}" type="checkbox" ${f.enabled?'checked':''}/><span class="track"></span></label></div></div>`).join(''):'<div class="empty">尚未选择报文。在下方实时列表点“添加”，或手动输入 ID。</div>';
-  $('chCanFilters').innerHTML=candidates.length?candidates.map(f=>`<div class="settingToggleRow fwdRow"><div style="min-width:0"><div class="listkey">${esc(f.hex)}</div><div class="listdesc">${esc(f.description||'未知 / 未标注报文')}</div><div class="listdesc">${chCanMeta(f)}</div>${f.data?`<div class="listdesc fwdData">最新：${esc(f.data)}</div>`:''}</div><button class="btn fwdAdd" data-chcan-add="${esc(f.hex)}" type="button" ${full?'disabled':''}>添加</button></div>`).join(''):`<div class="empty">${observed.length?(q?'没有匹配的报文':'所有发现的报文都已添加'):'等待 CH CAN 报文…'}</div>`;
-  const act=async(el,url,okMsg)=>{el.disabled=true;try{await post(url);$('chCanSelectionNote').textContent=okMsg}catch(e){$('chCanSelectionNote').textContent=`操作失败：最多选择 ${maxIds} 个 ID，或配置未能保存。`}finally{chCanFilterSig='';await fetchChCan()}};
-  document.querySelectorAll('[data-chcan-toggle]').forEach(input=>input.onchange=()=>act(input,`/api/chcan/filter/update?id=${input.dataset.chcanToggle}&enabled=${input.checked?1:0}`,'设置已保存。'));
-  document.querySelectorAll('[data-chcan-add]').forEach(btn=>btn.onclick=()=>act(btn,`/api/chcan/filter/update?id=${btn.dataset.chcanAdd}&enabled=1`,btn.dataset.chcanAdd+' 已添加并开始转发。'));
-  document.querySelectorAll('[data-chcan-remove]').forEach(btn=>btn.onclick=()=>act(btn,`/api/chcan/filter/remove?id=${btn.dataset.chcanRemove}`,btn.dataset.chcanRemove+' 已移除。'));
+  // Rebuild rows only when the set/state changes; live counters are patched below so taps are never lost.
+  const sig=JSON.stringify([selected.map(f=>[f.hex,f.enabled,f.description]),candidates.map(f=>[f.hex,f.description]),full,q]);
+  if(sig!==chCanFilterSig){chCanFilterSig=sig;
+    $('chCanSelected').innerHTML=selected.length?selected.map(f=>chCanRow(f,true,full)).join(''):'<div class="empty">尚未选择报文。在下方实时列表点“添加”，或手动输入 ID。</div>';
+    $('chCanFilters').innerHTML=candidates.length?candidates.map(f=>chCanRow(f,false,full)).join(''):`<div class="empty">${observed.length?(q?'没有匹配的报文':'所有发现的报文都已添加'):'等待 CH CAN 报文…'}</div>`;
+    const act=async(el,url,okMsg)=>{el.disabled=true;try{await post(url);$('chCanSelectionNote').textContent=okMsg}catch(e){$('chCanSelectionNote').textContent=`操作失败：最多选择 ${maxIds} 个 ID，或配置未能保存。`}finally{chCanFilterSig='';await fetchChCan()}};
+    document.querySelectorAll('[data-chcan-toggle]').forEach(input=>input.onchange=()=>act(input,`/api/chcan/filter/update?id=${input.dataset.chcanToggle}&enabled=${input.checked?1:0}`,'设置已保存。'));
+    document.querySelectorAll('[data-chcan-add]').forEach(btn=>btn.onclick=()=>act(btn,`/api/chcan/filter/update?id=${btn.dataset.chcanAdd}&enabled=1`,btn.dataset.chcanAdd+' 已添加并开始转发。'));
+    document.querySelectorAll('[data-chcan-remove]').forEach(btn=>btn.onclick=()=>act(btn,`/api/chcan/filter/remove?id=${btn.dataset.chcanRemove}`,btn.dataset.chcanRemove+' 已移除。'));
+  }
+  for(const f of [...selected,...candidates]){const m=document.querySelector(`[data-chcan-meta="${esc(f.hex)}"]`),d=document.querySelector(`[data-chcan-data="${esc(f.hex)}"]`),mt=chCanMeta(f),dt=f.data?'最新：'+f.data:'';if(m&&m.textContent!==mt)m.textContent=mt;if(d&&d.textContent!==dt)d.textContent=dt}
 }
 async function fetchChCan(prefetched=null){if(chCanFetchBusy)return;chCanFetchBusy=true;try{renderChCan(prefetched||await jget('/api/chcan/status'))}catch(e){}finally{chCanFetchBusy=false}}
 $('chCanNameApply').onclick=async()=>{const name=$('chCanName').value.trim();if(!name)return;try{await post('/api/chcan/name?name='+encodeURIComponent(name))}catch(e){}finally{await fetchChCan()}};
@@ -1727,7 +1734,7 @@ async function startResearchCapture(slot){try{await saveResearchLabel(slot,true)
 $('btnResetStats').onclick=async()=>{if(!confirm('Reset runtime counters and permanently delete stored BUS OFF evidence?'))return;try{const r=await fetch('/api/system/reset-stats',{method:'POST'});let body={};try{body=await r.json()}catch(e){}if(!r.ok)throw new Error(body?.error||'bus-off-persistence-clear-failed');ok();;fetchSys()}catch(e){;fetchSys()}};$('btnReinit').onclick=async()=>{if(!confirm('Hard reinitialize CAN A and CAN B?'))return;try{await post('/api/system/reinit-can');}catch(e){}};
 async function reboot(){if(!confirm('Reboot T-2CAN now?'))return;showReconnectScreen('Rebooting T-2CAN','If Wi-Fi Auto-Join is disabled, reconnect to the T-2CAN access point manually.\nThis page will resume automatically.');try{await post('/api/system/reboot');waitForT2CanReconnect({title:'Rebooting T-2CAN'})}catch(e){waitForT2CanReconnect({title:'Rebooting T-2CAN'})}}$('rebootRow').onclick=reboot;
 $('s3MasterToggle').onchange=async e=>{const v=e.target.checked;await applyS3xyMaster(v)};
-$('s3ResetAll').onclick=async()=>{if(!lastS3?.bluetoothEnabled)return ;const n=(lastS3?.devices||[]).length;if(!confirm(`清除所有蓝牙数据？\n\n将清除 BLE 绑定、缓存和 BLE 日志，T-2CAN 会重启。`))return;try{await post('/api/s3xy/reset-all');waitForT2CanReconnect({title:'Resetting Bluetooth Data',sub:'T-2CAN is rebooting after clearing S3XY registry and BLE bonds.\nReconnect to Wi-Fi manually if Auto-Join is disabled.'})}catch(e){}};
+$('s3ResetAll').onclick=async()=>{if(!(lastS3||lastChCan)?.bluetoothEnabled)return;if(!confirm(`清除所有蓝牙数据？\n\n将清除 BLE 绑定、缓存和 BLE 日志，T-2CAN 会重启。`))return;try{await post('/api/s3xy/reset-all');waitForT2CanReconnect({title:'Resetting Bluetooth Data',sub:'T-2CAN is rebooting after clearing S3XY registry and BLE bonds.\nReconnect to Wi-Fi manually if Auto-Join is disabled.'})}catch(e){}};
 
 $('s3Clear').onclick=async()=>{try{await post('/api/s3xy/clear');;fetchS3()}catch(e){}};
 function otaFailureDetail(d){if(!d||typeof d.error!=='string'||!d.error)return '';let text=d.error;if(typeof d.stage==='string'&&d.stage)text+=' · stage '+d.stage;if(Number.isInteger(d.updateError))text+=' · Update error '+d.updateError;if(Number.isInteger(d.receivedBytes))text+=' · received '+d.receivedBytes+' bytes';return text}
@@ -2235,7 +2242,7 @@ function pollTick(force=false){
   }else if(currentPage==='forward'){
     pollDue('chcan',1000,fetchChCan,now,force);
   }else if(currentPage==='wireless'){
-    pollDue('s3',1500,fetchS3,now,force);pollDue('chcan',1500,fetchChCan,now,force);pollDue('wifi',2000,fetchWifi,now,force);
+    pollDue('chcan',1500,fetchChCan,now,force);pollDue('wifi',2000,fetchWifi,now,force);
   }else if(currentPage==='lab'){
     pollDue('labSnap',700,fetchLabSnapshot,now,force);
   }else{
@@ -2405,7 +2412,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     s3xyMasterChangeBusy=true;
     try{
       await post(v?'/api/s3xy/bluetooth-enable':'/api/s3xy/bluetooth-disable');
-      if(typeof fetchS3==='function')setTimeout(fetchS3,200);
+      if(typeof fetchS3==='function')setTimeout(fetchS3,200);if(typeof fetchChCan==='function')setTimeout(fetchChCan,250);
 
     }catch(x){
       if(typeof fetchS3==='function')fetchS3()
@@ -3480,6 +3487,15 @@ Visual Rescue	视觉补偿
 NONE	无
 N/A	不适用
 TOTAL	总计
+Experimental	实验功能
+Request traffic-light and stop-sign control during AP.	AP 期间请求红绿灯与停车标志控制。
+Choose the R79 override mode and timing.	选择 R79 覆盖模式和时序。
+Off-Highway lane change	非高速路段变道
+Continuous AP (Experimental)	连续 AP（实验）
+About	关于
+Firmware version and project links	固件版本与项目链接
+Service mode	服务模式
+Service Mode entry and TLSSC Restore.	进入服务模式与 TLSSC 恢复。
 `.trim().split('\n').map(line=>line.split('\t')));
 const entries=Object.keys(exact).sort((a,b)=>b.length-a.length);
 const escape=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');

@@ -7,20 +7,22 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(path.join(root, 'dashboard_source.html'), 'utf8');
 const match = html.match(/function renderChCan\(s\)\{[\s\S]*?\n\}/);
 const meta = html.match(/function chCanMeta\(f\)\{.*\}/);
-assert(match && meta, 'production renderChCan/chCanMeta functions missing');
+const row = html.match(/function chCanRow\([\s\S]*?\n(?=function renderChCan)/);
+assert(match && meta && row, 'production renderChCan/chCanMeta/chCanRow functions missing');
 const ids = ['chCanName','chCanBridgeToggle','chCanState','chCanStats','chCanObservedSummary','chCanFilters','chCanSelectionNote',
-  'chCanSelected','chCanSelectedNote','chCanSearch','bleClientCount','bleClientList'];
+  'chCanSelected','chCanSelectedNote','chCanSearch','bleClientCount','bleClientList','s3MasterToggle'];
 const elements = Object.fromEntries(ids.map(id => [id, {value:'', textContent:'', checked:false, innerHTML:''}]));
 const context = {
   chCanFilterSig:'', chCanClientSig:'', lastChCan:null,
-  document:{activeElement:null, querySelectorAll:()=>[]},
+  live:{},
+  document:{activeElement:null, querySelectorAll:()=>[], querySelector(sel){return context.live[sel]||(context.live[sel]={textContent:''})}},
   $:id=>elements[id],
   esc:value=>String(value),
   fmtMs:value=>String(value)+' ms',
   JSON, Set, Map, Number, String,
 };
 vm.createContext(context);
-vm.runInContext(meta[0] + '\n' + match[0] + '\nthis.renderChCan=renderChCan;', context);
+vm.runInContext(meta[0] + '\n' + row[0] + '\n' + match[0] + '\nthis.renderChCan=renderChCan;', context);
 const status = {
   bluetoothName:'T2CAN-CH', bridgeEnabled:true, bluetoothEnabled:true, clientConnected:true, subscribed:true,
   sent:8, dropped:1, queued:0, maxIds:24, maxObserved:96, observedOverflow:0,
@@ -38,16 +40,18 @@ context.renderChCan(status);
 const selected = elements.chCanSelected.innerHTML, discovered = elements.chCanFilters.innerHTML;
 // Selected list: configured IDs with live stats, toggle and remove.
 assert.match(selected, /0x293 · 转发中/);
-assert.match(selected, /42 帧 · STD · DLC 8/);
-assert.match(selected, /0102030405060708/);
+// Live counters are patched in place, not baked into row HTML.
+assert.match(selected, /data-chcan-meta="0x293"/);
+assert.equal(context.live['[data-chcan-meta="0x293"]'].textContent, '42 帧 · STD · DLC 8 · 20 ms前');
+assert.equal(context.live['[data-chcan-data="0x293"]'].textContent, '最新：0102030405060708');
 assert.match(selected, /UI_chassisControl/);
 assert.match(selected, /0x3FD · 已暂停/);
-assert.match(selected, /已保存 · 尚未接收/);
+assert.equal(context.live['[data-chcan-meta="0x3FD"]'].textContent, '已保存 · 尚未接收');
 assert.equal((selected.match(/data-chcan-toggle=/g) || []).length, 2);
 assert.equal((selected.match(/data-chcan-remove=/g) || []).length, 2);
 // Discovered list: only unselected IDs, each with an add button.
 assert.match(discovered, /0x765/);
-assert.match(discovered, /A1B2/);
+assert.equal(context.live['[data-chcan-data="0x765"]'].textContent, '最新：A1B2');
 assert.match(discovered, /data-chcan-add="0x765"/);
 assert.doesNotMatch(discovered, /0x293/);
 assert.equal(elements.chCanSelectedNote.textContent, '1 转发中 · 2 / 24');
