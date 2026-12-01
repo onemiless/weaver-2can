@@ -457,6 +457,7 @@ static void canTaskMcp(void* arg) {
       if (partyId == (activeProfileIsModelS2017() ? 0x218u : UI_CHASSIS_CONTROL_ID) && rxf.can_dlc >= 8)
         uiAutoLaneChangeObserveAndInjectCanA(rxf);
       if (activeProfileIsModelS2017() && partyId == 0x331u && rxf.can_dlc == 8u) {
+        tlsscRestoreBootHoldObserveReal(rxf.can_dlc, rxf.data);
         twai_message_t stock = {}; // Payload container; Restore TX uses CAN A.
         stock.identifier = 0x331u;
         stock.data_length_code = 8u;
@@ -537,7 +538,10 @@ static void canTaskMcp(void* arg) {
     canTaskDiagnosticsEnterStagePure(canTaskMcpDiagnostics,
                                      CAN_TASK_STAGE_SERVICE,
                                      (uint32_t)millis());
-    if (activeProfileIsModelS2017()) r79TransportTick();
+    if (activeProfileIsModelS2017()) {
+      r79TransportTick();
+      tlsscRestoreBootHoldTick();
+    }
     continuousApService(ContApRoute::BodyA);
     tsl9InputServiceCanA();
 
@@ -580,6 +584,7 @@ static void canTaskMcp(void* arg) {
                         eflg, consecutive);
           invalidateCanTxStateForCanARecovery();
           if (!mcpReinit()) requestCanSubsystemRestart(CAN_SUP_HARD_STALE, CAN_REC_MCP_REINIT_FAIL);
+          else if (activeProfileIsModelS2017()) tlsscRestoreBootHoldOnBusRecovery();
         }
       } else if (consecutive > 0 || (eflg & (MCP2515::EFLG_TXWAR | MCP2515::EFLG_RXWAR))) {
         mcpState = 1; // Warning
@@ -639,8 +644,10 @@ static void canTaskTwai(void* arg) {
       chCanBridgeObserve(f.identifier, (f.extd ? 1 : 0) | (f.rtr ? 2 : 0),
                          f.data_length_code, f.data);
       if (!canUsbPassive() && !f.extd && !f.rtr) canTxMarkFresh(CAN_TX_FRESH_VH);
-      if (!canUsbPassive() && activeCanBIsChassis() && !f.extd && !f.rtr && f.identifier == 0x331)
+      if (!canUsbPassive() && activeCanBIsChassis() && !f.extd && !f.rtr && f.identifier == 0x331) {
+        tlsscRestoreBootHoldObserveReal(f.data_length_code, f.data);
         doInjectTlsscRestore(f);
+      }
       canTaskDiagnosticsEnterStagePure(canTaskTwaiDiagnostics,
                                        CAN_TASK_STAGE_PROCESS,
                                        (uint32_t)millis());
@@ -786,7 +793,10 @@ static void canTaskTwai(void* arg) {
     refreshSummonState();
     driverWindowLabServiceTick();
     preheatRuntimeTick();
-    if (!activeProfileIsModelS2017()) r79TransportTick();
+    if (!activeProfileIsModelS2017()) {
+      r79TransportTick();
+      tlsscRestoreBootHoldTick();
+    }
     // R79 immediate/retry/periodic work always gets first access to the CAN-B
     // TX queue. TSL9 input assistance is intentionally lower priority.
     continuousApService(ContApRoute::ChassisB);
@@ -875,6 +885,7 @@ static void canTaskTwai(void* arg) {
             canTwaiRestartOkCount++;
             canTwaiResetErrorAlertWindow();
             twaiReady = true;
+            tlsscRestoreBootHoldOnBusRecovery();
             T2CAN_SERIAL_PRINTLN("[CAN B] TWAI recovery complete -> restarted");
           } else {
             canTwaiRestartFailCount++;
@@ -1224,12 +1235,14 @@ static bool recoveryHardReinitialize(uint8_t reason, uint8_t diagReason) {
     return false;
   }
   bootCaptureHardFinish(bootCapHardIdx, true);
+  tlsscRestoreBootHoldOnBusRecovery();
   T2CAN_SERIAL_PRINTLN("[CAN SUP] hard CAN reinitialize complete");
   return true;
 }
 
 static void canRecoverySupervisorTick(uint32_t now) {
   canBusOffPersistenceService(now);
+  tlsscRestoreBootHoldPersistService();
 }
 
 // Hardware mode changes have one owner: the CAN supervisor. USB waits for the
@@ -1373,6 +1386,7 @@ static void canSupervisorTask(void* arg) {
             recoverySleeping = false;
             recoveryWakeAcquireStartMs = now;
             canRecoveryWakeCount++;
+            tlsscRestoreBootHoldOnBusRecovery();
             T2CAN_SERIAL_PRINTF("[CAN SUP] vehicle CAN wake #%lu -> acquire other bus\n",
                           (unsigned long)canRecoveryWakeCount);
           }

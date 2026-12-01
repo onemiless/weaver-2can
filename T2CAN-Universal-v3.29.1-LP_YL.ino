@@ -67,6 +67,7 @@
 #include "fixed_point_pure.h"
 #include "text_format_arduino.h"
 #include "json_writer_arduino.h"
+#include "tlssc_restore_boot_hold_pure.h"
 
 #define FW_VERSION "v3.30.2-BLE331Z-C3-M2"
 
@@ -205,6 +206,7 @@ void setup() {
   nvsSchemaRead();
   (void)(featureConfigMigrateToSchema2() && featureConfigMigrateToSchema3());
   featureCfgLoad();
+  tlsscRestoreBootHoldLoadAndArmOnBoot();
   continuousApControlLoad();
   nagCfgLoad();
   summonCfgLoad();

@@ -4298,6 +4298,178 @@ static void doInjectTlsscRestore(const twai_message_t &src) {
     else __atomic_add_fetch(&tlsscRestoreTxFail, 1u, __ATOMIC_RELAXED);
 }
 
+// ── TLSSC Restore (0x331) Reboot Protection ──
+// Single-shot NVS cache of a real vehicle 0x331 frame, with 10 Hz replay up to
+// 60 s (600 frames) on boot, bus recovery, or >15 s real-0x331 silence, and
+// immediate backoff once real/bench 0x331 frames resume.
+static portMUX_TYPE tlsscRestoreHoldMux = portMUX_INITIALIZER_UNLOCKED;
+static TlsscRestoreBootHoldPure tlsscRestoreBootHold = {};
+
+static void tlsscRestoreBootHoldLoadAndArmOnBoot() {
+  uint8_t blob[TLSSC_RESTORE_CACHE_BLOB_SIZE_PURE] = {};
+  bool found = false;
+  uint8_t dlc = 0u;
+  uint8_t data[8] = {};
+  const bool loaded = activeProfileTlsscRestoreSupported() &&
+      nvsCheckedReadBlob("features", "tlRst331", blob, sizeof(blob), found) &&
+      found &&
+      tlsscRestoreCacheDecodePure(blob, activeVehicleProfile, dlc, data);
+  const uint32_t now = (uint32_t)millis();
+  portENTER_CRITICAL(&tlsscRestoreHoldMux);
+  tlsscRestoreBootHold = {};
+  if (loaded) {
+    tlsscRestoreBootHoldLoadCachePure(tlsscRestoreBootHold, dlc, data);
+    if (tlsscRestoreEnabled) {
+      (void)tlsscRestoreBootHoldArmPure(
+          tlsscRestoreBootHold, TLSSC_RESTORE_HOLD_TRIGGER_BOOT, now, true);
+    }
+  }
+  portEXIT_CRITICAL(&tlsscRestoreHoldMux);
+}
+
+static void tlsscRestoreBootHoldObserveReal(uint8_t dlc, const uint8_t *data) {
+  if (!activeProfileTlsscRestoreSupported()) return;
+  if (!data || dlc < 1u || dlc > 8u) return;
+  const uint32_t now = (uint32_t)millis();
+  portENTER_CRITICAL(&tlsscRestoreHoldMux);
+  (void)tlsscRestoreBootHoldObserveRealFramePure(
+      tlsscRestoreBootHold, dlc, data, now);
+  portEXIT_CRITICAL(&tlsscRestoreHoldMux);
+}
+
+static void tlsscRestoreBootHoldOnBusRecovery() {
+  if (!activeProfileTlsscRestoreSupported() || !tlsscRestoreEnabled) return;
+  const uint32_t now = (uint32_t)millis();
+  portENTER_CRITICAL(&tlsscRestoreHoldMux);
+  (void)tlsscRestoreBootHoldArmPure(
+      tlsscRestoreBootHold, TLSSC_RESTORE_HOLD_TRIGGER_BUS_RECOVERY, now, true);
+  portEXIT_CRITICAL(&tlsscRestoreHoldMux);
+}
+
+static void tlsscRestoreBootHoldSyncEnabled(bool enabled) {
+  if (enabled) return;
+  portENTER_CRITICAL(&tlsscRestoreHoldMux);
+  tlsscRestoreBootHoldCancelPure(tlsscRestoreBootHold);
+  portEXIT_CRITICAL(&tlsscRestoreHoldMux);
+}
+
+static void tlsscRestoreBootHoldPersistService() {
+  if (!activeProfileTlsscRestoreSupported()) return;
+  uint8_t dlc = 0u;
+  uint8_t data[8] = {};
+  bool shouldWrite = false;
+  portENTER_CRITICAL(&tlsscRestoreHoldMux);
+  if (tlsscRestoreBootHold.nvsPersistPending &&
+      !tlsscRestoreBootHold.nvsSaved &&
+      tlsscRestoreBootHold.cacheValid &&
+      tlsscRestoreBootHold.nvsWriteAttempts <
+          TLSSC_RESTORE_NVS_MAX_RETRIES_PURE) {
+    dlc = tlsscRestoreBootHold.cacheDlc;
+    memcpy(data, tlsscRestoreBootHold.cacheData, sizeof(data));
+    shouldWrite = true;
+  }
+  portEXIT_CRITICAL(&tlsscRestoreHoldMux);
+  if (!shouldWrite) return;
+
+  uint8_t blob[TLSSC_RESTORE_CACHE_BLOB_SIZE_PURE] = {};
+  if (!tlsscRestoreCacheEncodePure(activeVehicleProfile, dlc, data, blob)) {
+    portENTER_CRITICAL(&tlsscRestoreHoldMux);
+    tlsscRestoreBootHold.nvsPersistPending = false;
+    portEXIT_CRITICAL(&tlsscRestoreHoldMux);
+    return;
+  }
+  const bool ok = nvsCheckedWriteBlob("features", "tlRst331", blob, sizeof(blob));
+  portENTER_CRITICAL(&tlsscRestoreHoldMux);
+  if (ok) {
+    tlsscRestoreBootHold.nvsSaved = true;
+    tlsscRestoreBootHold.nvsPersistPending = false;
+  } else {
+    tlsscRestoreBootHold.nvsWriteAttempts++;
+    if (tlsscRestoreBootHold.nvsWriteAttempts >=
+        TLSSC_RESTORE_NVS_MAX_RETRIES_PURE) {
+      tlsscRestoreBootHold.nvsPersistPending = false;
+    }
+  }
+  portEXIT_CRITICAL(&tlsscRestoreHoldMux);
+}
+
+static esp_err_t tlsscRestoreBootHoldTransmitGuarded(
+    uint8_t dlc, const uint8_t data[8], uint32_t expectedRealRxMs,
+    bool expectedSeenReal) {
+  if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE)
+    return ESP_ERR_TIMEOUT;
+  esp_err_t err = ESP_ERR_INVALID_STATE;
+  bool stillAllowed = !canTxAdministrativeHold && !canUsbPassive() &&
+      activeProfileTlsscRestoreSupported() && tlsscRestoreEnabled &&
+      vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology);
+  if (stillAllowed) {
+    portENTER_CRITICAL(&tlsscRestoreHoldMux);
+    // Abort immediately if a real/bench 0x331 frame arrived while taking lock.
+    if (tlsscRestoreBootHold.seenRealFrame != expectedSeenReal ||
+        tlsscRestoreBootHold.lastRealRxMs != expectedRealRxMs) {
+      stillAllowed = false;
+    }
+    portEXIT_CRITICAL(&tlsscRestoreHoldMux);
+  }
+  if (stillAllowed) {
+    if (activeProfileIsModelS2017()) {
+      if (mcpReady) {
+        struct can_frame out = {};
+        out.can_id = 0x331u;
+        out.can_dlc = dlc;
+        memcpy(out.data, data, dlc);
+        const MCP2515::ERROR mcpErr = Can_A.sendMessage(&out);
+        const bool ok = mcpErr == MCP2515::ERROR_OK;
+        canATraceRecordTx(&out, ok ? MCP_TX_OK : MCP_TX_SEND_ERROR, mcpErr,
+                          CAN_TX_TRACE_SOURCE_DEFAULT);
+        if (ok) { mcpTxOk++; mcpTxFailConsecutive = 0; }
+        else { mcpTxFail++; if (mcpTxFailConsecutive < 255u) mcpTxFailConsecutive++; }
+        err = ok ? ESP_OK : ESP_FAIL;
+      }
+    } else if (twaiReady && activeCanBIsChassis() && twaiNonSummonAdmissionOpen()) {
+      twai_message_t out = {};
+      out.identifier = 0x331u;
+      out.data_length_code = dlc;
+      out.flags = 0;
+      memcpy(out.data, data, dlc);
+      err = twai_transmit(&out, pdMS_TO_TICKS(5));
+      canBTraceRecordTx(&out, err);
+      chCanBridgeObserveTx(out.identifier, 0, out.data_length_code, out.data, (int)err);
+    }
+  }
+  xSemaphoreGive(canTxBarrierMutex);
+  return err;
+}
+
+static void tlsscRestoreBootHoldTick() {
+  if (!activeProfileTlsscRestoreSupported() || canUsbPassive()) return;
+  const uint32_t now = (uint32_t)millis();
+  const bool enabled = tlsscRestoreEnabled && !canTxAdministrativeHold;
+  uint8_t dlc = 0u;
+  uint8_t data[8] = {};
+  uint32_t expectedRealRxMs = 0u;
+  bool expectedSeenReal = false;
+  bool shouldTx = false;
+  portENTER_CRITICAL(&tlsscRestoreHoldMux);
+  expectedSeenReal = tlsscRestoreBootHold.seenRealFrame;
+  expectedRealRxMs = tlsscRestoreBootHold.lastRealRxMs;
+  shouldTx = tlsscRestoreBootHoldStepPure(
+      tlsscRestoreBootHold, now, enabled, dlc, data);
+  portEXIT_CRITICAL(&tlsscRestoreHoldMux);
+  if (!shouldTx) return;
+
+  const esp_err_t err = tlsscRestoreBootHoldTransmitGuarded(
+      dlc, data, expectedRealRxMs, expectedSeenReal);
+  __atomic_store_n(&tlsscRestoreLastError, err, __ATOMIC_RELAXED);
+  __atomic_store_n(&tlsscRestoreLastTxMs, now, __ATOMIC_RELAXED);
+  if (err == ESP_OK) __atomic_add_fetch(&tlsscRestoreTxOk, 1u, __ATOMIC_RELAXED);
+  else __atomic_add_fetch(&tlsscRestoreTxFail, 1u, __ATOMIC_RELAXED);
+  portENTER_CRITICAL(&tlsscRestoreHoldMux);
+  if (err == ESP_OK) tlsscRestoreBootHold.holdTxOk++;
+  else tlsscRestoreBootHold.holdTxFail++;
+  portEXIT_CRITICAL(&tlsscRestoreHoldMux);
+}
+
 static void doInjectGtwTierRestore(const twai_message_t &src) {
   if (src.extd || src.rtr || src.data_length_code < 6) return;
   if ((src.data[0] & 0x07U) != 2U) return;

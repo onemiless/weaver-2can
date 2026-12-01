@@ -3044,8 +3044,12 @@ static String vehicleProfileStatusJson() {
 
 static String v3FeaturePolicyJson() {
   const bool doorCancelReported = (activeProfileBodyControlsSupported() || activeProfileUsesYlTopology()) && doorOpenCancelEnabled;
+  TlsscRestoreBootHoldPure holdSnap = {};
+  portENTER_CRITICAL(&tlsscRestoreHoldMux);
+  holdSnap = tlsscRestoreBootHold;
+  portEXIT_CRITICAL(&tlsscRestoreHoldMux);
   String j;
-  j.reserve(390);
+  j.reserve(560);
   JsonWriterArduino jw(j);
   jw.boolean("ok", true);
   jw.boolean("lab", labMenuEnabled);
@@ -3061,6 +3065,15 @@ static String v3FeaturePolicyJson() {
   jw.u32("tlsscRestoreTxBlocked", tlsscRestoreTxBlocked);
   jw.u32("tlsscRestoreLastTxMs", tlsscRestoreLastTxMs);
   jw.u32("tlsscRestoreLastError", (uint32_t)tlsscRestoreLastError);
+  jw.boolean("tlsscRestoreCacheValid", holdSnap.cacheValid);
+  jw.boolean("tlsscRestoreCacheNvsSaved", holdSnap.nvsSaved);
+  jw.boolean("tlsscRestoreHoldActive", holdSnap.active);
+  jw.u32("tlsscRestoreHoldTrigger", holdSnap.triggerReason);
+  jw.u32("tlsscRestoreHoldSent", holdSnap.framesSent);
+  jw.u32("tlsscRestoreHoldWindows", holdSnap.holdWindowCount);
+  jw.u32("tlsscRestoreHoldTxOk", holdSnap.holdTxOk);
+  jw.u32("tlsscRestoreHoldTxFail", holdSnap.holdTxFail);
+  jw.u32("tlsscRestoreHoldBackoffs", holdSnap.holdBackoffCount);
   jw.boolean("bannedSupported", activeProfileBannedCarSupported());
   jw.boolean("s3xy", s3xyFeatureIsEnabled());
   jw.finish();
@@ -3464,6 +3477,7 @@ static void httpFeatureTlsscRestore() {
     return;
   }
   featureCfgRuntimeRestore(next);
+  tlsscRestoreBootHoldSyncEnabled(enabled);
   server.send(200, "application/json", v3FeaturePolicyJson());
 }
 
@@ -3604,6 +3618,7 @@ static void httpResetFirmwareSettings() {
   setCanTxAdministrativeHold(true);
   invalidateCanTxStateForFullRecovery();
   tlsscRestoreEnabled = false;
+  tlsscRestoreBootHoldSyncEnabled(false);
   if (!resetFirmwareSettingsPreserveProfileAndBle()) {
     setCanTxAdministrativeHold(false);
     server.send(500, "application/json", "{\"ok\":false,\"error\":\"settings reset failed\"}");
