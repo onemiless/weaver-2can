@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T2CAN BLE 诊断采集</title>
+<style>
+:root{color-scheme:light dark;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}body{max-width:1100px;margin:0 auto;padding:24px}h1{font-size:24px;margin:0 0 8px}p{color:#687078}.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:20px 0}button,input{font:inherit;padding:9px 13px}button{cursor:pointer}.primary{background:#1769e0;color:white;border:0;border-radius:6px}.status{padding:12px;border:1px solid #8885;border-radius:8px;white-space:pre-wrap}.hint{font-size:13px}#log{box-sizing:border-box;width:100%;height:52vh;min-height:260px;margin-top:16px;padding:12px;background:#111;color:#d7e1ea;border-radius:8px;font:12px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre;overflow:auto}.tx{color:#8ecbff}.bad{color:#ff9a9a}.boot{color:#ffd479}label{display:flex;gap:6px;align-items:center}input{width:110px}@media(prefers-color-scheme:light){#log{background:#f3f5f7;color:#17202a}.tx{color:#075ba8}.bad{color:#b42318}.boot{color:#825b00}}
+</style>
+</head>
+<body>
+<h1>T2CAN BLE 诊断采集</h1>
+<p>无需连接 T2CAN Wi-Fi。使用 Chrome / Edge，选择 T2CAN-CH 并允许连接。记录只保存在本页面内，结束复现后请下载 JSONL。</p>
+<div class="controls">
+<button class="primary" id="start">开始采集</button>
+<button id="stop" disabled>停止</button>
+<button id="download">下载 JSONL</button>
+<button id="clear">清空</button>
+<label>显示筛选 <input id="filter" value="0x331" spellcheck="false"></label>
+</div>
+<div class="status" id="status">尚未连接</div>
+<p class="hint">显示筛选不影响文件内容。RX=原车接收；TX=restore 改写后交给 TWAI 驱动，status=0 仅表示驱动接受，不证明车辆已 ACK。设备断开后会自动尝试重连。</p>
+<div id="log" role="log" aria-live="off"></div>
+<script>
+const SERVICE = '6e400001-b5a3-f393-e0a9-e50e54dccaec';
+const CHARACTERISTIC = '6e400003-b5a3-f393-e0a9-e50e54dccaec';
+const RECORD_NAMES = ['RX', 'TX', 'BOOT', 'BUS_OFF'];
+const records = [];
+let device = null;
+let running = false;
+let connecting = false;
+let reconnectTimer = null;
+let seenCharacteristic = null;
+
+function decodePacket(bytes) {
+  const view = bytes instanceof DataView ? bytes : new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.byteLength !== 16 && view.byteLength !== 20) throw new Error('未知记录长度: ' + view.byteLength);
+  const diagnostic = view.byteLength === 20;
+  const id = view.getUint32(0, true);
+  const dlc = view.getUint8(4);
+  if (dlc > 8) throw new Error('无效 DLC: ' + dlc);
+  const recordType = diagnostic ? view.getUint8(14) : 0;
+  if (recordType > 3) throw new Error('未知记录类型: ' + recordType);
+  const data = [];
+  for (let i = 0; i < dlc; ++i) data.push(view.getUint8(6 + i));
+  const decoded = {
+    id,
+    idHex: '0x' + id.toString(16).toUpperCase().padStart(3, '0'),
+    dlc,
+    canFlags: view.getUint8(5),
+    dataHex: data.map(x => x.toString(16).toUpperCase().padStart(2, '0')).join(' '),
+    recordType,
+    record: RECORD_NAMES[recordType],
+    status: diagnostic ? view.getUint8(15) : 0,
+    deviceMs: diagnostic ? view.getUint32(16, true) : null,
+    rawHex: Array.from(new Uint8Array(view.buffer, view.byteOffset, view.byteLength), x => x.toString(16).padStart(2, '0')).join('')
+  };
+  if (recordType === 2 && dlc >= 6) {
+    decoded.resetReason = data[1];
+    decoded.bootCount = (data[2] | data[3] << 8 | data[4] << 16 | data[5] << 24) >>> 0;
+  } else if (recordType === 3 && dlc === 8) {
+    decoded.twaiState = data[1];
+    decoded.txErrorCounter = data[2] | data[3] << 8;
+    decoded.rxErrorCounter = data[4] | data[5] << 8;
+    decoded.busOffOrdinal = data[6] | data[7] << 8;
+  }
+  return decoded;
+}
+
+function lineFor(r) {
+  if (r.recordType === 2) return `${r.hostTime}  BOOT       reset=${r.resetReason} bootCount=${r.bootCount} deviceMs=${r.deviceMs}`;
+  if (r.recordType === 3) return `${r.hostTime}  BUS_OFF    state=${r.twaiState} txErr=${r.txErrorCounter} rxErr=${r.rxErrorCounter} ordinal=${r.busOffOrdinal} deviceMs=${r.deviceMs}`;
+  const status = r.recordType === 1 ? ` status=${r.status}` : '';
+  return `${r.hostTime}  ${r.record.padEnd(4)} ${r.idHex} dlc=${r.dlc}${status} deviceMs=${r.deviceMs ?? 'legacy'}  ${r.dataHex}`;
+}
+
+function render() {
+  let wanted = null;
+  const text = document.getElementById('filter').value.trim();
+  if (text) {
+    wanted = parseInt(text.replace(/^0x/i, ''), 16);
+    if (!Number.isFinite(wanted)) wanted = null;
+  }
+  const visible = records.filter(r => r.recordType >= 2 || wanted === null || r.id === wanted).slice(-500);
+  const log = document.getElementById('log');
+  log.textContent = visible.map(lineFor).join('\n');
+  log.scrollTop = log.scrollHeight;
+  const rx = records.filter(r => r.recordType === 0).length;
+  const tx = records.filter(r => r.recordType === 1).length;
+  const boot = records.filter(r => r.recordType === 2).length;
+  const busOff = records.filter(r => r.recordType === 3).length;
+  document.getElementById('status').textContent = `${device?.name || 'T2CAN-CH'} · ${running ? (device?.gatt?.connected ? '采集中' : '等待重连') : '已停止'}\n已保存 ${records.length} 条：RX ${rx} · TX ${tx} · BOOT ${boot} · BUS_OFF ${busOff}`;
+}
+
+function scheduleReconnect() {
+  if (!running || reconnectTimer) return;
+  reconnectTimer = setTimeout(async () => {
+    reconnectTimer = null;
+    try { await connect(); } catch (e) { scheduleReconnect(); }
+  }, 1000);
+}
+
+async function connect() {
+  if (connecting || !running || !device) return;
+  connecting = true;
+  try {
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE);
+    const characteristic = await service.getCharacteristic(CHARACTERISTIC);
+    seenCharacteristic = characteristic;
+    await characteristic.startNotifications();
+    characteristic.addEventListener('characteristicvaluechanged', event => {
+      try {
+        const decoded = decodePacket(event.target.value);
+        records.push({hostTime: new Date().toISOString(), hostMonotonicMs: performance.now(), ...decoded});
+        render();
+      } catch (e) {
+        records.push({hostTime: new Date().toISOString(), record: 'ERROR', error: String(e)});
+        render();
+      }
+    });
+    render();
+  } finally {
+    connecting = false;
+  }
+}
+
+async function start() {
+  running = true;
+  document.getElementById('start').disabled = true;
+  document.getElementById('stop').disabled = false;
+  try {
+    if (!device) {
+      device = await navigator.bluetooth.requestDevice({filters: [{services: [SERVICE]}], optionalServices: [SERVICE]});
+      device.addEventListener('gattserverdisconnected', () => {
+        seenCharacteristic = null;
+        render();
+        scheduleReconnect();
+      });
+    }
+    await connect();
+  } catch (e) {
+    running = false;
+    document.getElementById('start').disabled = false;
+    document.getElementById('stop').disabled = true;
+    document.getElementById('status').textContent = '连接失败：' + e;
+    return;
+  }
+  render();
+}
+
+function stop() {
+  running = false;
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
+  if (device?.gatt?.connected) device.gatt.disconnect();
+  document.getElementById('start').disabled = false;
+  document.getElementById('stop').disabled = true;
+  render();
+}
+
+function download() {
+  const body = records.map(r => JSON.stringify(r)).join('\n') + (records.length ? '\n' : '');
+  const blob = new Blob([body], {type: 'application/x-ndjson'});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 't2can-ble-' + new Date().toISOString().replace(/[:.]/g, '-') + '.jsonl';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+document.getElementById('start').addEventListener('click', start);
+document.getElementById('stop').addEventListener('click', stop);
+document.getElementById('download').addEventListener('click', download);
+document.getElementById('clear').addEventListener('click', () => { records.length = 0; render(); });
+document.getElementById('filter').addEventListener('input', render);
+if (!navigator.bluetooth) document.getElementById('status').textContent = '此浏览器不支持 Web Bluetooth，请改用 Chrome / Edge。';
+</script>
+</body>
+</html>
