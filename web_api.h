@@ -6368,7 +6368,6 @@ static void webTask(void *arg) {
     server.on("/api/features/preheat", HTTP_POST, httpFeaturePreheat);
     server.on("/api/preheat/stats", HTTP_GET, httpPreheatStats);
     server.on("/api/preheat/set", HTTP_POST, httpPreheatSet);
-    server.on("/api/features/s3xy", HTTP_POST, httpFeatureS3xy);
     server.on("/api/das/stats", HTTP_GET, httpDasTelemetryStats);
     server.on("/api/r79/stats", HTTP_GET, httpR79Stats);
     server.on("/api/r79/update", HTTP_POST, httpR79Update);
@@ -6418,16 +6417,9 @@ static void webTask(void *arg) {
     server.on("/api/s3xy/bluetooth-enable", HTTP_POST, httpS3xyBluetoothEnable);
     server.on("/api/s3xy/bluetooth-disable", HTTP_POST, httpS3xyBluetoothDisable);
     server.on("/api/s3xy/reset-all", HTTP_POST, httpS3xyResetAllBluetooth);
-    server.on("/api/s3xy/scan", HTTP_POST, httpS3xyScan);
-    server.on("/api/s3xy/pair", HTTP_POST, httpS3xyPair);
-    server.on("/api/s3xy/device/connect", HTTP_POST, httpS3xyDeviceConnect);
     server.on("/api/s3xy/device/disconnect", HTTP_POST, httpS3xyDeviceDisconnect);
     server.on("/api/s3xy/device/forget", HTTP_POST, httpS3xyDeviceForget);
-    server.on("/api/s3xy/device/handshake", HTTP_POST, httpS3xyDeviceHandshake);
     server.on("/api/s3xy/device/rename", HTTP_POST, httpS3xyDeviceRename);
-    server.on("/api/s3xy/device/action", HTTP_POST, httpS3xyDeviceAction);
-    server.on("/api/s3xy/device/auto", HTTP_POST, httpS3xyDeviceAuto);
-    server.on("/api/s3xy/auto-enable", HTTP_POST, httpS3xyAutoEnable);
     server.on("/api/s3xy/auto-disable", HTTP_POST, httpS3xyAutoDisable);
     server.on("/api/chcan/status", HTTP_GET, httpChCanBridgeStatus);
     server.on("/api/chcan/bridge", HTTP_POST, httpChCanBridgeEnabled);

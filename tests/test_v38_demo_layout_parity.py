@@ -40,7 +40,7 @@ assert 'body.t2-2027 .homeBus{padding:15px;min-height:0}' in DASH
 
 # Home metrics follow the demo's value-first reading order.
 assert '<div class="metric"><div class="v" id="torque">—</div><div class="k" id="homeNagSignalLabel">Stock torque Nm</div></div>' in DASH
-assert '<div class="metric"><div class="v" id="homeS3xy">0 / 0</div><div class="k">S3XY</div></div>' in DASH
+assert '<div class="metric"><div class="v" id="homeS3xy">—</div><div class="k">蓝牙</div></div>' in DASH
 assert '<div class="metric" id="homeBlinkMetric"><div class="v" id="blinkerState">—</div><div class="k">Blinker</div></div>' in DASH
 assert 'body.t2-2027 .metric .k{margin-top:5px;' in DASH
 assert 'body.t2-2027 .metric .v,body.t2-2027 #homeMetrics .metric .v{margin-top:0;' in DASH

@@ -109,13 +109,14 @@ int main() {
   resetAll();
   s3xyAutoLoadConfig();
   assert(s3xyBluetoothEnabled);
-  assert(s3xyFeatureEnabled);
-  assert(s3xyAutoEnabled);
+  // S3XY retired: feature and auto-connect are always off.
+  assert(!s3xyFeatureEnabled);
+  assert(!s3xyAutoEnabled);
 
   resetAll(); Preferences::present["s3xy"] = true;
   s3xyAutoLoadConfig();
   assert(s3xyBluetoothEnabled);
-  assert(s3xyAutoEnabled);
+  assert(!s3xyAutoEnabled);
 
   for (bool saved : {false, true}) {
     resetAll(); Preferences::present["s3xy"] = true;
@@ -123,7 +124,7 @@ int main() {
     Preferences::boolValues["auto"] = saved;
     s3xyAutoLoadConfig();
     assert(s3xyBluetoothEnabled == saved);
-    assert(s3xyAutoEnabled == saved);
+    assert(!s3xyAutoEnabled);  // stored auto flag ignored
   }
 
   resetAll(); Preferences::present["s3xy"] = true;
@@ -139,7 +140,7 @@ int main() {
   assert(s3xyBluetoothEnabled);
   assert(s3xyDevices[0].used && s3xyDevices[0].autoConnect);
   assert(s3xyDevices[0].state == S3XY_MAP_IDLE);
-  assert(s3xyDevices[0].nextAttemptMs == clockNow + S3XY_AUTO_BOOT_DELAY_MS);
+  assert(s3xyDevices[0].nextAttemptMs == clockNow + S3XY_AUTO_BOOT_DELAY_MS);  // timer only; connect loop requires s3xyAutoEnabled
 
   resetAll(); Preferences::present["s3xy"] = true; Preferences::present["s3xyreg"] = true;
   Preferences::boolValues["bt"] = false;

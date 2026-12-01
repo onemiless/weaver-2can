@@ -284,8 +284,9 @@ static void s3xyClearPendingActionsLocked(S3xyPendingClearScope scope) {
   }
 }
 
-static volatile bool s3xyAutoEnabled = true;
-static volatile bool s3xyFeatureEnabled = true;
+// S3XY buttons are retired in this build: no auto-connect, no button actions.
+static volatile bool s3xyAutoEnabled = false;
+static volatile bool s3xyFeatureEnabled = false;
 static volatile bool s3xyBluetoothEnabled = false;
 static S3xyCommandRequest s3xyCommand = {};
 static TaskHandle_t s3xyTaskHandle = nullptr;
@@ -1129,9 +1130,12 @@ static void s3xyAutoLoadConfig() {
     legacy.end();
   }
 
+  // S3XY retired: ignore stored auto/feature flags so old NVS cannot re-enable it.
+  (void)autoEnabled;
+  (void)featureEnabled;
   portENTER_CRITICAL(&s3xyMux);
-  s3xyAutoEnabled = autoEnabled;
-  s3xyFeatureEnabled = featureEnabled;
+  s3xyAutoEnabled = false;
+  s3xyFeatureEnabled = false;
   s3xyBluetoothEnabled = bluetoothEnabled;
   portEXIT_CRITICAL(&s3xyMux);
 

@@ -68,7 +68,7 @@ assert 'id="blinkTxSource"' in blink_panel
 assert 'id="blinkTxLast"' in blink_panel
 assert 'id="blinkTxRequests"' in blink_panel
 assert 'id="blinkTxCounts"' in blink_panel
-assert "S3XY blinker buttons" in blink_panel
+assert "转向灯信号发送方式" in blink_panel
 assert "/api/blinkA/tx-mode?mode=" in dashboard
 assert "txMode" in dashboard and "txActiveSource" in dashboard
 for retired in (
