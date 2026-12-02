@@ -347,7 +347,7 @@ void setup() {
   // never initializes BLEDevice at all. If ON, the mapper remains lazy with no
   // saved target and auto-initializes for saved targets or explicit commands.
   if (s3xyBluetoothEnabled) {
-    BaseType_t retS3xy = xTaskCreatePinnedToCore(s3xyMapperTask, "s3xyMap", 8192, nullptr, 1, &s3xyTaskHandle, 0);
+    BaseType_t retS3xy = xTaskCreatePinnedToCore(s3xyMapperTask, "s3xyMap", 8192, nullptr, 4, &s3xyTaskHandle, 0);
     if (retS3xy != pdPASS) {
       T2CAN_SERIAL_PRINTF("S3XY mapper task creation failed: %d\n", retS3xy);
       // Mapping is diagnostic only; do not reboot or disturb proven CAN logic.

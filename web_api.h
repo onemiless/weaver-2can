@@ -1839,7 +1839,7 @@ static void httpS3xyBluetoothEnable() {
     return;
   }
   if (!s3xyTaskHandle) {
-    const BaseType_t ret = xTaskCreatePinnedToCore(s3xyMapperTask, "s3xyMap", 8192, nullptr, 1, &s3xyTaskHandle, 0);
+    const BaseType_t ret = xTaskCreatePinnedToCore(s3xyMapperTask, "s3xyMap", 8192, nullptr, 4, &s3xyTaskHandle, 0);
     if (ret != pdPASS) {
       s3xyTaskHandle = nullptr;
       s3xyBluetoothMasterPersist(false);
