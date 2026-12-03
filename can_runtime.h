@@ -387,6 +387,70 @@ static void canTwaiHandleAlerts() {
   }
 }
 
+struct ChCanBus1Frame {
+  struct can_frame frame;
+  uint32_t epoch;
+};
+
+static constexpr uint8_t CH_CAN_BUS1_QUEUE_LENGTH = 32;
+static constexpr uint8_t CH_CAN_BUS1_DRAIN_BUDGET = 2;
+static constexpr uint8_t CH_CAN_BUS1_MCP_FAULTS =
+    MCP2515::EFLG_TXBO | MCP2515::EFLG_TXEP | MCP2515::EFLG_RXEP;
+static QueueHandle_t chCanBus1Queue = nullptr;
+// Only the MCP task mutates the breaker, including after controller recovery.
+static ChCanBus1TxBreaker chCanBus1Breaker;
+
+static void chCanBus1Init() {
+  if (activeVehicleTopology != VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS) return;
+  chCanBus1Queue = xQueueCreate(CH_CAN_BUS1_QUEUE_LENGTH, sizeof(ChCanBus1Frame));
+  if (!chCanBus1Queue) T2CAN_SERIAL_PRINTLN("CH CAN wired bridge queue allocation failed");
+}
+
+static bool chCanBus1RuntimeEligible() {
+  return mcpReady && twaiReady && chCanBus1Eligible(
+      activeVehicleTopology, canUsbPassive(),
+      canMaintenanceActive() || canTasksStopping || canTaskMcpQuiesced || canTaskTwaiQuiesced,
+      canTxAdministrativeHold);
+}
+
+static void chCanBus1Enqueue(const twai_message_t &source, uint8_t flags, uint32_t epoch) {
+  uint32_t mappedId;
+  if (!chCanBus1RemapId(source.identifier, flags, source.data_length_code, mappedId) ||
+      !epoch || !chCanBus1Queue || !chCanBus1RuntimeEligible()) return;
+  ChCanBus1Frame item = {};
+  item.epoch = epoch;
+  item.frame.can_id = mappedId;
+  item.frame.can_dlc = source.data_length_code;
+  // C3 restores the source ID for checksum verification.
+  memcpy(item.frame.data, source.data, sizeof(item.frame.data));
+  xQueueSend(chCanBus1Queue, &item, 0);
+}
+
+static void chCanBus1Drain(uint32_t now) {
+  if (!chCanBus1Queue) return;
+  if (!chCanBus1RuntimeEligible() || !chCanBus1Breaker.allows(now)) {
+    xQueueReset(chCanBus1Queue);
+    return;
+  }
+  for (uint8_t i = 0; i < CH_CAN_BUS1_DRAIN_BUDGET; ++i) {
+    ChCanBus1Frame item;
+    if (xQueueReceive(chCanBus1Queue, &item, 0) != pdTRUE) return;
+    if (Can_A.getErrorFlags() & CH_CAN_BUS1_MCP_FAULTS) {
+      chCanBus1Breaker.record(now, false, true);
+      xQueueReset(chCanBus1Queue);
+      return;
+    }
+    // READ STATUS TXREQ bits. Leave hardware buffers free for existing TX.
+    static constexpr uint8_t MCP_TX_PENDING_MASK = (1u << 2) | (1u << 4) | (1u << 6);
+    if (Can_A.getStatus() & MCP_TX_PENDING_MASK) return;
+    MCP2515::ERROR err = MCP2515::ERROR_FAIL;
+    if (!canTxMcpSendTagged(&item.frame, item.epoch, CAN_TX_TRACE_SOURCE_CH_CAN_BRIDGE,
+                            err, nullptr)) return;
+    chCanBus1Breaker.record(now, err == MCP2515::ERROR_OK);
+    if (err != MCP2515::ERROR_OK) return;
+  }
+}
+
 static void canTaskMcp(void* arg) {
   T2CAN_SERIAL_PRINTLN("[CAN A] MCP2515 task started");
   canTaskDiagnosticsResetPure(canTaskMcpDiagnostics);
@@ -555,6 +619,7 @@ static void canTaskMcp(void* arg) {
       uint8_t eflg = Can_A.getErrorFlags();
       mcpLastErrorFlags = eflg;
       mcpLastErrorFlagsMs = (uint32_t)now;
+      if (eflg & CH_CAN_BUS1_MCP_FAULTS) chCanBus1Breaker.record((uint32_t)now, false, true);
 
       // 1) RX overflow: MUST be cleared, otherwise the controller stops
       //    receiving in this buffer and the Nag Killer appears frozen.
@@ -590,6 +655,7 @@ static void canTaskMcp(void* arg) {
       }
     }
 
+    chCanBus1Drain((uint32_t)now);
     canTaskDiagnosticsEnterStagePure(canTaskMcpDiagnostics,
                                      CAN_TASK_STAGE_DELAY,
                                      (uint32_t)millis());
@@ -636,10 +702,10 @@ static void canTaskTwai(void* arg) {
     uint32_t stockRxMs = (uint32_t)millis();
     while (rxBudget < TWAI_RX_DRAIN_BUDGET && rxResult == ESP_OK) {
       rxBudget++;
-      canUsbObserve(1, f.identifier, (f.extd ? 1 : 0) | (f.rtr ? 2 : 0),
-                    f.data_length_code, f.data);
-      chCanBridgeObserve(f.identifier, (f.extd ? 1 : 0) | (f.rtr ? 2 : 0),
-                         f.data_length_code, f.data);
+      const uint8_t flags = (f.extd ? 1 : 0) | (f.rtr ? 2 : 0);
+      canUsbObserve(1, f.identifier, flags, f.data_length_code, f.data);
+      chCanBridgeObserve(f.identifier, flags, f.data_length_code, f.data);
+      chCanBus1Enqueue(f, flags, countryRxEpoch);
       if (!canUsbPassive() && !f.extd && !f.rtr) canTxMarkFresh(CAN_TX_FRESH_VH);
       if (!canUsbPassive() && activeCanBIsChassis() && !f.extd && !f.rtr && f.identifier == 0x331) {
         tlsscRestoreBootHoldObserveReal(f.data_length_code, f.data);

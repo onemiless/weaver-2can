@@ -2,6 +2,48 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include "vehicle_profile.h"
+
+static inline bool chCanBus1RemapId(uint32_t chId, uint8_t flags, uint8_t dlc,
+                                   uint32_t &outId) {
+  if (flags != 0 || dlc != 8) return false;
+  switch (chId) {
+    case 0x238: outId = 0x600; return true;
+    case 0x239: outId = 0x601; return true;
+    case 0x247: outId = 0x602; return true;
+    case 0x24A: outId = 0x603; return true;
+    case 0x2F8: outId = 0x604; return true;
+    case 0x309: outId = 0x605; return true;
+    case 0x389: outId = 0x606; return true;
+    case 0x399: outId = 0x607; return true;
+    case 0x5D9: outId = 0x608; return true;
+    default: return false;
+  }
+}
+
+static inline bool chCanBus1Eligible(uint8_t topology, bool passive,
+                                    bool quiescing, bool administrativeHold) {
+  return topology == VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS &&
+         !passive && !quiescing && !administrativeHold;
+}
+
+struct ChCanBus1TxBreaker {
+  static constexpr uint8_t FAILURE_LIMIT = 5;
+  static constexpr uint32_t COOLDOWN_MS = 2000;
+  uint8_t failures = 0;
+  uint32_t trippedMs = 0;
+
+  bool allows(uint32_t now) const {
+    return failures < FAILURE_LIMIT || (uint32_t)(now - trippedMs) >= COOLDOWN_MS;
+  }
+
+  void record(uint32_t now, bool success, bool controllerFault = false) {
+    if (controllerFault) failures = FAILURE_LIMIT;
+    else if (success) failures = 0;
+    else if (failures < FAILURE_LIMIT) ++failures;
+    if (failures == FAILURE_LIMIT) trippedMs = now;
+  }
+};
 
 static constexpr uint8_t CH_CAN_BRIDGE_MAX_IDS = 24u;
 static constexpr uint8_t CH_CAN_BRIDGE_PACKET_SIZE = 20u;

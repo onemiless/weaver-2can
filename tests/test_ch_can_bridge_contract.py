@@ -21,6 +21,21 @@ class ChCanBridgeContractTest(unittest.TestCase):
         self.assertIn("S3XY_CMD_APPLY_BLE_NAME", ble)
         self.assertIn("chCanBridgeDiscardQueue();", ble)
 
+    def test_wired_bridge_uses_can_task_owners(self):
+        runtime = (ROOT / "can_runtime.h").read_text()
+        ino = next(ROOT.glob("*.ino")).read_text()
+        mcp, twai = runtime.split("static void canTaskTwai(void* arg) {", 1)
+        mcp = mcp.split("static void canTaskMcp(void* arg) {", 1)[1]
+        twai = twai.split("// RECOVERY-ONLY CAN SUBSYSTEM SUPERVISOR", 1)[0]
+        self.assertIn("chCanBus1Enqueue(f, flags, countryRxEpoch);", twai)
+        self.assertIn("chCanBridgeObserve(f.identifier, flags,", twai)
+        self.assertNotIn("Can_A.", twai)
+        self.assertNotIn("chCanBus1Drain(", twai)
+        self.assertIn("chCanBus1Drain(", mcp)
+        self.assertLess(mcp.index("tsl9InputServiceCanA();"), mcp.index("chCanBus1Drain("))
+        self.assertLess(mcp.index("chCanBus1Breaker.record("), mcp.index("mcpReinit()"))
+        self.assertLess(ino.index("chCanBus1Init();"), ino.index("xTaskCreatePinnedToCore(canTaskMcp"))
+
     def test_api_and_dashboard_cover_name_and_per_id_switches(self):
         web = (ROOT / "web_api.h").read_text()
         dash = (ROOT / "dashboard_source.html").read_text()
@@ -29,14 +44,14 @@ class ChCanBridgeContractTest(unittest.TestCase):
             "/api/chcan/filter/add", "/api/chcan/filter/update",
             "/api/chcan/filter/remove", "/api/chcan/planner-preset"):
             self.assertIn(f'server.on("{route}"', web)
-            if route not in ("/api/chcan/status", "/api/chcan/filter/remove"):
+            if route != "/api/chcan/status":
                 self.assertIn(route, dash)
         for element in (
             "chCanName", "chCanNameApply", "chCanBridgeToggle", "chCanNewId",
             "chCanAddId", "chCanFilters", "chCanState", "chCanStats"):
             self.assertIn(f'id="{element}"', dash)
         self.assertIn("data-chcan-toggle", dash)
-        self.assertNotIn("data-chcan-remove", dash)
+        self.assertIn("data-chcan-remove", dash)
         self.assertIn("s.observed||[]", dash)
         self.assertIn("chCanObservedSummary", dash)
         self.assertIn("f.description||'未知 / 未标注报文'", dash)
@@ -54,7 +69,7 @@ class ChCanBridgeContractTest(unittest.TestCase):
         logic = (ROOT / "vehicle_logic.h").read_text()
         ino = next(ROOT.glob("*.ino")).read_text()
         ble = (ROOT / "s3xy_ble.h").read_text()
-        self.assertEqual(logic.count("chCanBridgeObserveTx(out.identifier"), 3)
+        self.assertEqual(logic.count("chCanBridgeObserveTx(out.identifier"), 4)
         self.assertIn("doInjectGtwTierRestore(f);", (ROOT / "can_runtime.h").read_text())
         self.assertIn("#define CH_CAN_BRIDGE_TLSSC_DIAGNOSTIC 1", ino)
         self.assertIn("s3xyBluetoothEnabled = true;", ino)

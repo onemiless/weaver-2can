@@ -1503,6 +1503,7 @@ static void canTxTraceRawHex(const uint8_t *data, uint8_t dlc,
 }
 
 static const char *canATxTraceSourceName(uint8_t source, uint16_t id) {
+  if (source == CAN_TX_TRACE_SOURCE_CH_CAN_BRIDGE) return "CH_CAN_BRIDGE";
   const char *tagged = canTxTraceSourceName(source);
   if (tagged) return tagged;
   if (activeProfileIsModelS2017()) {

@@ -29,20 +29,27 @@ using portMUX_TYPE = int;
 #define pdTRUE 1
 static uint32_t clockNow = 1000;
 static uint32_t millis() { return clockNow++; }
-static std::deque<std::vector<uint8_t>> frames;
-struct Queue { size_t capacity; };
+struct Queue {
+  size_t capacity, itemSize;
+  std::deque<std::vector<uint8_t>> frames;
+};
 using QueueHandle_t = Queue *;
 static QueueHandle_t xQueueCreate(size_t capacity, size_t size) {
-  assert(size == 20); return new Queue{capacity};
+  return new Queue{capacity, size, {}};
 }
-static int xQueueSend(QueueHandle_t queue, const void *packet, int) {
-  if (frames.size() >= queue->capacity) return 0;
+static int xQueueSend(QueueHandle_t queue, const void *packet, int ticks) {
+  assert(ticks == 0);
+  if (queue->frames.size() >= queue->capacity) return 0;
   const auto *bytes = static_cast<const uint8_t *>(packet);
-  frames.emplace_back(bytes, bytes + 20); return 1;
+  queue->frames.emplace_back(bytes, bytes + queue->itemSize);
+  return pdTRUE;
 }
-static int xQueueReceive(QueueHandle_t, void *packet, int) {
-  if (frames.empty()) return 0;
-  memcpy(packet, frames.front().data(), 20); frames.pop_front(); return 1;
+static int xQueueReceive(QueueHandle_t queue, void *packet, int ticks) {
+  assert(ticks == 0);
+  if (queue->frames.empty()) return 0;
+  memcpy(packet, queue->frames.front().data(), queue->itemSize);
+  queue->frames.pop_front();
+  return pdTRUE;
 }
 struct Preferences {
   static bool available, saveOk;
@@ -70,16 +77,20 @@ struct Preferences {
     memcpy(out, it->second.data(), it->second.size()); return it->second.size();
   }
   size_t putString(const char *key, const char *value) {
-    if (!saveOk) return 0; stringValues[key] = value; return strlen(value);
+    if (!saveOk) return 0;
+    stringValues[key] = value; return strlen(value);
   }
   size_t putBool(const char *key, bool value) {
-    if (!saveOk) return 0; boolValues[key] = value; return 1;
+    if (!saveOk) return 0;
+    boolValues[key] = value; return 1;
   }
   size_t putUChar(const char *key, uint8_t value) {
-    if (!saveOk) return 0; uintValues[key] = value; return 1;
+    if (!saveOk) return 0;
+    uintValues[key] = value; return 1;
   }
   size_t putUInt(const char *key, uint32_t value) {
-    if (!saveOk) return 0; uintValues[key] = value; return 4;
+    if (!saveOk) return 0;
+    uintValues[key] = value; return 4;
   }
   size_t putBytes(const char *key, const void *value, size_t length) {
     if (!saveOk) return 0;
@@ -97,6 +108,8 @@ std::map<std::string, std::vector<uint8_t>> Preferences::byteValues;
 MAIN = r"""
 int main() {
   chCanBridgeInit();
+  auto &frames = chCanBridgeQueue->frames;
+  assert(chCanBridgeQueue->itemSize == 20);
   assert(std::string(chCanBridgeName) == "T2CAN-CH");
   assert(!chCanBridgeEnabled && chCanBridgeIdCount == 0);
   const uint8_t data[] = {1,2,3,4,5,6,7,8};
@@ -184,15 +197,215 @@ int main() {
 """
 
 
+WIRED_PREAMBLE = r"""
+#include "runtime_gate_pure.h"
+#define T2CAN_SERIAL_PRINTLN(x) std::puts(x)
+struct can_frame { uint32_t can_id; uint8_t can_dlc; uint8_t data[8]; };
+struct twai_message_t { uint32_t identifier; uint8_t data_length_code; uint8_t data[8]; };
+static uint8_t activeVehicleTopology = VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS;
+static bool passive, maintenance, canTasksStopping, canTxAdministrativeHold;
+static bool canTaskMcpQuiesced, canTaskTwaiQuiesced;
+static bool mcpReady = true, twaiReady = true, mcpTask, barrierLocked, barrierBusy;
+static bool canUsbPassive() { return passive; }
+static bool canMaintenanceActive() { return maintenance; }
+static constexpr int canTxBarrierMutex = 1;
+static struct { uint32_t epoch; uint8_t freshMask; } canTxBarrierState = {17, 3};
+static int xSemaphoreTake(int mutex, int ticks) {
+  assert(mutex == canTxBarrierMutex && ticks == 0 && !barrierLocked);
+  if (barrierBusy) return 0;
+  barrierLocked = true;
+  return pdTRUE;
+}
+static void xSemaphoreGive(int mutex) {
+  assert(mutex == canTxBarrierMutex && barrierLocked);
+  barrierLocked = false;
+}
+struct MCP2515 {
+  enum ERROR { ERROR_OK, ERROR_FAIL };
+  enum { EFLG_RXEP = 0x08, EFLG_TXEP = 0x10, EFLG_TXBO = 0x20 };
+  uint8_t flags = 0, status = 0;
+  ERROR result = ERROR_OK;
+  std::vector<can_frame> attempts;
+  uint8_t getErrorFlags() { assert(mcpTask); return flags; }
+  uint8_t getStatus() { assert(mcpTask); return status; }
+  ERROR sendMessage(const can_frame *msg) {
+    assert(mcpTask && barrierLocked);
+    attempts.push_back(*msg);
+    return result;
+  }
+};
+static MCP2515 Can_A;
+static std::vector<McpTxResultReason> txTrace;
+static void xQueueReset(QueueHandle_t queue) { queue->frames.clear(); }
+static void canATraceRecordTx(const can_frame *, McpTxResultReason reason,
+                              MCP2515::ERROR, uint8_t source) {
+  assert(mcpTask && !barrierLocked && source == CAN_TX_TRACE_SOURCE_CH_CAN_BRIDGE);
+  txTrace.push_back(reason);
+}
+"""
+
+WIRED_MAIN = r"""
+int main() {
+  chCanBridgeInit();
+  activeVehicleTopology = VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS;
+  chCanBus1Init();
+  assert(!chCanBus1Queue);
+  activeVehicleTopology = VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS;
+  chCanBus1Init();
+  assert(chCanBus1Queue->capacity == 32);
+  const uint32_t ids[] = {0x238, 0x239, 0x247, 0x24A, 0x2F8, 0x309, 0x389, 0x399, 0x5D9};
+  twai_message_t rx = {0x238, 8, {0, 0xFE, 0x17, 0x80, 0x42, 0xFF, 0x2B, 0xC3}};
+  const auto enqueue = [&] { chCanBus1Enqueue(rx, 0, canTxBarrierState.epoch); };
+  const auto drain = [&](uint32_t now) {
+    mcpTask = true;
+    chCanBus1Drain(now);
+    mcpTask = false;
+  };
+  auto &ble = chCanBridgeQueue->frames;
+  auto &wired = chCanBus1Queue->frames;
+
+  assert(!chCanBridgeEnabled);
+  chCanBridgeObserve(rx.identifier, 0, 8, rx.data);
+  enqueue();
+  assert(wired.size() == 1 && ble.empty());
+  wired.clear();
+  assert(chCanBridgeApplyPlannerPreset() == CH_CAN_BRIDGE_CONFIG_OK);
+  for (uint32_t id : ids) {
+    rx.identifier = id;
+    chCanBridgeObserve(id, 0, 8, rx.data);
+    enqueue();
+  }
+  rx.data[0] = 0xAA;
+  assert(Can_A.attempts.empty() && ble.size() == 9 && wired.size() == 9);
+  for (uint32_t now = 0; !wired.empty(); ++now) {
+    size_t before = Can_A.attempts.size();
+    drain(now);
+    assert(Can_A.attempts.size() > before && Can_A.attempts.size() <= before + 2);
+  }
+  for (size_t i = 0; i < 9; ++i) {
+    const auto &tx = Can_A.attempts.at(i);
+    assert(tx.can_id == 0x600 + i && tx.can_dlc == 8);
+    assert((ble[i][0] | (uint32_t(ble[i][1]) << 8)) == ids[i]);
+    assert(memcmp(tx.data, ble[i].data() + 6, 8) == 0 && tx.data[0] == 0);
+    assert(txTrace.at(i) == MCP_TX_OK);
+  }
+  Can_A.attempts.clear();
+
+  for (uint8_t topology : {VEHICLE_TOPOLOGY_NONE, VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS,
+                            VEHICLE_TOPOLOGY_YL_PARTY_VH}) {
+    activeVehicleTopology = topology;
+    enqueue();
+    assert(wired.empty());
+  }
+  activeVehicleTopology = VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS;
+  for (bool *blocked : {&passive, &maintenance, &canTasksStopping, &canTxAdministrativeHold,
+                         &canTaskMcpQuiesced, &canTaskTwaiQuiesced}) {
+    enqueue();
+    *blocked = true;
+    drain(10);
+    enqueue();
+    assert(wired.empty() && Can_A.attempts.empty());
+    *blocked = false;
+  }
+  for (bool *ready : {&mcpReady, &twaiReady}) {
+    enqueue();
+    *ready = false;
+    drain(10);
+    enqueue();
+    assert(wired.empty() && Can_A.attempts.empty());
+    *ready = true;
+  }
+  chCanBus1Enqueue(rx, 1, canTxBarrierState.epoch);
+  chCanBus1Enqueue(rx, 2, canTxBarrierState.epoch);
+  rx.data_length_code = 7; enqueue();
+  rx.data_length_code = 8; rx.identifier = 0x3FD; enqueue();
+  assert(wired.empty());
+  rx.identifier = 0x238;
+  chCanBus1Enqueue(rx, 0, 0);
+  assert(wired.empty());
+  enqueue();
+  ++canTxBarrierState.epoch;
+  drain(11);
+  assert(Can_A.attempts.empty() && txTrace.back() == MCP_TX_EPOCH_MISMATCH);
+  enqueue();
+  canTxBarrierState.freshMask = 2;
+  drain(12);
+  assert(Can_A.attempts.empty() && txTrace.back() == MCP_TX_FRESH_MASK);
+  canTxBarrierState.freshMask = 3;
+  barrierBusy = true;
+  for (uint32_t now = 13; now < 19; ++now) { enqueue(); drain(now); }
+  assert(Can_A.attempts.empty() && txTrace.back() == MCP_TX_MUTEX_BUSY);
+  barrierBusy = false;
+  enqueue();
+  drain(19);
+  assert(Can_A.attempts.size() == 1);
+  Can_A.attempts.clear();
+
+  for (uint8_t status : {4, 16, 64}) {
+    Can_A.status = status;
+    enqueue();
+    drain(20);
+    assert(Can_A.attempts.empty() && wired.empty());
+  }
+  Can_A.status = 0;
+  for (uint8_t i = 0; i < 40; ++i) { rx.data[0] = i; enqueue(); }
+  assert(wired.size() == 32 && ble.size() == 9);
+  drain(20);
+  assert(Can_A.attempts.size() == 2 && Can_A.attempts[0].data[0] == 0);
+  wired.clear();
+  Can_A.attempts.clear();
+
+  Can_A.result = MCP2515::ERROR_FAIL;
+  for (uint32_t now = 100; now < 105; ++now) { enqueue(); drain(now); }
+  assert(Can_A.attempts.size() == 5 && txTrace.back() == MCP_TX_SEND_ERROR);
+  enqueue();
+  drain(2103);
+  assert(Can_A.attempts.size() == 5 && wired.empty());
+  Can_A.result = MCP2515::ERROR_OK;
+  enqueue();
+  drain(2104);
+  assert(Can_A.attempts.size() == 6 && txTrace.back() == MCP_TX_OK);
+  Can_A.flags = MCP2515::EFLG_TXBO;
+  enqueue();
+  drain(2200);
+  Can_A.flags = 0;
+  enqueue();
+  drain(4199);
+  assert(Can_A.attempts.size() == 6 && wired.empty());
+  Can_A.flags = MCP2515::EFLG_TXEP;
+  enqueue();
+  drain(4200);
+  assert(Can_A.attempts.size() == 6);
+  Can_A.flags = 0;
+  enqueue();
+  drain(6200);
+  assert(Can_A.attempts.size() == 7 && ble.size() == 9);
+  std::puts("CH CAN wired bridge runtime tests: PASS");
+}
+"""
+
+
 class ChCanBridgeRuntimeHostTest(unittest.TestCase):
     def test_production_config_and_queue(self):
+        self.run_probe(MAIN)
+
+    def test_wired_bridge_queue_and_tx(self):
+        runtime = (ROOT / "can_runtime.h").read_text()
+        bridge = runtime[runtime.index("struct ChCanBus1Frame"):runtime.index("static void canTaskMcp(")]
+        core = (ROOT / "can_core.h").read_text()
+        trace_sources = core[core.index("enum CanTxTraceSource"):core.index("static constexpr uint8_t CAN_B_TX_TRACE_CAPACITY")]
+        sender = core[core.index("static bool canTxMcpSendTagged("):core.index("static bool canTxMcpSend(")]
+        self.run_probe(trace_sources + WIRED_PREAMBLE + sender + bridge + WIRED_MAIN,
+                       "-Wno-unused-function")
+
+    def run_probe(self, code, *compiler_flags):
         with tempfile.TemporaryDirectory(prefix="chcan-runtime-") as tmp:
             source = Path(tmp) / "probe.cpp"
             binary = Path(tmp) / "probe"
-            source.write_text(PREAMBLE + '#include "ch_can_bridge.h"\n' + MAIN)
+            source.write_text(PREAMBLE + '#include "ch_can_bridge.h"\n' + code)
             subprocess.run([
                 os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra",
-                "-Werror", "-I", str(ROOT), str(source), "-o", str(binary)], check=True)
+                "-Werror", *compiler_flags, "-I", str(ROOT), str(source), "-o", str(binary)], check=True)
             subprocess.run([str(binary)], check=True)
 
 

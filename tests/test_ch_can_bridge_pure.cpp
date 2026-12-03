@@ -5,6 +5,43 @@
 #include <string>
 
 int main() {
+  const uint32_t remapIds[] = {0x238, 0x239, 0x247, 0x24A, 0x2F8, 0x309, 0x389, 0x399, 0x5D9};
+  uint32_t remapped = 0;
+  for (uint32_t i = 0; i < sizeof(remapIds) / sizeof(remapIds[0]); ++i) {
+    assert(chCanBus1RemapId(remapIds[i], 0, 8, remapped) && remapped == 0x600 + i);
+    for (uint8_t flags : {1, 2, 3, 4})
+      assert(!chCanBus1RemapId(remapIds[i], flags, 8, remapped));
+    for (uint8_t dlc : {0, 7, 9})
+      assert(!chCanBus1RemapId(remapIds[i], 0, dlc, remapped));
+  }
+  for (uint32_t rejected : {0x000, 0x331, 0x3FD, 0x600, 0x608, 0x800, 0x10238})
+    assert(!chCanBus1RemapId(rejected, 0, 8, remapped));
+
+  assert(chCanBus1Eligible(VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, false, false, false));
+  for (uint8_t topology : {VEHICLE_TOPOLOGY_NONE, VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS,
+                            VEHICLE_TOPOLOGY_YL_PARTY_VH})
+    assert(!chCanBus1Eligible(topology, false, false, false));
+  assert(!chCanBus1Eligible(VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, true, false, false));
+  assert(!chCanBus1Eligible(VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, false, true, false));
+  assert(!chCanBus1Eligible(VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, false, false, true));
+
+  ChCanBus1TxBreaker breaker;
+  for (uint32_t i = 0; i < 4; ++i) {
+    breaker.record(i, false);
+    assert(breaker.allows(i));
+  }
+  breaker.record(4, true);
+  for (uint32_t i = 5; i < 10; ++i) breaker.record(i, false);
+  assert(!breaker.allows(2008));
+  assert(breaker.allows(2009));
+  breaker.record(2009, false);
+  assert(!breaker.allows(4008) && breaker.allows(4009));
+  breaker.record(4009, true);
+  breaker.record(4010, false);
+  assert(breaker.allows(4010));
+  breaker.record(UINT32_MAX, false, true);
+  assert(!breaker.allows(1998) && breaker.allows(1999));
+
   uint32_t id = 0;
   assert(chCanBridgeParseId("293", id) && id == 0x293);
   assert(chCanBridgeParseId("0x7ff", id) && id == 0x7ff);

@@ -315,6 +315,7 @@ void setup() {
   bootCaptureMarkOnce(&bootCapCanInitDoneMs);
 
   // Start CAN tasks immediately after both controllers are ready/running.
+  chCanBus1Init();
   BaseType_t retMcp = xTaskCreatePinnedToCore(canTaskMcp, "canA", 8192, nullptr, 5, &canTaskMcpHandle, 1);
   if (retMcp != pdPASS) {
     T2CAN_SERIAL_PRINTF("CAN A task creation failed: %d\n", retMcp);

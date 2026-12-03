@@ -14,6 +14,7 @@ int main() {
   Preferences::byteValues["ids"] = std::vector<uint8_t>((const uint8_t*)legacy,(const uint8_t*)(legacy+4));
   Preferences::stringValues["name"] = "Existing-C3";
   chCanBridgeInit();
+  const auto &frames = chCanBridgeQueue->frames;
   assert(CH_CAN_BRIDGE_MAX_IDS == 24 && chCanBridgeIdCount == 24 && chCanBridgeEnabled);
   assert(Preferences::uintValues["spProfile"] == 1);
   assert(std::string(chCanBridgeName) == "Existing-C3");
