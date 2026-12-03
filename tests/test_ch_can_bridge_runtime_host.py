@@ -237,6 +237,7 @@ struct MCP2515 {
 static MCP2515 Can_A;
 static std::vector<McpTxResultReason> txTrace;
 static void xQueueReset(QueueHandle_t queue) { queue->frames.clear(); }
+static size_t uxQueueMessagesWaiting(QueueHandle_t queue) { return queue->frames.size(); }
 static void canATraceRecordTx(const can_frame *, McpTxResultReason reason,
                               MCP2515::ERROR, uint8_t source) {
   assert(mcpTask && !barrierLocked && source == CAN_TX_TRACE_SOURCE_CH_CAN_BRIDGE);
@@ -345,7 +346,11 @@ int main() {
     Can_A.status = status;
     enqueue();
     drain(20);
-    assert(Can_A.attempts.empty() && wired.empty());
+    assert(Can_A.attempts.empty() && wired.size() == 1);
+    Can_A.status = 0;
+    drain(20);
+    assert(Can_A.attempts.size() == 1 && wired.empty());
+    Can_A.attempts.clear();
   }
   Can_A.status = 0;
   for (uint8_t i = 0; i < 40; ++i) { rx.data[0] = i; enqueue(); }

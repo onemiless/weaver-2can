@@ -433,16 +433,17 @@ static void chCanBus1Drain(uint32_t now) {
     return;
   }
   for (uint8_t i = 0; i < CH_CAN_BUS1_DRAIN_BUDGET; ++i) {
-    ChCanBus1Frame item;
-    if (xQueueReceive(chCanBus1Queue, &item, 0) != pdTRUE) return;
+    if (uxQueueMessagesWaiting(chCanBus1Queue) == 0) return;
     if (Can_A.getErrorFlags() & CH_CAN_BUS1_MCP_FAULTS) {
       chCanBus1Breaker.record(now, false, true);
       xQueueReset(chCanBus1Queue);
       return;
     }
-    // READ STATUS TXREQ bits. Leave hardware buffers free for existing TX.
+    // READ STATUS TXREQ bits. Defer without dropping while any TX buffer is active.
     static constexpr uint8_t MCP_TX_PENDING_MASK = (1u << 2) | (1u << 4) | (1u << 6);
     if (Can_A.getStatus() & MCP_TX_PENDING_MASK) return;
+    ChCanBus1Frame item;
+    if (xQueueReceive(chCanBus1Queue, &item, 0) != pdTRUE) return;
     MCP2515::ERROR err = MCP2515::ERROR_FAIL;
     if (!canTxMcpSendTagged(&item.frame, item.epoch, CAN_TX_TRACE_SOURCE_CH_CAN_BRIDGE,
                             err, nullptr)) return;
