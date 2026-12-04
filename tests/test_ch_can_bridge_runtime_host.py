@@ -255,7 +255,8 @@ int main() {
   chCanBus1Init();
   assert(chCanBus1Queue->capacity == 32);
   const uint32_t ids[] = {0x238, 0x239, 0x247, 0x24A, 0x2F8, 0x309, 0x389, 0x399, 0x5D9};
-  twai_message_t rx = {0x238, 8, {0, 0xFE, 0x17, 0x80, 0x42, 0xFF, 0x2B, 0xC3}};
+  const twai_message_t original = {0x238, 8, {0, 0xFE, 0x17, 0x80, 0x42, 0xFF, 0x2B, 0xC3}};
+  twai_message_t rx = original;
   const auto enqueue = [&] { chCanBus1Enqueue(rx, 0, canTxBarrierState.epoch); };
   const auto drain = [&](uint32_t now) {
     mcpTask = true;
@@ -283,11 +284,14 @@ int main() {
     drain(now);
     assert(Can_A.attempts.size() > before && Can_A.attempts.size() <= before + 2);
   }
+  assert(Can_A.attempts.size() == 9);
   for (size_t i = 0; i < 9; ++i) {
     const auto &tx = Can_A.attempts.at(i);
-    assert(tx.can_id == 0x600 + i && tx.can_dlc == 8);
+    assert(tx.can_id == 0x560 + i && tx.can_dlc == original.data_length_code);
     assert((ble[i][0] | (uint32_t(ble[i][1]) << 8)) == ids[i]);
-    assert(memcmp(tx.data, ble[i].data() + 6, 8) == 0 && tx.data[0] == 0);
+    assert(ble[i][2] == 0 && ble[i][3] == 0 && ble[i][4] == original.data_length_code);
+    assert(memcmp(tx.data, original.data, sizeof(original.data)) == 0);
+    assert(memcmp(ble[i].data() + 6, original.data, sizeof(original.data)) == 0);
     assert(txTrace.at(i) == MCP_TX_OK);
   }
   Can_A.attempts.clear();

@@ -8,15 +8,15 @@ static inline bool chCanBus1RemapId(uint32_t chId, uint8_t flags, uint8_t dlc,
                                    uint32_t &outId) {
   if (flags != 0 || dlc != 8) return false;
   switch (chId) {
-    case 0x238: outId = 0x600; return true;
-    case 0x239: outId = 0x601; return true;
-    case 0x247: outId = 0x602; return true;
-    case 0x24A: outId = 0x603; return true;
-    case 0x2F8: outId = 0x604; return true;
-    case 0x309: outId = 0x605; return true;
-    case 0x389: outId = 0x606; return true;
-    case 0x399: outId = 0x607; return true;
-    case 0x5D9: outId = 0x608; return true;
+    case 0x238: outId = 0x560; return true;
+    case 0x239: outId = 0x561; return true;
+    case 0x247: outId = 0x562; return true;
+    case 0x24A: outId = 0x563; return true;
+    case 0x2F8: outId = 0x564; return true;
+    case 0x309: outId = 0x565; return true;
+    case 0x389: outId = 0x566; return true;
+    case 0x399: outId = 0x567; return true;
+    case 0x5D9: outId = 0x568; return true;
     default: return false;
   }
 }

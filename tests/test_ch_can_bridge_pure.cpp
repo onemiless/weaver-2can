@@ -8,7 +8,7 @@ int main() {
   const uint32_t remapIds[] = {0x238, 0x239, 0x247, 0x24A, 0x2F8, 0x309, 0x389, 0x399, 0x5D9};
   uint32_t remapped = 0;
   for (uint32_t i = 0; i < sizeof(remapIds) / sizeof(remapIds[0]); ++i) {
-    assert(chCanBus1RemapId(remapIds[i], 0, 8, remapped) && remapped == 0x600 + i);
+    assert(chCanBus1RemapId(remapIds[i], 0, 8, remapped) && remapped == 0x560 + i);
     for (uint8_t flags : {1, 2, 3, 4})
       assert(!chCanBus1RemapId(remapIds[i], flags, 8, remapped));
     for (uint8_t dlc : {0, 7, 9})
