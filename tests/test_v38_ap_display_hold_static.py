@@ -15,7 +15,7 @@ assert "apDisplayObserveValidPure(apDisplayHold, dasState4);" in LOGIC
 assert "apDisplayBeginHardInitPure(apDisplayHold" in RUNTIME
 
 home_fast_start = API.index("static String homeFastSnapshotToJson() {")
-home_fast_end = API.index("static String homeSlowSnapshotToJson() {", home_fast_start)
+home_fast_end = API.index("\nstatic ", home_fast_start + 1)
 home_fast = API[home_fast_start:home_fast_end]
 assert 'jw.boolean("dasStateValid", dasValid);' in home_fast
 assert 'jw.u32("dasState", dasState4);' in home_fast
@@ -24,9 +24,9 @@ assert 'jw.u32("displayState", apDisplay.state);' in home_fast
 assert 'jw.boolean("canReinitializing", canReinitializing);' in home_fast
 
 render_start = DASH.index("function renderHomeFast(s){")
-render_end = DASH.index("function renderHomeSlow(s){", render_start)
+render_end = DASH.index("function renderLabLite(s){", render_start)
 render = DASH[render_start:render_end]
-assert "renderApPresentation(b.displayState??b.dasState,b.displayStateValid??b.dasStateValid)" in render
+assert "renderApPresentation(ap.displayState,ap.displayStateValid)" in render
 assert "nagActive=!!n.apActive" in render
 
 # Keep the explicitly approved LAB mockup: left-aligned driving state and three

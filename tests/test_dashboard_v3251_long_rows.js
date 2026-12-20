@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
 const {launchBrowser}=require('./browser_test_runtime');
-const root=path.resolve(__dirname,'..'),screens='/private/tmp/t2can-v3251-layout';
+const root=path.resolve(__dirname,'..'),screens=require('node:os').tmpdir()+'/t2can-v3251-layout';
 
 async function check(html,label){
   const browser=await launchBrowser();
@@ -16,6 +16,8 @@ async function check(html,label){
     });
     await page.goto('http://v3251.test/',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
+    // Layout audit only: live polls must not overwrite the stress fixture mid-check.
+    await page.evaluate(()=>{jget=()=>new Promise(()=>{});});
     await page.evaluate(()=>{universalBootReady=false;labEnabled=true;s3xyEnabled=true;document.body.classList.remove('setup-active');
       // Make conditional diagnostic blocks inspectable without changing their markup.
       for(const row of document.querySelectorAll('.r:not(.rNote)')){

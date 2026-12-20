@@ -9,18 +9,15 @@ const html = fs.readFileSync(process.env.DASHBOARD_HTML_PATH || path.join(root, 
 const profile = {
   setupMode: false,
   migrationNotice: false,
-  profile: 1,
-  topology: 1,
-  turn: 1,
-  topologyName: 'Party + VH',
+  profile: 4,
+  topology: 3,
+  turn: 0,
+  topologyName: 'Party + Chassis',
   canA: 'PARTY',
-  canB: 'VH',
+  canB: 'CHASSIS',
   nagSupported: true,
   nagTorqueSupported: true,
   nagTsl9Supported: true,
-  advancedEapSupported: true,
-  euUnlockSupported: true,
-  pedalMapSupported: true,
 };
 
 const nagConfig = {
@@ -52,39 +49,12 @@ const isaSuppression = {
   active: false,
 };
 
-const features = {
-  lab: true,
-  s3xy: true,
-  doorCancel: false,
-  bannedSupported: false,
-  banned: false,
-  tlsscRestoreSupported: false,
-  tlsscRestore: false,
-  pedalMapSupported: true,
-  apDriveProfileSupported: true,
-  apDriveProfile: false,
-  apDriveProfileRegenRaw: 10,
-};
-
-const r79 = {
-  fixedPolicy: true,
-  mode: 1,
-  modeName: 'Mode 1',
-  transport: 'D9_MUX1_2MS_WAIT',
-  periodic: 'MUX2_PLUS_150MS_1X',
-  mode1TxWaitMode: 1,
-  mode1ReinjectEnabled: true,
-  mode1DelayMs: 150,
-  mode2ReinjectEnabled: false,
-  mode2DelayMs: 150,
-  bit18Mode: 1,
-  bit18ModeName: 'FORCE_0',
-};
+const features = { lab: true };
 
 const homeSnapshot = {
   fast: {
     nag: { torque: 0.03, handsOnState: 4, apActive: true, canAState: 1 },
-    blink: { dasState: 5, dasStateValid: true, enabled: true },
+    ap: { noaActive: true, dasStateValid: true, dasState: 5, displayStateValid: true, displayState: 5, canReinitializing: false },
     summon: { canState: 1, canStateName: 'RUNNING' },
     cantraffic: {
       mcpTrafficSeen: true,
@@ -94,51 +64,7 @@ const homeSnapshot = {
       twaiTrafficOnline: true,
       twaiTrafficAgeMs: 22,
     },
-    r79: {
-      txState: 'ACTIVE',
-      txReason: 'AUTOPILOT',
-      txOk: 42,
-      txFail: 0,
-      lastTxAgeMs: 12,
-      smartMode: 0,
-    },
   },
-  slow: {
-    blink: { enabled: true, delayMs: 300 },
-    summon: { tlssc: false },
-    s3xy: { bluetoothEnabled: true, pairedCount: 2, connectedCount: 2 },
-    r79: { smartMode: 0 },
-    lab3f8: { alcMode: 0 },
-  },
-};
-
-const s3xy = {
-  bluetoothEnabled: true,
-  initialized: true,
-  autoEnabled: true,
-  pairedCount: 1,
-  connectedCount: 1,
-  maxDevices: 3,
-  devices: [{
-    id: 1,
-    name: 'Driver Button',
-    address: 'AA:BB:CC:DD:EE:FF',
-    state: 'READY',
-    connected: true,
-    secure: true,
-    subscribed: true,
-    autoConnect: true,
-    rssi: -48,
-    notifyCount: 27,
-    singleAction: 'left_blinker',
-    doubleAction: 'right_blinker',
-    longAction: 'noa_cancel',
-  }],
-  ulcTxOk: 0,
-  ulcTxFail: 0,
-  ulcAccepted: 0,
-  ulcBlocked: 0,
-  ulcLastDir: 0,
 };
 
 const requests = [];
@@ -198,33 +124,18 @@ async function installDashboardRoutes(page) {
     if (url.searchParams.has('enabled')) isaSuppression.enabled = url.searchParams.get('enabled') === '1';
     isaSuppression.active = isaSuppression.enabled;
     response = json(isaSuppression);
-  } else if (url.pathname === '/api/r79/stats') response = json(r79);
-  else if (url.pathname === '/api/r79/update') {
-    if (url.searchParams.has('mode')) r79.mode = Number(url.searchParams.get('mode'));
-    if (url.searchParams.has('bit18Mode')) r79.bit18Mode = Number(url.searchParams.get('bit18Mode'));
-    if (url.searchParams.has('mode1TxWaitMode')) r79.mode1TxWaitMode = Number(url.searchParams.get('mode1TxWaitMode'));
-    if (url.searchParams.has('mode1Reinject')) r79.mode1ReinjectEnabled = url.searchParams.get('mode1Reinject') === '1';
-    if (url.searchParams.has('mode1DelayMs')) r79.mode1DelayMs = Number(url.searchParams.get('mode1DelayMs'));
-    if (url.searchParams.has('mode2Reinject')) r79.mode2ReinjectEnabled = url.searchParams.get('mode2Reinject') === '1';
-    if (url.searchParams.has('mode2DelayMs')) r79.mode2DelayMs = Number(url.searchParams.get('mode2DelayMs'));
-    response = json(r79);
-  } else if (url.pathname === '/api/s3xy/stats') response = json(s3xy);
+  }
   else if (url.pathname === '/api/snapshot') {
     const groups = url.searchParams.get('groups');
     if (groups === 'home-fast') response = json(homeSnapshot);
     else if (groups === 'lab-lite') {
       response = json({
-        r79: homeSnapshot.fast.r79,
         alc: { alcValid: true, alcRaw: 8, alcAgeMs: 10, lane239Valid: false },
         dmsNag: {},
       });
     } else if (groups === 'settings-lite') {
       response = json({
         system: { fwVersion: '3.8.4' },
-        blink: { delayMs: 300 },
-        summon: { sessionActive: false },
-        s3xy,
-        lab3f8: { alcMode: 0 },
       });
     }
   }
@@ -351,11 +262,6 @@ async function main() {
     await page.goto(`${testOrigin}/`, { waitUntil: 'domcontentloaded' });
 
     await page.waitForFunction(() => document.body.dataset.ap === 'NOA');
-    assert.equal(await page.locator('#r79Mode').inputValue(), '1');
-    assert.equal(await page.locator('#r79Bit18Mode').inputValue(), '0');
-    assert.equal(await page.locator('#r79Mode1TxWait').inputValue(), '1');
-    assert.equal(await page.locator('#r79Mode1Reinject').isChecked(), true);
-    assert.equal(await page.locator('#r79Mode1DelayMs').inputValue(), '150');
     const viewportContract = await page.evaluate(() => {
       const meta = document.querySelector('meta[name="viewport"]')?.content || '';
       const gesture = new Event('gesturestart', { bubbles: true, cancelable: true });
@@ -386,19 +292,6 @@ async function main() {
     assert.equal(await page.locator('label select').count(), 0);
     assert(!requests.some(request => request.includes('live=1')));
 
-    const apR79 = {...homeSnapshot.fast.r79};
-    Object.assign(homeSnapshot.fast.r79, {
-      txState: 'ACTIVE',
-      txReason: 'DEFAULT',
-      gearName: 'P',
-      dasState: 0,
-      dasStateValid: true,
-    });
-    await page.evaluate(fast => renderHomeFast(fast), homeSnapshot.fast);
-    assert.equal(await page.locator('#homeR79State').textContent(), 'Active · Park standby');
-    Object.assign(homeSnapshot.fast.r79, apR79);
-    await page.evaluate(fast => renderHomeFast(fast), homeSnapshot.fast);
-    assert.equal(await page.locator('#homeR79State').textContent(), 'Active · AP engaged');
     if (process.env.DASHBOARD_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'home.png'), fullPage: true });
 
     const headerLeftBeforeSettings = await page.locator('.globaltop').evaluate(element => element.getBoundingClientRect().left);
@@ -434,8 +327,8 @@ async function main() {
     assert(settingsTransition.maxHeaderDelta < 0.5, `header shifted ${settingsTransition.maxHeaderDelta}px`);
     assert(Math.abs(await page.locator('.globaltop').evaluate(element => element.getBoundingClientRect().left) - headerLeftBeforeSettings) < 0.5);
     assert.equal(await page.locator('.page.active').getAttribute('data-page'), 'settings');
-    assert.equal(await page.locator('.page.active .pageTitle').textContent(), 'Settings');
-    assert.equal(await page.locator('.page.active .listrow[data-panel="panelR79"]').count(), 1);
+    assert.equal(await page.locator('.page.active .pageTitle').textContent(), '功能');
+    assert.equal(await page.locator('.listrow[data-panel="panelR79"]').count(), 0);
     assert.equal(await page.locator('.page.active .listrow[data-panel="panelApRightScroll"]').count(), 0);
     assert.equal(await page.locator('#driverMonitoringToggle').count(), 1);
     assert.equal(await page.locator('#isaSuppressionToggle').count(), 1);
@@ -447,6 +340,8 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('#isaSuppressionToggle')?.checked === true);
     assert(requests.some(request => request === 'POST /api/isa-suppression/config?enabled=1'));
 
+    await page.locator('#bottomNav [data-page="system"]').click();
+    await page.waitForFunction(() => document.querySelector('.page.active')?.dataset.page === 'system');
     await page.locator('.page.active .listrow[data-panel="panelDiag"]').click();
     await page.waitForFunction(() => document.querySelector('#panelDiag')?.classList.contains('show'));
     const systemStatsButton = page.locator('#diagSystemStatsJson');
@@ -473,6 +368,8 @@ async function main() {
     assert(requests.some(request => request === 'GET /api/system/stats'));
     await page.locator('#panelDiag .backbtn').click();
     await page.waitForFunction(() => !document.querySelector('#panelDiag')?.classList.contains('show'));
+    await page.locator('#bottomNav [data-page="settings"]').click();
+    await page.waitForFunction(() => document.querySelector('.page.active')?.dataset.page === 'settings');
 
     await page.locator('.page.active .listrow[data-panel="panelNag"]').click();
     await page.waitForFunction(() => document.querySelector('#panelNag')?.classList.contains('show'));
@@ -500,6 +397,7 @@ async function main() {
     await page.waitForFunction(() => nagCfg?.torqueRightScrollPattern === 0
       && document.querySelector('#torqueRightScrollPattern')?.value === '0');
     assert(requests.some(request => request === 'POST /api/nag/update?torqueRightScrollPattern=0'));
+    await verifyTouchSelect(page, '#torqueRightScrollPattern');
     const advancedCopyLayout = await page.locator('#nagAdvancedOpen').evaluate(button => {
       const title = button.querySelector('.listkey').getBoundingClientRect();
       const description = button.querySelector('.listdesc').getBoundingClientRect();
@@ -581,68 +479,23 @@ async function main() {
 
     await page.locator('#panelNag .backbtn').click();
 
+    if (process.env.DASHBOARD_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'settings.png'), fullPage: true });
+
+    await page.getByRole('button', { name: 'LAB' }).click();
+    assert.equal(await page.locator('.page.active').getAttribute('data-page'), 'lab');
     await page.locator('.page.active .listrow[data-panel="panelSummon"]').click();
     await page.waitForFunction(() => document.querySelector('#panelSummon')?.classList.contains('show'));
     assert.equal(await page.locator('#panelSummon #r79Mode').count(), 0);
     assert.equal(await page.locator('#panelSummon #sumSession').count(), 1);
     await page.locator('#panelSummon .backbtn').click();
-
-    await page.locator('.page.active .listrow[data-panel="panelR79"]').click();
-    await page.waitForFunction(() => document.querySelector('#panelR79')?.classList.contains('show'));
-    assert.equal(await page.locator('#panelR79 #r79Mode').count(), 1);
-    await verifyTouchSelect(page, '#r79Mode');
-    await verifyTouchSelect(page, '#r79Bit18Mode');
-
-    assert.deepEqual(await page.locator('#panelR79 #r79Mode1TxWait option').allTextContents(), ['FAST ECHO · 0 ms', '2 ms WAIT']);
-    assert.equal(await page.locator('#panelR79 #r79Mode1Controls').isVisible(), true);
-    assert.equal(await page.locator('#panelR79 #r79Mode2Controls').isVisible(), false);
-    await page.locator('#r79Mode1TxWait').selectOption('0');
-    await page.locator('#r79Mode1DelayMs').fill('275');
-    await page.locator('#r79Mode1Controls .toggle').click();
-    await page.waitForFunction(() => document.querySelector('#r79Mode1DelayMs')?.disabled === true);
-    await page.locator('#r79Mode1Apply').click();
-    await page.waitForFunction(() => document.querySelector('#r79Mode1DelayMs')?.value === '275');
-    assert(requests.some(request => request.includes('/api/r79/update?') &&
-      request.includes('mode1TxWaitMode=0') && request.includes('mode1Reinject=0') &&
-      request.includes('mode1DelayMs=275')));
-    assert.equal(await page.locator('#panelR79 #r79Mode2DelayMs').count(), 1);
-    await page.locator('#r79Mode').selectOption('2');
-    await page.waitForFunction(() => document.querySelector('#r79Mode2Controls')?.classList.contains('tuUiHidden') === false);
-    assert.equal(await page.locator('#panelR79 #r79Mode1Controls').isVisible(), false);
-    assert.equal(await page.locator('#panelR79 #r79Mode2Controls').isVisible(), true);
-    assert.equal(await page.locator('#r79Mode2DelayMs').inputValue(), '150');
-    await page.locator('#r79Mode2Controls .toggle').click();
-    await page.waitForFunction(() => document.querySelector('#r79Mode2DelayMs')?.disabled === false);
-    await page.locator('#r79Mode2DelayMs').fill('425');
-    await page.locator('#r79Mode2Apply').click();
-    await page.waitForFunction(() => document.querySelector('#r79Mode2DelayMs')?.value === '425');
-    await page.locator('#r79Mode').selectOption('1');
-    await page.waitForFunction(() => document.querySelector('#r79Mode1Controls')?.classList.contains('tuUiHidden') === false);
-    assert.equal(await page.locator('#r79Mode1TxWait').inputValue(), '0');
-    assert.equal(await page.locator('#r79Mode1Reinject').isChecked(), false);
-    assert.equal(await page.locator('#r79Mode1DelayMs').isDisabled(), true);
-    assert.equal(await page.locator('#r79Mode1DelayMs').inputValue(), '275');
-    assert.equal(await page.locator('#panelR79 #sumSession').count(), 0);
-    await page.locator('#panelR79 .backbtn').click();
-    if (process.env.DASHBOARD_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'settings.png'), fullPage: true });
-
-    await page.getByRole('button', { name: 'LAB' }).click();
-    assert.equal(await page.locator('.page.active').getAttribute('data-page'), 'lab');
     for (const id of ['panelLabCanARx','panelLabLaneGraph','panelLabParkedInjection','panelLabUlcMonitor']) {
       assert.equal(await page.locator('#'+id).count(), 0, `removed LAB panel ${id}`);
       assert.equal(await page.locator(`[data-panel="${id}"]`).count(), 0, `removed LAB menu ${id}`);
     }
-    assert.equal(await page.locator('#labUlcBlind').count(), 1, 'blind spot injection control survives monitor removal');
+    assert.equal(await page.locator('#labUlcBlind').count(), 0, 'ULC blind spot injection removed');
     assert.equal(await page.locator('#panelLabVisionControl').count(), 0, 'Visual Speed Control no longer belongs to LAB');
     assert.equal(await page.locator('#panelVisionControl').count(), 1, 'Visual Speed Control production panel remains available');
     if (process.env.DASHBOARD_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'lab.png'), fullPage: true });
-
-    await page.getByRole('button', { name: 'Devices' }).click();
-    assert.equal(await page.locator('.page.active').getAttribute('data-page'), 'devices');
-    assert.equal(await page.locator('.device .devmeta').textContent(), 'AA:BB:CC:DD:EE:FF');
-    assert.equal(await page.locator('.device [data-f="single"]').textContent(), 'Left Blinker');
-    assert.match(await page.locator('.device .devEvents').textContent(), /27 events/);
-    if (process.env.DASHBOARD_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'devices.png'), fullPage: true });
 
     // Legacy Body+Chassis exposes TSL9 (but not torque), including the
     // selectable Body 0x39B / Chassis 0x399 route.
@@ -659,12 +512,7 @@ async function main() {
     Object.assign(nagConfig, { method: 1, tsl9Sequence: 0, tsl9Window: 0,
       tsl9InputMode: 0, tsl9LegacyRoute: 0,
       tsl9LegacyRouteSelectable: true });
-    Object.assign(homeSnapshot.fast.blink, { dasState: 255, dasStateValid: false });
-    Object.assign(homeSnapshot.fast.r79, {
-      txState: 'WAIT TEMPLATE',
-      txReason: 'Stock MUX1 not received',
-      gearName: 'UNKNOWN',
-    });
+    Object.assign(homeSnapshot.fast.ap, { noaActive: false, dasState: 255, dasStateValid: false, displayStateValid: false });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('#apMode')?.textContent === 'AP Unknown');
     assert.equal(await page.locator('#apMode').textContent(), 'AP Unknown');
@@ -672,15 +520,7 @@ async function main() {
     assert.equal(await page.locator('#torque').textContent(), '4');
     if (process.env.DASHBOARD_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'ap-unknown.png') });
 
-    await page.getByRole('button', { name: 'LAB' }).click();
-    await page.waitForFunction(() => document.querySelector('#r79TxBig')?.textContent === 'Waiting');
-    assert.equal(await page.locator('#r79TxBig').textContent(), 'Waiting');
-    if (process.env.DASHBOARD_SCREENSHOT_DIR) {
-      await page.waitForTimeout(700);
-      await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'r79-waiting.png') });
-    }
-
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     await page.locator('#nagSettingsRow').click();
     await page.waitForFunction(() => document.querySelector('#panelNag')?.classList.contains('show'));
     await page.waitForFunction(() => document.querySelector('#nagMethod option[value="0"]')?.disabled === true);
@@ -727,7 +567,7 @@ async function main() {
     const fallbackErrorStart = pageErrors.length;
     await page.goto(`${testOrigin}/`, { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('#apMode')?.textContent === 'AP Unknown');
-    await page.getByRole('button', { name: 'Settings' }).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     await page.locator('#nagSettingsRow').click();
     await page.waitForFunction(() => document.querySelector('#panelNag')?.classList.contains('show'));
     await verifyTouchSelect(page, '#tsl9Sequence', true);

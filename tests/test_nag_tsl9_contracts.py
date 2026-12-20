@@ -65,7 +65,6 @@ class NagTsl9Contracts(unittest.TestCase):
         mcp += CORE[CORE.index("struct NagTsl9TransformConfig {"):CORE.index("static bool nagProcessTsl9Mcp(")].replace("config.enabled", "enabled").replace("config.method", "method")
         assert "nagTsl9Body39BSelected()" in mcp
         assert "0x39Bu" in mcp
-        assert "0x399u" in mcp
         assert "tsl9ApplyDasTransformForCanIdPure" in mcp
         assert "canTxMcpSend" in mcp
 
@@ -84,7 +83,7 @@ class NagTsl9Contracts(unittest.TestCase):
         assert "nagTsl9Body39BSelected()" in body
         assert "nagProcessTsl9Mcp(rxf)" in body
 
-        case_399 = RUNTIME[RUNTIME.index("case 921:"):RUNTIME.index("case 0x331:")]
+        case_399 = RUNTIME[RUNTIME.index("case 921:"):RUNTIME.index("case 0x238:")]
         assert "handle921(f.data, f.data_length_code)" in case_399
         assert "nagProcessTsl9Twai399(f)" in case_399
 
@@ -132,7 +131,7 @@ class NagTsl9Contracts(unittest.TestCase):
         assert 'reader.getUChar("tsl9win"' in core
         assert 'stored.config = config;' in core
 
-        # YL 0x399 and Legacy Body 0x39B use their profile-selected MCP2515 path.
+        # Legacy Body 0x39B uses the profile-selected MCP2515 path.
         assert 'static bool nagProcessTsl9Mcp(' in core
         mcp_start = core.index('static bool nagProcessTsl9Mcp(')
         mcp_end = core.index('static bool nagProcessTsl9Twai399(', mcp_start)
@@ -141,7 +140,6 @@ class NagTsl9Contracts(unittest.TestCase):
         mcp += core[core.index("struct NagTsl9TransformConfig {"):core.index("static bool nagProcessTsl9Mcp(")].replace("config.enabled", "enabled").replace("config.method", "method")
         assert 'tsl9ApplyDasTransformForCanIdPure' in mcp
         assert 'canTxMcpSend' in mcp
-        assert 'activeProfileIsYl()' in mcp
         assert 'nagTsl9Body39BSelected()' in mcp
         assert '0x39Bu' in mcp
 
@@ -290,7 +288,7 @@ class NagTsl9Contracts(unittest.TestCase):
 
             def test_can_b_dispatch_observes_stock_template(self):
                 text = (ROOT / "can_runtime.h").read_text()
-                block = text[text.index("case VCLEFT_SWITCH_ID:"):text.index("case DOOR_SWITCH_ID:")]
+                block = text[text.index("case VCLEFT_SWITCH_ID:"):text.index("case VISUAL_DEBUG_ID:")]
                 self.assertIn("activeProfileTsl9InputSupported()", block)
                 self.assertIn("tsl9InputObserveCanB(f)", block)
 
@@ -327,7 +325,7 @@ class NagTsl9Contracts(unittest.TestCase):
         class Tsl9InputRuntimeContractTests(unittest.TestCase):
             @classmethod
             def setUpClass(cls):
-                cls.ino = (ROOT / (ROOT.name + ".ino")).read_text()
+                cls.ino = next(ROOT.glob("*.ino")).read_text()
                 cls.core = (ROOT / "can_core.h").read_text().replace('#include "mode_h_runtime.h"', (ROOT / "mode_h_runtime.h").read_text())
                 cls.logic = (ROOT / "vehicle_logic.h").read_text()
                 cls.runtime = (ROOT / "can_runtime.h").read_text()
@@ -376,12 +374,7 @@ class NagTsl9Contracts(unittest.TestCase):
                 self.assertNotIn("tsl9InputServiceCanA", quiesce)
                 self.assertNotIn("tsl9InputServiceCanB", quiesce)
                 self.assertIn("configQuiesceComplete", quiesce)
-
-            def test_r79_tick_precedes_can_b_input_scheduler(self):
-                r79 = self.runtime.index("r79TransportTick();")
-                tsl9 = self.runtime.index("tsl9InputServiceCanB();")
-                self.assertLess(r79, tsl9)
-        run_contract_cases(self, [Tsl9InputRuntimeContractTests], expected=5)
+        run_contract_cases(self, [Tsl9InputRuntimeContractTests], expected=4)
 
     def test_tsl9_isa_runtime(self):
         """Retained from test_v390_tsl9_isa_runtime_contract.py."""
@@ -488,7 +481,7 @@ class NagTsl9Contracts(unittest.TestCase):
         class NagRightScrollContractTests(unittest.TestCase):
             @classmethod
             def setUpClass(cls):
-                cls.ino = (ROOT / (ROOT.name + ".ino")).read_text()
+                cls.ino = next(ROOT.glob("*.ino")).read_text()
                 cls.logic = (ROOT / "vehicle_logic.h").read_text()
                 cls.runtime = (ROOT / "can_runtime.h").read_text()
                 cls.api = (ROOT / "web_api.h").read_text()

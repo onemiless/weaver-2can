@@ -13,27 +13,24 @@ class CanObservationPagesContractTest(unittest.TestCase):
         # wireless panel were retired, and CH CAN forwarding was removed.
         lab = DASH.split('<main class="page" data-page="lab">', 1)[1].split('</main>', 1)[0]
         self.assertIn("CAN 实时观察", lab)
-        for panel in ("panelTurnObservation", "panelContinuousAp", "panelSummon",
-                      "panelRoad238"):
+        for panel in ("panelTurnObservation", "panelSummon", "panelRoad238"):
             self.assertIn(f'data-panel="{panel}"', lab)
-        for retired in ("panelGps", "panelWireless"):
+        for retired in ("panelGps", "panelWireless", "panelContinuousAp", "panelBlink"):
             self.assertNotIn(f'id="{retired}"', DASH)
         self.assertNotIn('data-page="forward"', DASH)
 
     def test_turn_observation_is_read_only_and_polled(self):
         panel = DASH.split('<section class="panel" id="panelTurnObservation">', 1)[1]
         panel = panel.split('<section class="panel" id="panelSummon">', 1)[0]
-        for element in ("blinkIntent", "blindSpotLeft", "blindSpotRight", "blinkBehavior",
-                        "blinkAlc", "blinkVisualFresh", "blinkTurn", "blink24a",
-                        "blinkCk", "blinkRaw"):
+        for element in ("turnIntent", "blindSpotLeft", "blindSpotRight", "turnAlc",
+                        "turnVisualFresh", "turnStalk", "turn24a", "turnCk", "turnRaw"):
             self.assertIn(f'id="{element}"', panel)
-        self.assertNotIn("blinkToggle2", panel)
-        self.assertNotIn("blinkApply", panel)
-        blink_controls = DASH.split('<section class="panel" id="panelBlink">', 1)[1]
-        blink_controls = blink_controls.split('<section class="panel" id="panelTurnObservation">', 1)[0]
-        self.assertNotIn('id="blinkIntent"', blink_controls)
-        self.assertIn("p==='panelBlink'||p==='panelTurnObservation'", DASH)
-        self.assertIn("pollDue('blink',800,fetchBlink", DASH)
+        self.assertNotIn("<input", panel)
+        self.assertEqual(panel.count("<button"), 1, "only the Back button")
+        self.assertIn("p==='panelTurnObservation')pollDue('turn',800,fetchTurnObservation", DASH)
+        fetch = DASH.split("async function fetchTurnObservation(){", 1)[1].split("\n", 1)[0]
+        self.assertIn("jget('/api/turn/stats')", fetch)
+        self.assertNotIn("post(", fetch)
 
     def test_html_ids_remain_unique(self):
         ids = [value for value in re.findall(r'\bid="([^"]+)"', DASH)

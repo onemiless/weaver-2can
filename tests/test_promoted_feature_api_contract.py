@@ -27,18 +27,13 @@ assert "/api/nag-human-lab/" not in api
 for handler in [
     "httpNagHumanProfileStats",
     "httpNagHumanProfileUpdate",
-    "httpPedalMapStats",
-    "httpPedalMapSet",
 ]:
     body = function_body(api, f"static void {handler}()")
     assert "httpRequireLab()" not in body
 assert "labMenuEnabled && enabled && apActive" not in logic
 
-for route in [
-    'server.on("/api/pedalmap/stats"',
-    'server.on("/api/pedalmap/set"',
-]:
-    assert route in api
+# Pedal Response (0x334) was removed.
+assert "/api/pedalmap/" not in api
 assert 'server.on("/api/ap-right-scroll' not in api
 assert 'hasArg("tsl9InputMode")' in api
 assert 'hasArg("tsl9IsaChimeSuppress")' not in api
@@ -48,4 +43,4 @@ assert 'server.on("/api/driver-monitoring/config", HTTP_GET' in api
 assert 'server.on("/api/driver-monitoring/config", HTTP_POST' in api
 assert 'hasArg("dmsControlEnabled")' not in api
 
-print("promoted Mode H, PedalMap, standalone DMS/ISA, and TSL9 API contract: PASS")
+print("promoted Mode H, standalone DMS/ISA, and TSL9 API contract: PASS")

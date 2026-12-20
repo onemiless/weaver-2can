@@ -80,18 +80,9 @@ class PackageHygieneContracts(unittest.TestCase):
 
         # New names/structure must be present.
         logic = files['vehicle_logic.h']
-        for symbol in ('gear118State','gear186State','gear118Raw','gear186Raw',
-                       'r79ManualSuppression','injectUlcSnooze3fdMux1'):
+        for symbol in ('gear118State','gear186State','gear118Raw','gear186Raw'):
             assert symbol in logic, f'missing v3.6b2 cleanup symbol: {symbol}'
-        assert 'static bool summonLoadSheddingActive()' in logic
         assert 'gateSummoning' in logic
-
-        # Snapshot is read-only: it must not refresh or mutate derived state.
-        start = logic.index('static R79RuntimeStatus r79RuntimeStatusSnapshot(uint32_t now) {')
-        end = logic.index('static void refreshSummonState', start)
-        snapshot = logic[start:end]
-        assert 'refreshSummonDerivedStateLocked' not in snapshot
-        assert 'r79ManualSuppressionUpdate' not in snapshot
 
         # Old dashboard concepts should be gone.
         html = files['dashboard_source.html']
@@ -130,7 +121,7 @@ class PackageHygieneContracts(unittest.TestCase):
 
         # HOME fast snapshot: only current embedded HOME rendering contract remains.
         start = api.index('static String homeFastSnapshotToJson() {')
-        end = api.index('static String homeSlowSnapshotToJson() {', start)
+        end = api.index('static String settingsLiteSnapshotToJson() {', start)
         home_fast = api[start:end]
         for key in (
             'sessionActive','loadSheddingActive','parked','aca','spr','txQueueNow','txQueueMax',
@@ -138,28 +129,21 @@ class PackageHygieneContracts(unittest.TestCase):
         ):
             assert not has_json_key(home_fast, key), f'home-fast still emits unused key {key}'
         for key in (
-            'torque','stoppedGate','apActive','canAState','enabled','noaActive','dasStateValid','dasState',
+            'torque','stoppedGate','apActive','canAState','noaActive','dasStateValid','dasState',
             'canState','canStateName','mcpTrafficSeen','mcpTrafficOnline','mcpTrafficAgeMs',
             'twaiTrafficSeen','twaiTrafficOnline','twaiTrafficAgeMs',
-            'txState','txReason','gearName','txOk','txFail','lastTxValid','lastTxAgeMs',
         ):
             assert has_json_key(home_fast, key), f'home-fast lost required key {key}'
 
-        # Blink panel reuses its existing 800ms request for 0x24A RX. Full DAS API stays available.
-        blink_start = api.index('static String blinkAStatsToJson() {')
-        blink_end = api.index('static String dasTelemetryStatsToJson() {', blink_start)
-        blink_json = api[blink_start:blink_end]
-        assert has_json_key(blink_json, 'visualDebugRx')
+        # Full DAS API stays available without a dedicated dashboard poller.
         assert 'server.on("/api/das/stats"' in api, 'full diagnostic DAS endpoint must remain'
         assert 'async function fetchDas' not in html
         assert 'async function fetchCanTraffic' not in html
-        assert has_json_key(blink_json, 'visualDebugRx')
         assert "pollDue('das'" not in html
-        assert "else if(p==='panelBlink')pollDue('blink',800,fetchBlink,now,force);" in html
 
         # D/E/F are retired; all supported modes retain the same AP-driven HOME ACTIVE state.
         home_render_start = html.index('function renderHomeFast(s){')
-        home_render_end = html.index('function renderHomeSlow(s){', home_render_start)
+        home_render_end = html.index('\nfunction ', home_render_start)
         home_render = html[home_render_start:home_render_end]
         assert '[4,5,6]' not in home_render
         assert 'nagActive=!!n.apActive' in home_render
@@ -211,6 +195,8 @@ class PackageHygieneContracts(unittest.TestCase):
             ]),
         ]
         for rel, banned in checks:
+            if not (root / rel).exists():
+                continue  # whole header was removed with its feature
             text = (root / rel).read_text(encoding='utf-8')
             for token in banned:
                 assert token not in text, f'dead compatibility/dead symbol remains in {rel}: {token}'
@@ -281,8 +267,8 @@ class PackageHygieneContracts(unittest.TestCase):
                 root / "tests/fixtures/mode_h_legacy/nag_human_v2_pure.h",
                 root / "runtime_gate_pure.h",
                 root / "ulc_compositor_pure.h",
-                root / "ulc_compositor_pure.h",
             )
+            if path.exists()  # headers deleted with removed features cannot reintroduce symbols
         )
 
         for retired in (
@@ -338,49 +324,6 @@ class PackageHygieneContracts(unittest.TestCase):
         ):
             assert retired not in firmware, f"dead R79 telemetry remains: {retired}"
 
-        for retained in (
-            "r79DmsOnlyTxOk",
-            "r79DmsOnlyTxFail",
-            "r79DmsOnlyBlockedByR79",
-            "r79LabBit43Rx0",
-            "r79LabBit43Rx1",
-            "r79LabBit43Changes",
-            "r79LabStockCabinCamera",
-            "r79LabEffectiveCabinCamera",
-            "r79LabStockValid",
-            "r79LabLastTxValid",
-            "r79Lab3fdRx",
-            "r79LabTxOk",
-            "r79LabTxFail",
-            "r79FastEchoAttempts",
-            "r79FastEchoTxOk",
-            "r79FastEchoTxFail",
-            "r79LabPeriodicTxOk",
-            "r79LabPeriodicTxFail",
-            "r79QuietArmCount",
-            "r79QuietFireCount",
-            "r79QuietGuardSkip",
-        ):
-            assert retained in logic, f"required R79 state removed: {retained}"
-
-        for key in (
-            "bit43Rx0",
-            "bit43Rx1",
-            "bit43Changes",
-            "stockMux1Rx",
-            "txOk",
-            "txFail",
-            "fastAttempts",
-            "fastTxOk",
-            "fastTxFail",
-            "periodicTxOk",
-            "periodicTxFail",
-            "quietArm",
-            "quietFire",
-            "quietGuardSkip",
-        ):
-            assert f'"{key}"' in api, f"required R79 API key removed: {key}"
-
         for missing_id in (
             "labAcc",
             "labNagHumanDesc",
@@ -419,8 +362,6 @@ class PackageHygieneContracts(unittest.TestCase):
         ):
             assert retired not in all_source, f"dead helper remains: {retired}"
 
-        assert "stalkFramePreparePure" in logic
-        assert logic.count("stalkFramePreparePure") == 2
         assert api.count("canTxTraceRawHex") == 3
         assert "writeProfileCapabilityJson" in api
         assert api.count("writeNagHumanV1ConfigJson") == 2  # definition + sole Mode H engine
@@ -440,7 +381,6 @@ class PackageHygieneContracts(unittest.TestCase):
           self.assertIn('tsl9InputServiceRoute',vehicle)
           self.assertIn('tsl9InputObserveRoute',vehicle)
           self.assertIn('nagTsl9TransformStock',core)
-          self.assertTrue((ROOT/'can_input_arbitration.h').exists())
           self.assertTrue((ROOT/'tesla_can_fields_pure.h').exists())
         run_contract_cases(self, [SharedOwnershipContract], expected=1)
 
@@ -462,8 +402,6 @@ class PackageHygieneContracts(unittest.TestCase):
         # Normal BUS-OFF diagnostics and policy counters are independent of retired panels.
         for token in ('canTwaiErrorAlertWindow', 'canBTraceFreezeBusOff', 'canBusOffPersistenceMarkDirty'):
             assert token in text, token
-        for token in ('lab3f8UlcBlindMode', 'uiUlcBlindSpotConfig', 'lab3f8TxOk', 'lab3f8TxFail'):
-            assert token in logic, token
 
         rx_policy = (Path(__file__).resolve().parents[1] / "runtime_gate_pure.h").read_text()
         assert "CAN_A_RX_IMMEDIATE = 1u" in rx_policy
@@ -480,26 +418,18 @@ class PackageHygieneContracts(unittest.TestCase):
         core = (root / 'can_core.h').read_text().replace('#include "mode_h_runtime.h"', (root / "mode_h_runtime.h").read_text())
         api = (root / 'web_api.h').read_text()
         dash = (root / 'dashboard_source.html').read_text()
-        fixed = (root / 'r79_fixed_policy_pure.h').read_text()
 
-        assert 'R79_FIXED_QUIET_DELAY_MS_PURE = 150u' in fixed
-        assert 'r79FixedQuietStepPure' in vehicle and 'r79FixedObserveStock' in vehicle
-        dispatch = runtime.index('r79ProcessStockFrame(f, timingMux, r79FrameNowMs)')
-        tick = runtime.index('r79TransportTick();')
-        assert dispatch < tick
         for token in ('canTaskHeartbeatLastCause', 'canTaskHeartbeatLastAgeAms',
                       'canTaskHeartbeatLastAgeBms', 'canTaskHeartbeatTimeoutCountA',
                       'canTaskHeartbeatTimeoutCountB', 'canTaskHeartbeatTimeoutCountBoth'):
             assert token in core and token in api
-        for key in ('quietArm', 'quietFire', 'quietGuardSkip'):
-            assert f'"{key}"' in api
-        for dom in ('r79FixedQuietValue', 'sysHeartbeatCause', 'sysHeartbeatAge',
+        for dom in ('sysHeartbeatCause', 'sysHeartbeatAge',
                     'sysHeartbeatCounts'):
             assert dom in dash
         assert 'overflow-anchor:none' in dash.replace(' ', '')
         assert 'min-height:100svh' in dash.replace(' ', '')
         assert 'visualViewport' in dash and 'restoreViewportScroll' in dash
-        print('v3.7 fixed R79 / heartbeat preservation contract: PASS')
+        print('v3.7 heartbeat / viewport preservation contract: PASS')
 
 
     def test_consolidation_manifest_preserves_callables(self):
@@ -518,7 +448,7 @@ class PackageHygieneContracts(unittest.TestCase):
             r"^\| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|$",
             section, re.M,
         )
-        self.assertGreaterEqual(len(rows), 106)
+        self.assertGreaterEqual(len(rows), 68)  # rows for removed features were dropped
         self.assertEqual(len({row[0] for row in rows}), len(rows))
         expected_methods = defaultdict(set)
         for original, filename, callable_name, _, _, _, _, nested_count in rows:

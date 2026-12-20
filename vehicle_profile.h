@@ -1,6 +1,5 @@
 #pragma once
 #include <stdint.h>
-#include "ulc_compositor_pure.h"
 #include "tsl9_hands_on_0x399_pure.h"
 
 enum VehicleProfileId : uint8_t {
@@ -30,15 +29,14 @@ struct VehicleProfileSpec {
   const char *name;
   VehicleCanTopology defaultTopology;
   TurnSignalVariant defaultTurn;
-  bool tlsscRestoreSupported;
 };
 
 static inline const VehicleProfileSpec *vehicleProfileSpec(uint8_t id) {
   static const VehicleProfileSpec specs[] = {
-    {VEHICLE_MODEL_Y_JUNIPER, "Model Y Juniper", VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, TURN_SIGNAL_STALK, true},
-    {VEHICLE_MODEL_Y_LEGACY, "Model Y Legacy", VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, TURN_SIGNAL_STALK, true},
-    {VEHICLE_MODEL_3_HIGHLAND, "Model 3 Highland", VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, TURN_SIGNAL_UNSET, true},
-    {VEHICLE_MODEL_3_LEGACY, "Model 3 Legacy", VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, TURN_SIGNAL_STALK, true}
+    {VEHICLE_MODEL_Y_JUNIPER, "Model Y Juniper", VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, TURN_SIGNAL_STALK},
+    {VEHICLE_MODEL_Y_LEGACY, "Model Y Legacy", VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, TURN_SIGNAL_STALK},
+    {VEHICLE_MODEL_3_HIGHLAND, "Model 3 Highland", VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, TURN_SIGNAL_UNSET},
+    {VEHICLE_MODEL_3_LEGACY, "Model 3 Legacy", VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS, TURN_SIGNAL_STALK}
   };
   for (const auto &s : specs) if ((uint8_t)s.id == id) return &s;
   return nullptr;
@@ -112,12 +110,6 @@ static inline bool vehicleProfileNagTsl9Supported(uint8_t id, uint8_t topology) 
 // Only pre-refresh Legacy 3/Y uses the gateway-translated DAS_status 0x39B
 // TSL9 route on Body CAN A. Juniper and Highland retain their proven
 // 0x399 transports.
-// An explicit Legacy-user selection; no automatic FSD/HW classification.
-static inline bool vehicleProfileR79Hw3Supported(uint8_t id, uint8_t topology) {
-  return vehicleProfileTopologyValid(id, topology) &&
-         (id == VEHICLE_MODEL_Y_LEGACY || id == VEHICLE_MODEL_3_LEGACY);
-}
-
 static inline bool vehicleProfileLegacyTsl9RouteSelectable(
     uint8_t id, uint8_t topology) {
   return vehicleProfileCanAIsBody(id, topology) &&
@@ -143,41 +135,15 @@ static inline bool vehicleProfileNagSupported(uint8_t id, uint8_t topology) {
          vehicleProfileNagTsl9Supported(id, topology);
 }
 
-static inline bool vehicleProfileAdvancedEapSupported(uint8_t id, uint8_t topology) {
-  // Standard 3/Y requires Body CAN on CAN A for Advanced EAP/Auto Blinker.
-  return vehicleProfileCanAIsBody(id, topology);
-}
-
-static inline bool vehicleProfileEuUnlockSupported(uint8_t id, uint8_t topology) {
-  // EU Unlock/Summon-R79 is available on both Standard 3/Y Chassis layouts.
-  return vehicleProfileTopologyValid(id, topology);
-}
-
-// LAB 0x3FD mux1 bit43 DMS/NAG experiment rides the same CAN-B 0x3FD/R79
-// transport as EU Unlock. Therefore it is supported on every currently valid
-// Universal profile/topology that has that route: Model Y Juniper,
-// Model Y Legacy, Model 3 Highland, and Model 3 Legacy.
+// Disable Driver Monitoring clears 0x3FD mux1 bit43 on Chassis CAN B, which
+// every valid Standard 3/Y topology exposes.
 static inline bool vehicleProfileDmsNagSupported(uint8_t id, uint8_t topology) {
-  return vehicleProfileEuUnlockSupported(id, topology);
+  return vehicleProfileTopologyValid(id, topology);
 }
 
 static inline bool vehicleProfileBodyControlsSupported(uint8_t id, uint8_t topology) {
   return vehicleProfileTopologyValid(id, topology) &&
          topology == VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS;
-}
-
-// 0x334 UI_powertrainControl / UI_pedalMap routing. Standard Model 3/Y
-// exposes the pedal-map field on Vehicle/Body CAN, so it is available only when CAN A is
-// wired as Body. Party+Chassis intentionally has no Body 0x334 path.
-static inline bool vehicleProfilePedalMapSupported(uint8_t id, uint8_t topology) {
-  return vehicleProfileCanAIsBody(id, topology);
-}
-
-// AP Drive Profile uses the same supported 0x334 route as PedalMap:
-// Standard Model 3/Y Body+Chassis uses the Body 0x334 path.
-// Party+Chassis has no Body 0x334 route and remains blocked.
-static inline bool vehicleProfileApDriveProfileSupported(uint8_t id, uint8_t topology) {
-  return vehicleProfilePedalMapSupported(id, topology);
 }
 
 // ---------------------------------------------------------------------------
@@ -198,11 +164,8 @@ static inline bool vehicleProfileApDriveProfileSupported(uint8_t id, uint8_t top
 //   STANDARD_BODY_CHASSIS  -> Vehicle/Body is CAN A   (MCP2515)
 //   STANDARD_PARTY_CHASSIS -> no Vehicle/Body path at all
 //
-// This is exactly the 0x334 pedal-map requirement, so it is reused rather than
-// duplicated: PedalMap is the existing feature that already encodes "is the
-// Vehicle/Body bus reachable, and on which channel".
 static inline bool vehicleProfileVehicleBusSupported(uint8_t id, uint8_t topology) {
-  return vehicleProfilePedalMapSupported(id, topology);
+  return vehicleProfileCanAIsBody(id, topology);
 }
 
 static inline bool vehicleProfileVehicleBusOnCanA(uint8_t id, uint8_t topology) {
@@ -211,16 +174,10 @@ static inline bool vehicleProfileVehicleBusOnCanA(uint8_t id, uint8_t topology) 
 }
 
 // Battery preheat needs the Vehicle/Body bus for both its RX source frame and
-// its TX path, so it is gated exactly like PedalMap: unavailable on
+// its TX path, so it is unavailable on
 // Party+Chassis, which has no Vehicle/Body path.
 static inline bool vehicleProfilePreheatSupported(uint8_t id, uint8_t topology) {
   return vehicleProfileVehicleBusSupported(id, topology);
-}
-
-// Experimental 0x3F8 UI_ulcStalkConfirm override is supported on every valid
-// Universal dual-CAN topology. Every Model 3/Y profile can select physical CAN A or CAN B in LAB, default B.
-static inline bool vehicleProfileUlcNoConfirmSupported(uint8_t id, uint8_t topology) {
-  return ulcNoConfirmSupportedPure(vehicleProfileTopologyValid(id, topology));
 }
 
 
@@ -230,15 +187,6 @@ static inline bool vehicleProfileUlcNoConfirmSupported(uint8_t id, uint8_t topol
 static inline bool vehicleProfileNagGateDependsOnCanB(uint8_t id, uint8_t topology) {
   return vehicleProfileNagSupported(id, topology) &&
          vehicleProfileCanBIsChassis(id, topology);
-}
-
-static inline bool vehicleProfileTlsscRestoreSupported(uint8_t id) {
-  const VehicleProfileSpec *s = vehicleProfileSpec(id);
-  return s && s->tlsscRestoreSupported;
-}
-
-static inline bool vehicleProfileBannedCarSupported(uint8_t id) {
-  return vehicleProfileTlsscRestoreSupported(id);
 }
 
 static inline bool vehicleProfileTurnValid(uint8_t id, uint8_t topology, uint8_t turn) {
@@ -357,16 +305,8 @@ static inline bool activeProfileNagTsl9OnBody39B() {
       activeVehicleProfile, activeVehicleTopology);
 }
 
-static inline bool activeProfileAdvancedEapSupported() {
-  return vehicleProfileAdvancedEapSupported(activeVehicleProfile, activeVehicleTopology);
-}
-
 static inline bool activeProfileBodyControlsSupported() {
   return vehicleProfileBodyControlsSupported(activeVehicleProfile, activeVehicleTopology);
-}
-
-static inline bool activeProfilePedalMapSupported() {
-  return vehicleProfilePedalMapSupported(activeVehicleProfile, activeVehicleTopology);
 }
 
 static inline bool activeProfilePreheatSupported() {
@@ -377,36 +317,12 @@ static inline bool activeProfileVehicleBusOnCanA() {
   return vehicleProfileVehicleBusOnCanA(activeVehicleProfile, activeVehicleTopology);
 }
 
-static inline bool activeProfileApDriveProfileSupported() {
-  return vehicleProfileApDriveProfileSupported(activeVehicleProfile, activeVehicleTopology);
-}
-
-static inline bool activeProfileUlcNoConfirmSupported() {
-  return vehicleProfileUlcNoConfirmSupported(activeVehicleProfile, activeVehicleTopology);
-}
-
 static inline bool activeProfileNagGateDependsOnCanB() {
   return vehicleProfileNagGateDependsOnCanB(activeVehicleProfile, activeVehicleTopology);
 }
 
-static inline bool activeProfileR79Hw3Supported() {
-  return vehicleProfileR79Hw3Supported(activeVehicleProfile, activeVehicleTopology);
-}
-
-static inline bool activeProfileEuUnlockSupported() {
-  return vehicleProfileEuUnlockSupported(activeVehicleProfile, activeVehicleTopology);
-}
-
 static inline bool activeProfileDmsNagSupported() {
   return vehicleProfileDmsNagSupported(activeVehicleProfile, activeVehicleTopology);
-}
-
-static inline bool activeProfileTlsscRestoreSupported() {
-  return vehicleProfileTlsscRestoreSupported(activeVehicleProfile);
-}
-
-static inline bool activeProfileBannedCarSupported() {
-  return vehicleProfileBannedCarSupported(activeVehicleProfile);
 }
 
 static inline const char *activeProfileCanAName() {

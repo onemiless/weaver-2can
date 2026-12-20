@@ -15,7 +15,31 @@ function launchBrowser() {
   if (process.env.T2CAN_BROWSER_EXECUTABLE) {
     options.executablePath = process.env.T2CAN_BROWSER_EXECUTABLE;
   }
-  return chromium.launch(options);
+  return chromium.launch(options).then(englishPages);
+}
+
+// The dashboard ends with a zh-CN text overlay that rewrites every English
+// label after render. Browser suites assert behaviour against the English
+// source strings, so pages served through route.fulfill/setContent drop it.
+const ZH_OVERLAY=/<script>\s*\(\(\)=>\{\s*const exact=Object\.fromEntries\([\s\S]*?<\/script>/;
+function stripZhOverlay(body) {
+  if (Buffer.isBuffer(body)) { const text=body.toString('utf8'); return ZH_OVERLAY.test(text) ? text.replace(ZH_OVERLAY,'') : body; }
+  return typeof body === 'string' ? body.replace(ZH_OVERLAY,'') : body;
+}
+function englishPage(page) {
+  const route=page.route.bind(page), setContent=page.setContent.bind(page);
+  page.route=(url,handler,opts)=>route(url,(r,req)=>handler(new Proxy(r,{get(t,p){
+    if(p==='fulfill')return o=>t.fulfill(o&&o.body!==undefined?{...o,body:stripZhOverlay(o.body)}:o);
+    const v=t[p];return typeof v==='function'?v.bind(t):v;
+  }}),req),opts);
+  page.setContent=(html,opts)=>setContent(stripZhOverlay(html),opts);
+  return page;
+}
+function englishPages(browser) {
+  const newPage=browser.newPage.bind(browser), newContext=browser.newContext.bind(browser);
+  browser.newPage=async(...a)=>englishPage(await newPage(...a));
+  browser.newContext=async(...a)=>{const ctx=await newContext(...a),np=ctx.newPage.bind(ctx);ctx.newPage=async()=>englishPage(await np());return ctx;};
+  return browser;
 }
 
 // Shared artifact fixtures: every suite executes the editable source and the
@@ -34,4 +58,4 @@ function dashboardFonts(root) {
   const bytes=symbol=>Buffer.from(header.match(new RegExp(`${symbol}\\[\\][^{]*\\{([\\s\\S]*?)\\};`))[1].match(/0x[\da-f]+/gi).map(x=>parseInt(x,16)));
   return {'/fonts/geist-lab.woff2':bytes('LAB_GEIST_FONT'),'/fonts/geist-mono-lab.woff2':bytes('LAB_GEIST_MONO_FONT')};
 }
-module.exports = { launchBrowser, dashboardArtifacts, dashboardFonts };
+module.exports = { launchBrowser, stripZhOverlay, dashboardArtifacts, dashboardFonts };

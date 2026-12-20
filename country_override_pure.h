@@ -25,10 +25,9 @@ static inline uint8_t mapRegionFromLegacyCountryPure(uint8_t country) {
 }
 
 static inline bool countryOverrideGateOpenPure(uint8_t mode,
-                                               bool validProfileTopology,
-                                               bool r79StateActive) {
+                                               bool validProfileTopology) {
   return countryOverrideModeValidPure(mode) &&
-         mode != COUNTRY_OVERRIDE_STOCK_PURE && validProfileTopology && r79StateActive;
+         mode != COUNTRY_OVERRIDE_STOCK_PURE && validProfileTopology;
 }
 
 // CAN A = 0, CAN B = 1. Only transform a stock frame received on this route.

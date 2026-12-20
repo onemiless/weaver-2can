@@ -210,13 +210,7 @@ static void canTxMarkFresh(uint8_t busBit) {
 // is frozen only when BUS_OFF is observed. No CAN RX frames are copied here.
 enum CanTxTraceSource : uint8_t {
   CAN_TX_TRACE_SOURCE_DEFAULT = 0,
-  CAN_TX_TRACE_SOURCE_AUTO_BLINKER = 1,
-  CAN_TX_TRACE_SOURCE_S3XY_BUTTON = 2,
-  CAN_TX_TRACE_SOURCE_DRIVER_WINDOW_LAB = 3,
-  CAN_TX_TRACE_SOURCE_TLSSC = 4,
-  CAN_TX_TRACE_SOURCE_TLSSC_CLEAR = 5,
-  CAN_TX_TRACE_SOURCE_R79 = 6,
-  CAN_TX_TRACE_SOURCE_R79_REINJECT = 7,
+  // 1..7 belonged to removed features; values kept stable for trace CSVs.
   CAN_TX_TRACE_SOURCE_DMS = 8,
   CAN_TX_TRACE_SOURCE_DISPLAY = 9
 };
@@ -459,10 +453,11 @@ static esp_err_t canTxTwaiTransmit(
 }
 
 // Final feature admission and payload composition share the enqueue barrier.
+// validate may be null when the payload is already final.
 static esp_err_t canTxTwaiTransmitValidated(
     twai_message_t *msg, uint32_t expectedEpoch, uint8_t requiredFreshMask,
     bool (*validate)(twai_message_t *, void *), void *context) {
-  if (!msg || !validate) return ESP_ERR_INVALID_ARG;
+  if (!msg) return ESP_ERR_INVALID_ARG;
   if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) {
     canBTraceRecordTx(msg, ESP_ERR_TIMEOUT, CAN_TX_TRACE_SOURCE_DEFAULT);
     return ESP_ERR_TIMEOUT;
@@ -470,7 +465,7 @@ static esp_err_t canTxTwaiTransmitValidated(
   esp_err_t err = ESP_ERR_INVALID_STATE;
   if (!canTxAdministrativeHold && twaiReady &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, requiredFreshMask) &&
-      validate(msg, context))
+      (!validate || validate(msg, context)))
     err = twai_transmit(msg, 0);
   xSemaphoreGive(canTxBarrierMutex);
   canBTraceRecordTx(msg, err, CAN_TX_TRACE_SOURCE_DEFAULT);
@@ -482,7 +477,7 @@ static bool canTxMcpSendValidated(struct can_frame *msg, uint32_t expectedEpoch,
     bool (*validate)(struct can_frame *, void *), void *context,
     MCP2515::ERROR &errOut) {
   errOut = MCP2515::ERROR_FAIL;
-  if (!msg || !validate) return false;
+  if (!msg) return false;
   if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) {
     canATraceRecordTx(msg, MCP_TX_MUTEX_BUSY, errOut, CAN_TX_TRACE_SOURCE_DEFAULT);
     return false;
@@ -491,7 +486,7 @@ static bool canTxMcpSendValidated(struct can_frame *msg, uint32_t expectedEpoch,
   bool admitted = false;
   if (!canTxAdministrativeHold && mcpReady &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, CAN_TX_FRESH_BOTH) &&
-      validate(msg, context)) {
+      (!validate || validate(msg, context))) {
     admitted = true;
     errOut = Can_A.sendMessage(msg);
     reason = errOut == MCP2515::ERROR_OK ? MCP_TX_OK : MCP_TX_SEND_ERROR;
@@ -591,8 +586,8 @@ static bool canTxMcpSendTaggedGuarded(
 // ═══════════════════════════════════════════════════════════════
 // CAN RECOVERY SUPERVISOR
 //
-// IMPORTANT: this block does NOT participate in NAG / Summon / TLSSC / Advanced EAP /
-// Auto Blinker feature logic remains authoritative for its gating.
+// IMPORTANT: this block does NOT participate in NAG / Summon / DMS feature
+// gating; feature logic remains authoritative for its gating.
 // It only monitors CAN controller/task liveness and recreates the CAN
 // subsystem when acquisition or wake recovery fails.
 // ═══════════════════════════════════════════════════════════════
@@ -1340,7 +1335,7 @@ static void nagCfgLoad() {
       reader.getUChar("tsl9rt", TSL9_LEGACY_ROUTE_DEFAULT_PURE));
   nagCfg.pauseAtZeroSpeed = reader.getBool("p0", false);
   const uint8_t storedStopDefault = nagCfgVersion < 18u
-      ? H_STOP_STOCK_CARRIER : nagModeHDefaultStopBehaviorPure();
+      ? (uint8_t)H_STOP_STOCK_CARRIER : nagModeHDefaultStopBehaviorPure();
   nagCfg.modeHStopBehavior = reader.getUChar("hsb", storedStopDefault);
   if (!nagModeHStopBehaviorValidPure(nagCfg.modeHStopBehavior))
     nagCfg.modeHStopBehavior = nagModeHDefaultStopBehaviorPure();
@@ -1737,7 +1732,7 @@ static bool nagProcessTsl9Twai399(const twai_message_t &src) {
 
   const uint32_t txEpoch = canTxEpochSnapshot();
   // Independent ISA can modify every active-AP stock frame. Respect the
-  // shared Non-R79 admission ceiling without changing Nag-only TX policy.
+  // shared Summon admission ceiling without changing Nag-only TX policy.
   const esp_err_t err = result.isaModified && !twaiNonSummonAdmissionOpen()
       ? ESP_FAIL : canTxTwaiTransmitWithMaskTaggedGuarded(
           &out, txEpoch, CAN_TX_FRESH_BOTH, CAN_TX_TRACE_SOURCE_DEFAULT,

@@ -7,7 +7,7 @@ settings_start = DASH.index('<main class="page" data-page="settings">')
 settings_end = DASH.index('</main>', settings_start)
 settings = DASH[settings_start:settings_end]
 nag_start = DASH.index('<section class="panel" id="panelNag">')
-nag_end = DASH.index('</div></section>\n<section class="panel" id="panelBlink">', nag_start)
+nag_end = DASH.index('<section class="panel"', nag_start + 1)
 nag = DASH[nag_start:nag_end]
 
 assert 'data-panel="panelApRightScroll"' not in settings

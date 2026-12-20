@@ -24,7 +24,7 @@ async function checkDriverMonitoring(html,label){
     });
     await page.goto('http://v323.test/',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
-    await page.getByRole('button',{name:'Settings'}).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     assert.equal(await page.locator('#driverMonitoringRow').count(),1,'standalone Settings row missing');
     assert.equal(await page.locator('#panelNag #nagDmsToggle').count(),0,'Nag panel still owns Driver Monitoring');
     assert.equal(await page.locator('#driverMonitoringToggle').isDisabled(),false,'DMS must work when Nag is unsupported');
@@ -35,7 +35,7 @@ async function checkDriverMonitoring(html,label){
     assert.equal(requests.some(item=>item.startsWith('GET /api/nag/config')),false,'standalone DMS must not require Nag config');
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
-    await page.getByRole('button',{name:'Settings'}).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     assert.equal(await page.locator('#driverMonitoringToggle').isChecked(),true,'saved standalone selection must reload');
     await page.evaluate(()=>{document.querySelector('#selectSheet')?.classList.remove('show');document.querySelector('#selectSheetBack')?.classList.remove('show');document.activeElement?.blur();});
     for(const width of[320,390,430])for(const theme of['light','dark']){
@@ -72,7 +72,7 @@ async function checkIsaSuppression(html,label){
     });
     await page.goto('http://v326.test/',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
-    await page.getByRole('button',{name:'Settings'}).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     assert.equal(await page.locator('#isaSuppressionRow').count(),1,'standalone Settings row missing');
     assert.equal(await page.locator('#panelNag #tsl9IsaWrap').count(),0,'Nag panel still owns ISA Suppression');
     assert.equal(await page.locator('#isaSuppressionToggle').isDisabled(),false,'Party+Chassis ISA must work with TSL9 unavailable');
@@ -83,7 +83,7 @@ async function checkIsaSuppression(html,label){
     assert.equal(requests.some(item=>item.startsWith('POST /api/nag/')),false,'standalone ISA must not write Nag config');
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
-    await page.getByRole('button',{name:'Settings'}).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     assert.equal(await page.locator('#isaSuppressionToggle').isChecked(),true,'saved standalone selection must reload');
     failIsaRequests=2;
     await page.locator('#isaSuppressionRow label.toggle').click();
@@ -146,8 +146,7 @@ async function checkSettingsTransactions(html,label){
    const features=[
     {name:'DMS',state:driverMonitoringControl,fetch:fetchDriverMonitoringControl,update:()=>updateDriverMonitoringControl(),id:'driverMonitoringToggle',status:'driverMonitoringSaveState',value:s=>s.enabled,response:(enabled=false,supported=true)=>({enabled,supported}),choose:v=>$('driverMonitoringToggle').checked=v},
     {name:'ISA',state:isaSuppressionControl,fetch:fetchIsaSuppressionControl,update:()=>updateIsaSuppressionControl(),id:'isaSuppressionToggle',status:'isaSuppressionSaveState',value:s=>s.enabled,response:(enabled=false,supported=true)=>({enabled,supported}),choose:v=>$('isaSuppressionToggle').checked=v},
-    {name:'Country',state:countryOverrideControl,fetch:fetchCountryOverrideLab,update:()=>updateCountryOverrideMode(),id:'countryOverrideMode',status:'countryOverrideSaveState',value:s=>s.countryMode!==0,response:(enabled=false,supported=true)=>({countryMode:enabled?2:0,mapMode:0,countrySupported:supported}),choose:v=>$('countryOverrideMode').value=v?'2':'0'},
-    {name:'Continuous AP',state:continuousApControl,fetch:fetchContinuousAp,update:()=>updateContinuousAp('enabled'),id:'continuousApToggle',status:'continuousApSaveState',value:s=>s.enabled,response:(enabled=false,supported=true)=>({enabled,method:2,supported,scrollSingleSupported:supported,scrollDoubleSupported:supported,stalkSupported:false,effectiveEnabled:enabled&&supported,signalReadiness:'Available'}),choose:v=>$('continuousApToggle').checked=v}
+    {name:'Country',state:countryOverrideControl,fetch:fetchCountryOverrideLab,update:()=>updateCountryOverrideMode(),id:'countryOverrideMode',status:'countryOverrideSaveState',value:s=>s.countryMode!==0,response:(enabled=false,supported=true)=>({countryMode:enabled?2:0,mapMode:0,countrySupported:supported}),choose:v=>$('countryOverrideMode').value=v?'2':'0'}
    ];
    let count=0;const fail=async()=>{throw new Error('network failed')};
    for(const f of features){
@@ -173,11 +172,6 @@ async function checkSettingsTransactions(html,label){
     await seed();jget=fail;await f.fetch();f.choose(true);await f.update();check(f.state.uncertain&&posts===0&&$(f.id).disabled,f.name+' failed fresh poll locks writes');++count;
     await seed(false,false);featurePostJson=async()=>{posts++;return f.response(true)};f.choose(true);await f.update();check(posts===0&&$(f.id).disabled,f.name+' unsupported cannot enable');++count;
    }
-   // Continuous AP uniquely permits an already-enabled unsupported method to turn OFF.
-   jget=async()=>({enabled:true,method:2,supported:false,scrollSingleSupported:false});await fetchContinuousAp();
-   check(!$('continuousApToggle').disabled,'unsupported stored Continuous AP ON can turn OFF');
-   let offPosts=0;featurePostJson=async url=>{offPosts++;check(url.includes('enabled=0'),'Continuous AP OFF request');return {enabled:false,method:2,supported:false}};
-   $('continuousApToggle').checked=false;await updateContinuousAp('enabled');check(offPosts===1&&$('continuousApToggle').disabled,'unsupported Continuous AP OFF stays gated');++count;
    // Leave DMS/ISA in the longest uncertain state for actual mobile layout checks.
    for(const f of features.slice(0,2)){jget=async()=>f.response();await f.fetch();featurePostJson=fail;jget=fail;f.choose(true);await f.update();}
    document.body.classList.remove('setup-active');showPage('settings');
@@ -189,7 +183,7 @@ async function checkSettingsTransactions(html,label){
    for(const f of features.slice(0,2)){featurePostJson=fail;jget=fail;f.choose(true);await f.update();}
    return count;
   });
-  assert.equal(cases,46,`${label}: complete controller/feature matrix`);
+  assert.equal(cases,34,`${label}: complete controller/feature matrix`);
   for(const width of[320,390,430])for(const theme of['light','dark']){
    await page.setViewportSize({width,height:844});await page.evaluate(t=>window.t2Theme.setMode(t),theme);
    await page.evaluate(()=>document.fonts.ready);

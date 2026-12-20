@@ -31,7 +31,7 @@ async function check(html,label){
  failBaseline=false;
  // Render the longest production error with detail and the unchanged warning.
  await page.evaluate(async()=>{await document.getElementById('otaUpload').onclick();otaTestXHR.status=200;otaTestXHR.responseText=JSON.stringify({ok:false,error:'Upload interrupted (connection closed or receive timeout)',stage:'abort',updateError:12,receivedBytes:3145728});otaTestXHR.onload();document.body.classList.remove('setup-active');document.getElementById('profileRebootScreen').classList.remove('show');showPage('settings');openPanel('panelOta');});
- const screens='/private/tmp/t2can-v3283-ota-ui';fs.mkdirSync(screens,{recursive:true});
+ const screens=require('node:os').tmpdir()+'/t2can-v3283-ota-ui';fs.mkdirSync(screens,{recursive:true});
  for(const width of [320,390,430])for(const theme of ['light','dark']){
   await page.setViewportSize({width,height:844});
   await page.evaluate(theme=>{window.t2Theme.setMode(theme);openPanel('panelOta');},theme);await page.waitForTimeout(350);await page.evaluate(()=>document.fonts.ready);

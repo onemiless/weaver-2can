@@ -15,13 +15,7 @@ code=code.replace('constexpr int ESP_OK=', '[[maybe_unused]] constexpr int ESP_O
 code+=r'''
 #include <string>
 #include <map>
-#include "r79_fixed_policy_pure.h"
-#include "r79_fixed_policy_pure.h"
 constexpr int portMAX_DELAY=1000;
-R79FixedQuietStatePure r79FixedQuietState{};R79Mode2DelayedStatePure r79Mode2DelayedState{};
-volatile uint32_t r79Mode1PostMux2Generation=1;
-bool r79RetryPending=false;uint8_t r79RetryIndex=0,r79RetryOriginKind=0;
-uint32_t r79RetryDueMs=0,r79RetryGeneration=0;constexpr uint8_t R79LAB_TX_NONE=0;
 struct String:std::string {using std::string::string;String(const std::string&s):std::string(s){}};
 std::map<std::string,uint16_t> nvs;bool openOk=true,writeOk=true;int writes=0;
 struct Preferences {std::string ns;bool begin(const char*n,bool){ns=n;return openOk;}void end(){}
@@ -36,7 +30,7 @@ for name in ('visionControlSupported','visionControlBusSupported','visionControl
  code+=function(name)
 code+=r'''
 void partyTopology(){activeVehicleTopology=3;}
-void switchYl(){activeVehicleProfile=1;activeVehicleTopology=1;}
+void unconfigure(){activeVehicleProfile=0;activeVehicleTopology=0;}
 int main(){
  nvs.clear();visionControlCfgLoad();assert(!visionControlRequestDisabled()&&visionControlBusSnapshot()==0);
  for(uint16_t selection:{0u,1u,256u,257u}){nvs["labv3fd/selection"]=selection;visionControlCfgLoad();assert(visionControlRequestDisabled()==bool(selection&1)&&visionControlBusSnapshot()==uint8_t(selection>>8));}
@@ -52,8 +46,9 @@ int main(){
  // Profile/topology change at barrier entry rechecks support and normalization.
  takeHook=partyTopology;oldWrites=writes;assert(!visionControlApplySettings(false,1));assert(!held&&writes==oldWrites&&visionControlRequestDisabled());
  assert(visionControlApplySettings(true,0));assert(visionControlBusSnapshot()==0);
- activeVehicleTopology=2;takeHook=switchYl;assert(visionControlApplySettings(true,1));assert(visionControlBusSnapshot()==0&&nvs["labv3fd/selection"]==1);
- nvs["labv3fd/selection"]=257;visionControlCfgLoad();assert(visionControlBusSnapshot()==0&&visionControlRequestDisabled());
+ // A profile that becomes unconfigured at barrier entry rejects the write.
+ activeVehicleTopology=2;takeHook=unconfigure;oldWrites=writes;assert(!visionControlApplySettings(true,1));
+ assert(!held&&writes==oldWrites&&nvs["labv3fd/selection"]==1);
  assert(!visionControlApplySettings(true,2));
  activeVehicleProfile=3;activeVehicleTopology=3;nvs["labv3fd/selection"]=257;visionControlCfgLoad();
  assert(visionControlBusSnapshot()==1&&!visionControlBusSupported(1));getVisionControlStatsJson();assert(jsonFields["state"]=="UNSUPPORTED"&&jsonFields["busSupported"]=="false");
@@ -61,8 +56,7 @@ int main(){
  assert(visionControlApplySelection(false));assert(!visionControlRequestDisabled()&&visionControlBusSnapshot()==0);
  activeVehicleTopology=2;
  // Settings cancellation invalidates all existing prepared MUX1 send generations.
- r79RetryPending=true;r79RetryIndex=2;r79RetryDueMs=120;r79RetryGeneration=7;r79RetryOriginKind=2;r79FixedQuietState.pending=true;r79Mode2DelayedState.pending=true;
- savedGeneration=generation;assert(visionControlApplySettings(true,0));assert(generation==savedGeneration+1&&!r79RetryPending&&!r79FixedQuietState.pending&&!r79Mode2DelayedState.pending);
+ savedGeneration=generation;assert(visionControlApplySettings(true,0));assert(generation==savedGeneration+1);
  // Report only selected-bus observations, including stock zero and epoch invalidation.
  getVisionControlStatsJson();assert(jsonFields["state"]=="WAIT_STOCK"&&jsonFields["stockBit"]=="-1");
  twai_message_t stock;stock.data[6]=2;visionControlCacheStock(0,stock.data,1,100);getVisionControlStatsJson();
@@ -80,7 +74,9 @@ int main(){
  visionControlCacheStock(1,stock.data,2,100);getVisionControlStatsJson();assert(jsonFields["state"]=="STOCK_ZERO"&&jsonFields["busSelectorVisible"]=="true");
  labMenuEnabled=false;getVisionControlStatsJson();assert(jsonFields["state"]=="STOCK_ZERO"&&jsonFields["labEnabled"]=="true");labMenuEnabled=true;
  assert(visionControlApplySelection(false));getVisionControlStatsJson();assert(jsonFields["state"]=="OFF");
- activeVehicleProfile=1;activeVehicleTopology=1;visionControlCfgLoad();getVisionControlStatsJson();assert(jsonFields["busSelectorVisible"]=="false"&&jsonFields["bus"]=="0");
+ // A stored Body route on Party+Chassis is reported as unsupported, never re-routed.
+ activeVehicleTopology=3;visionControlCfgLoad();getVisionControlStatsJson();
+ assert(jsonFields["bus"]=="1"&&jsonFields["bodySupported"]=="false"&&jsonFields["state"]=="UNSUPPORTED");
 }
 '''
 with tempfile.TemporaryDirectory() as d:

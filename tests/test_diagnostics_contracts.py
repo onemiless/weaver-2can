@@ -74,23 +74,6 @@ class DiagnosticsContracts(unittest.TestCase):
 
         print("dual-slot BUS OFF persistence contract: PASS")
 
-    def test_can_usb_logger(self):
-        """Retained from test_can_usb_logger_contract.py."""
-        from pathlib import Path
-
-        root = Path(__file__).resolve().parents[1]
-        header = root / 'can_usb_logger_pure.h'
-        assert header.exists(), 'USB full-frame logger and bounded queue are not implemented'
-        ino = next(root.glob('*.ino')).read_text()
-        runtime = (root / 'can_runtime.h').read_text()
-        assert ino.index('#include "can_usb_logger.h"') < ino.index('#include "can_core.h"')
-        assert 'Serial.begin(115200);' in ino and 'canUsbStartTask();' in ino
-        assert runtime.index('canUsbObserve(0,') < runtime.index('if ((rxf.can_id & 0xC0000000UL)')
-        twai = runtime.split('static void canTaskTwai(', 1)[1]
-        assert twai.index('canUsbObserve(1,') < twai.index('r79ProcessStockFrame(')
-        assert 'if (canUsbPassive())' in runtime.split('static void canSupervisorTask(', 1)[1]
-        print('PASS USB raw frame hooks and survey single-bus integration')
-
     def test_dashboard_diagnostics_visibility(self):
         """Retained from test_dashboard_diagnostics_visibility_static.py."""
         from pathlib import Path
@@ -99,14 +82,6 @@ class DiagnosticsContracts(unittest.TestCase):
 
         root = Path(__file__).resolve().parents[1]
         dashboard = (root / "dashboard_source.html").read_text()
-
-        assert 'id="diagBleLabel"' in dashboard
-        render = re.search(r"function renderDevices\(s\)\{(.*?)\nfunction ", dashboard, re.S)
-        assert render
-        body = render.group(1)
-        assert "diagBleLabel" in body and "diagBleCard" in body
-        assert "diagBleLabel.style.display=diagDisplay" in body
-        assert "diagBleCard.style.display=diagDisplay" in body
 
         assert "PREVIOUS BOOT" in dashboard
         assert "busOffEventUptimeMs" in dashboard
@@ -196,11 +171,9 @@ class DiagnosticsContracts(unittest.TestCase):
             assert symbol not in (core + runtime + logic + capture + forward), f'dead symbol remains: {symbol}'
         for macro in ('MCP2515_INT', 'T_2Can_Fd', 'MCP2518_CS', 'MCP2518_INT', 'ESP_BOOT'):
             assert macro not in pins, f'dead pin/config macro remains: {macro}'
-        # Keep the actually-used pure SCCM checksum implementation.
-        assert 'sccm249Crc8Pure' in (root / 'auto_blinker_pure.h').read_text(encoding='utf-8')
         # labLite used to compute a separate laneValid local that was never consumed.
         lab_start = api.index('static String labLiteSnapshotToJson() {')
-        lab_end = api.index('// Lightweight HOME snapshot.', lab_start)
+        lab_end = api.index('static bool snapshotGroupRequested(', lab_start)
         assert 'const bool laneValid =' not in api[lab_start:lab_end]
 
         print('v3.6b6 diagnostics/progress/dead-code contract OK')
@@ -216,7 +189,7 @@ class DiagnosticsContracts(unittest.TestCase):
         helper=web.index('static CanTrafficUiSnapshot canTrafficUiSnapshot()')
         first_use=web.index('static String canTrafficStatsToJson()')
         assert const < struct < helper < first_use
-        for fn in ('canTrafficStatsToJson','systemStatsToJson','homeFastSnapshotToJson','homeSnapshotToJson'):
+        for fn in ('canTrafficStatsToJson','systemStatsToJson','homeFastSnapshotToJson'):
             pos=web.index('static String '+fn+'()')
             assert struct < pos and helper < pos
         assert web.count('struct CanTrafficUiSnapshot') == 1
@@ -230,7 +203,7 @@ class DiagnosticsContracts(unittest.TestCase):
 
 
         ROOT = Path(__file__).resolve().parents[1]
-        INO = (ROOT / (ROOT.name + ".ino")).read_text()
+        INO = next(ROOT.glob("*.ino")).read_text()
         CORE = (ROOT / "can_core.h").read_text().replace('#include "mode_h_runtime.h"', (ROOT / "mode_h_runtime.h").read_text())
         RUNTIME = (ROOT / "can_runtime.h").read_text()
         API = (ROOT / "web_api.h").read_text()

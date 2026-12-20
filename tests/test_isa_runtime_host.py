@@ -41,13 +41,12 @@ struct NagConfig {
 int nagCfgMux=0,nagTsl9Mux=0,nagDiagMux=0,isaSuppressionControlMux=0;
 void portENTER_CRITICAL(int*){} void portEXIT_CRITICAL(int*){}
 uint32_t now=1000; uint32_t millis(){return now;}
-bool yl=false,chassis=true,bodySelected=false,nagSupported=false,isaSupported=true;
-bool activeProfileIsYl(){return yl;}
+bool chassis=true,bodySelected=false,nagSupported=false,isaSupported=true;
 bool activeCanBIsChassis(){return chassis;}
 bool activeProfileNagTsl9Supported(){return nagSupported;}
 bool activeProfileIsaSuppressionSupported(){return isaSupported;}
-bool nagTsl9Body39BSelected(){return bodySelected&&nagSupported&&!yl;}
-bool nagTsl9Chassis399Selected(){return !yl&&chassis&&nagSupported&&!bodySelected;}
+bool nagTsl9Body39BSelected(){return bodySelected&&nagSupported;}
+bool nagTsl9Chassis399Selected(){return chassis&&nagSupported&&!bodySelected;}
 bool apValid=true,apActive=true;
 void nagApGateSnapshot(bool&valid,bool&active){valid=apValid;active=apActive;}
 bool nonSummonAdmission=true;
@@ -132,7 +131,7 @@ code += r'''
 void reset(){
  nagCfg={};nagCfg.tsl9Sequence=TSL9_SEQUENCE_EXTENDED_PURE;
  nagCfg.tsl9DowngradeWindow=TSL9_DOWNGRADE_AP_SESSION_PURE;
- yl=bodySelected=nagSupported=false;chassis=isaSupported=apValid=apActive=true;
+ bodySelected=nagSupported=false;chassis=isaSupported=apValid=apActive=true;
  isaSuppressionEnabled=true;isaSuppressionGeneration=7;nagTsl9State={};
  isaSuppressionModified=isaSuppressionTxOk=isaSuppressionTxFail=0;
  nagTsl9Rx=nagTsl9Modified=nagTsl9HandsOnModified=nagTsl9TxOk=nagTsl9TxFail=0;
@@ -176,10 +175,13 @@ int main(){
  assert(nagTsl9Rx==1&&nagTsl9Modified==1);
  assert(!nagTsl9State.apActive&&nagTsl9State.apActiveSinceMs==777);
  verifyIsaOnly(src.data,sentB.data,0x399);
- // Co-located transformations on Chassis and YL Party produce one TX,
+ // The retired YL Party route (0x399 on CAN A) is never transformed.
+ reset();nagSupported=true;nagCfg.enabled=true;nagCfg.method=NAG_METHOD_TSL9_PURE;
+ {can_frame f;fill(f.data);assert(!nagProcessTsl9Mcp(f));assert(attemptsA==0&&isaSuppressionModified==0);}
+ // Co-located transformations on Chassis produce one TX,
  // advance the counter once and account for both owners independently.
- for(bool party:{false,true}){
-  reset();yl=party;chassis=!party;nagSupported=true;
+ for(bool party:{false}){
+  reset();chassis=!party;nagSupported=true;
   nagCfg.enabled=true;nagCfg.method=NAG_METHOD_TSL9_PURE;
   if(party){can_frame f;fill(f.data);assert(nagProcessTsl9Mcp(f));assert(sendsA==1&&sendsB==0);
    assert((sentA.data[6]>>4)==0&&((sentA.data[5]>>2)&15u)==1u);
@@ -191,8 +193,8 @@ int main(){
   assert(nagTsl9TxOk==1&&nagSessionTxOk==1&&nagEchoCount==1);
  }
  // Disabled/already-suppressed/invalid AP and malformed frames remain stock.
- for(bool party:{false,true})for(unsigned reason=0;reason<9;++reason){
-  reset();yl=party;chassis=!party;can_frame a;twai_message_t b;fill(a.data);fill(b.data);
+ for(bool party:{false})for(unsigned reason=0;reason<9;++reason){
+  reset();chassis=!party;can_frame a;twai_message_t b;fill(a.data);fill(b.data);
   if(reason==0)isaSuppressionEnabled=false;
   if(reason==1){a.data[1]|=0x20;b.data[1]|=0x20;}
   if(reason==2){a.data[0]=(a.data[0]&0xF0u)|2;b.data[0]=(b.data[0]&0xF0u)|2;}
@@ -206,8 +208,8 @@ int main(){
   assert(attemptsA+attemptsB==0&&isaSuppressionModified==0);
  }
  // Shared guarded send receives the independent cancellation generation.
- for(bool party:{false,true})for(bool cancel:{false,true}){
-  reset();yl=party;chassis=!party;cancelDuringTx=cancel;guardedFail=!cancel;
+ for(bool party:{false})for(bool cancel:{false,true}){
+  reset();chassis=!party;cancelDuringTx=cancel;guardedFail=!cancel;
   can_frame a;twai_message_t b;fill(a.data);fill(b.data);
   if(party)assert(!nagProcessTsl9Mcp(a));else assert(!nagProcessTsl9Twai399(b));
   assert(attemptsA+attemptsB==1&&sendsA+sendsB==0);
@@ -224,13 +226,16 @@ int main(){
  reset();assert(isaSuppressionControlActive());httpIsaSuppressionControlConfig();
  assert(server.status==200&&server.body.find("\"supported\":true")!=String::npos);
  assert(server.body.find("CHASSIS_0x399")!=String::npos);
- for(unsigned reason=0;reason<4;++reason){reset();
-  if(reason==0)isaSuppressionEnabled=false;if(reason==1)isaSupported=false;
-  if(reason==2)apValid=false;if(reason==3)apActive=false;
-  assert(!isaSuppressionControlActive());}
+ for(unsigned reason=0;reason<4;++reason){
+  reset();
+  if(reason==0)isaSuppressionEnabled=false;
+  if(reason==1)isaSupported=false;
+  if(reason==2)apValid=false;
+  if(reason==3)apActive=false;
+  assert(!isaSuppressionControlActive());
+ }
  reset();bodySelected=true;httpIsaSuppressionControlConfig();
  assert(server.body.find("CHASSIS_0x399")!=String::npos&&server.body.find("BODY_0x39B")==String::npos);
- yl=true;httpIsaSuppressionControlConfig();assert(server.body.find("PARTY_0x399")!=String::npos);
  reset();isaSuppressionEnabled=false;server.parameters={{"enabled","1"}};
  httpIsaSuppressionControlUpdate();assert(server.status==200&&isaSuppressionEnabled&&applyCalls==1);
  for(const char*invalid:{"","2","TRUE"," 1","-1"}){

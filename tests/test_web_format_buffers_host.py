@@ -28,12 +28,11 @@ struct String:std::string{
 struct Server{std::string bytes;std::vector<size_t> chunks;void sendContent(const char*p,size_t n){bytes.append(p,n);chunks.push_back(n);}}server;
 static constexpr size_t RESEARCH_CAPTURE_CSV_CHUNK_BYTES=8192;
 '''
-for fn in ['wifiApJsonEscape','researchCaptureJsonEscape','lab3f8RawHex','canTxTraceRawHex','researchCaptureCsvHex','researchCaptureCsvFlush','researchCaptureCsvAppend']:code+=function(fn)
+for fn in ['wifiApJsonEscape','researchCaptureJsonEscape','canTxTraceRawHex','researchCaptureCsvHex','researchCaptureCsvFlush','researchCaptureCsvAppend']:code+=function(fn)
 a=web.index('  jw.beginObject("labels");');b=web.index('  jw.u32("samples"',a)
 code+='''int main(){
  const uint8_t bytes[]={0,15,16,127,128,239,254,255};
- assert(lab3f8RawHex(bytes,255)=="00 0F 10 7F 80 EF FE FF");
- assert(lab3f8RawHex(nullptr,8).empty());
+ {char raw[32];canTxTraceRawHex(bytes,255,raw,sizeof(raw));assert(std::string(raw)=="00 0F 10 7F 80 EF FE FF");}
  String binary("a\\0b",3);assert(wifiApJsonEscape(binary)==binary);
  assert(researchCaptureJsonEscape(nullptr).empty());
  for(size_t n=0;n<30;++n){char out[32];memset(out,0x55,sizeof(out));researchCaptureCsvHex(bytes,8,out,n);if(n)assert(strlen(out)<n);assert(out[n]==0x55);}

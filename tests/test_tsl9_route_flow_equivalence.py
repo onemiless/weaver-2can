@@ -23,7 +23,7 @@ int8_t tsl9InputDecodeSignedSixBitPure(uint8_t d){return int8_t(d<<2)>>2;}
 struct Tsl9InputCommandPure{uint8_t kind=0;};
 struct Tsl9InputInputsPure{bool templateFresh=false;uint8_t mode=0;};
 uint32_t tsl9InputTemplateMaxAgeMsPure(uint8_t){return 250;}
-bool body=true,supported=true,owns=false,sendOk=true;int commandKind=1;
+bool body=true,supported=true,owns=false,sendOk=true;int commandKind=1; // Continuous AP input ownership was removed; owns stays false.
 bool activeProfileTsl9InputOnBodyCanA(){return body;}bool activeProfileTsl9InputSupported(){return supported;}
 enum class ContApRoute{BodyA,ChassisB};bool continuousApOwnsInputRoute(ContApRoute){return owns;}
 Tsl9InputInputsPure tsl9InputInputsSnapshot(uint32_t now,bool a){printf("inputs %u %d\n",now,a);return {};}
@@ -42,7 +42,7 @@ bool tsl9InputSendCanB(const twai_message_t&f,const Tsl9InputCommandPure&c){prin
 main=r'''
 int main(){
  for(unsigned i=0;i<256;++i){
- body=i&1;supported=i&2;owns=i&4;sendOk=i&8;commandKind=(i>>4)%3;
+ body=i&1;supported=i&2;owns=false;(void)(i&4);sendOk=i&8;commandKind=(i>>4)%3;
  clockMs=1000;tsl9InputCanATemplateValid=tsl9InputCanBTemplateValid=i&64;
  tsl9InputCanATemplateMs=tsl9InputCanBTemplateMs=(i&128)?1000:0;
  can_frame a;twai_message_t b;a.data[0]=b.data[0]=(i&32)?1:0;a.data[2]=b.data[2]=63;a.data[3]=b.data[3]=2;

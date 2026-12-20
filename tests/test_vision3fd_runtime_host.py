@@ -18,30 +18,30 @@ code=r'''
 #include <cstring>
 #include <initializer_list>
 #include "vision_speed_control_pure.h"
-bool r79DmsApplyFinal(uint8_t*){return false;}
+#include "driver_monitoring_pure.h"
+bool dmsOn=false;
+bool dmsControlActive(){return dmsOn;}
 #include "runtime_gate_pure.h"
 using esp_err_t=int;
 [[maybe_unused]] constexpr int ESP_FAIL=7;
 constexpr int ESP_OK=0,ESP_ERR_INVALID_ARG=1,ESP_ERR_INVALID_STATE=2,pdTRUE=1;
 #define pdMS_TO_TICKS(x) (x)
-struct twai_message_t{uint32_t identifier=0x3FD;uint8_t data_length_code=8;bool extd=false,rtr=false;uint8_t data[8]={1,0,0x0C,0,0,0x80,0,0};};
-int canTxBarrierMutex=1,stateMux=0,r79LabMux=0;bool held=false,busy=false;
+struct twai_message_t{uint32_t identifier=0x3FD,flags=0;uint8_t data_length_code=8;bool extd=false,rtr=false;uint8_t data[8]={1,0,0x0C,0,0,0x80,0,0};};
+int canTxBarrierMutex=1,stateMux=0,visionControlMux=0,dmsMux=0;bool held=false,busy=false;
 void(*takeHook)()=nullptr;
 int xSemaphoreTake(int,int){if(takeHook){auto h=takeHook;takeHook=nullptr;h();}if(busy)return 0;assert(!held);held=true;return 1;}
 void xSemaphoreGive(int){assert(held);held=false;}
 void portENTER_CRITICAL(int*){}void portEXIT_CRITICAL(int*){}
-uint32_t fakeNow=100,lastDASStatusMillis=100,r79LabLastStockMs=100;
+uint32_t fakeNow=100,lastDASStatusMillis=100;
 uint32_t millis(){return fakeNow;}
 bool dasAutopilotStateValid=true;uint8_t dasAutopilotState4=3;
 bool labMenuEnabled=true,twaiReady=true,mcpReady=true,canTxAdministrativeHold=false;
 uint8_t activeVehicleProfile=3,activeVehicleTopology=2;
-bool r79LabStockValid=true;
 uint8_t readMuxID(const uint8_t*d){return d[0]&7;}
-volatile uint32_t r79ApGateGeneration=1;
-volatile uint32_t &generation=r79ApGateGeneration;bool r79Gate=false,pending=false,admission=true;
-uint32_t r79ApGateGenerationSnapshot(){return generation;}
-bool r79FastReactiveGateOpen(){return r79Gate;}
-bool r79DmsWorkPendingSnapshot(){return pending;}
+volatile uint32_t mux1DisplayGeneration=1;
+volatile uint32_t &generation=mux1DisplayGeneration;bool admission=true;
+uint16_t activeAutopilotControlId(){return 0x3FDu;}
+volatile uint32_t dmsTxOk=0,dmsTxFail=0;volatile bool dmsLastTxValid=false;
 bool twaiNonSummonAdmissionOpen(){return admission;}
 uint32_t canTxCancellationGenerationSnapshot(const volatile uint32_t *p){return *p;}
 struct Barrier{uint32_t epoch;uint8_t freshMask;}canTxBarrierState{1,3};
@@ -67,13 +67,15 @@ uint32_t visionControlGeneration=1;
 '''
 for name in ('visionControlSupported','visionControlBusSupported','visionControlBusSnapshot','visionControlRequestDisabled','visionControlGateOpen','visionControlApplyFinal','visionControlRecordTx','visionControlCacheStock'):
  if re.search(r'^static\s+[^;{}]*?\b'+name+r'\(',logic,re.M): code+=function(name)
-for name in ('mux1DisplayTransmit','r79ApGateTransmitGuarded','r79LabDirectTwaiTransmitGuarded','visionControlObserveStock','visionControlObserveBody'):
+for name in ('getBit','dmsApplyFinal','autopilotControlTransportReady','autopilotControlAdmissionOpen',
+             'autopilotControlTransmitLocked','mux1DisplayTransmit','dmsTransmit',
+             'visionControlObserveStock','visionControlObserveBody'):
  code+=function(name)
 code+=r'''
-void reset(){fakeNow=lastDASStatusMillis=r79LabLastStockMs=100;canTxBarrierState={1,3};
+void reset(){fakeNow=lastDASStatusMillis=100;canTxBarrierState={1,3};
  activeVehicleProfile=3;activeVehicleTopology=2;dasAutopilotStateValid=true;dasAutopilotState4=3;
- labMenuEnabled=twaiReady=mcpReady=admission=true;canTxAdministrativeHold=busy=mcpFail=pending=false;takeHook=nullptr;
- generation=1;r79Gate=false;sends=sendsA=traces=tracesA=0;result=0;
+ labMenuEnabled=twaiReady=mcpReady=admission=true;canTxAdministrativeHold=busy=mcpFail=false;takeHook=nullptr;
+ generation=1;dmsOn=false;dmsTxOk=dmsTxFail=0;dmsLastTxValid=false;sends=sendsA=traces=tracesA=0;result=0;
  visionControlRequestDisabledState=true;visionControlBus=0;visionControlTxOk=visionControlTxFail=0;
  visionControlStock[0]={};visionControlStock[1]={};}
 void releaseAp(){dasAutopilotState4=2;}
@@ -84,15 +86,22 @@ void labOff(){labMenuEnabled=false;}
 void selectBody(){visionControlBus=1;++generation;}
 int main(){
  twai_message_t stock;stock.data[6]=0xA2;
- r79Gate=true;
- visionControlStock[0].valid=true;visionControlStock[0].lastMs=100;visionControlStock[0].epoch=1;
- visionControlStock[0].profile=3;visionControlStock[0].topology=2;memcpy(visionControlStock[0].raw,stock.data,8);
- assert(r79ApGateTransmitGuarded(&stock,0,1)==ESP_OK);
- assert(sends==1&&sent.data[6]==0xA0);
- assert(stock.data[6]==0xA2);
- // The final R79 retry/delay sender composes the same independent policy.
- reset();r79Gate=true;visionControlCacheStock(0,stock.data,1,100);volatile uint32_t token=1;
- assert(r79LabDirectTwaiTransmitGuarded(&stock,0,&token,1,1)==ESP_OK);assert(sent.data[6]==0xA0&&visionControlTxOk==1);
+ // The DMS mux1 clone composes bit43 clearing with the independent Vision policy.
+ reset();dmsOn=true;visionControlCacheStock(0,stock.data,1,100);
+ auto dmsStock=stock;dmsStock.data[5]|=0x08;
+ assert(dmsTransmit(dmsStock));
+ assert(sends==1&&sent.data[6]==0xA0&&sent.data[5]==0x80&&visionControlTxOk==1&&dmsTxOk==1&&dmsLastTxValid);
+ assert(dmsStock.data[6]==0xA2&&dmsStock.data[5]==0x88);
+ // DMS inactive, bit43 already clear, or a non-mux1 page: frame not claimed, nothing sent.
+ reset();visionControlRequestDisabledState=false;assert(!dmsTransmit(dmsStock));assert(!sends);
+ reset();dmsOn=true;assert(!dmsTransmit(stock));assert(!sends);
+ reset();dmsOn=true;{auto mux2=dmsStock;mux2.data[0]=2;assert(!dmsTransmit(mux2));assert(!sends);}
+ // With Vision deselected the DMS clone changes bit43 only.
+ reset();dmsOn=true;visionControlRequestDisabledState=false;assert(dmsTransmit(dmsStock));
+ assert(sends==1&&sent.data[5]==0x80&&sent.data[6]==0xA2);
+ for(int i=0;i<8;++i)if(i!=5)assert(sent.data[i]==dmsStock.data[i]);
+ // A failed DMS enqueue still claims the frame and is counted.
+ reset();dmsOn=true;result=ESP_FAIL;assert(dmsTransmit(dmsStock));assert(dmsTxFail==1&&dmsTxOk==0);
  // All profile/topology combinations, both selectable routes, and every AP state.
  can_frame body;
  for(uint8_t profile=1;profile<=5;++profile)for(uint8_t topology=1;topology<=3;++topology)
@@ -107,7 +116,7 @@ int main(){
  reset();visionControlCacheStock(1,body.data,1,100);visionControlObserveBody(body,1,100);assert(sendsA==0);
  // Raw zero emits nothing extra, and diagnostics count actual changed-bit attempts only.
  reset();auto zero=stock;zero.data[6]=0xA0;visionControlCacheStock(0,zero.data,1,100);visionControlObserveStock(zero,1,false,100);assert(!sends);
- r79Gate=true;assert(r79ApGateTransmitGuarded(&zero,0,1)==ESP_OK);assert(sends==1&&!visionControlTxOk);
+ dmsOn=true;zero.data[5]|=0x08;assert(dmsTransmit(zero));assert(sends==1&&!visionControlTxOk&&!(sent.data[5]&0x08));
  reset();visionControlBus=1;auto bodyZero=body;bodyZero.data[6]=0xA0;visionControlObserveBody(bodyZero,1,100);assert(!sendsA);
  // Retired Lane Graph bit45 stays stock on Chassis and Body, even with Vision enabled.
  for(int bit=0;bit<2;++bit){
@@ -117,16 +126,16 @@ int main(){
   reset();visionControlBus=1;auto sampleBody=body;sampleBody.data[5]=bit?0xA0:0x80;
   visionControlObserveBody(sampleBody,1,100);
   assert(sendsA==1&&sentA.data[5]==sampleBody.data[5]&&sentA.data[6]==0xA0);
-  reset();r79Gate=true;visionControlRequestDisabledState=false;
-  assert(r79ApGateTransmitGuarded(&sample,0,1)==ESP_OK);
-  assert(sends==1&&sent.data[5]==sample.data[5]&&sent.data[6]==sample.data[6]);
+  reset();dmsOn=true;visionControlRequestDisabledState=false;sample.data[5]|=0x08;
+  assert(dmsTransmit(sample));
+  assert(sends==1&&sent.data[5]==(sample.data[5]&0xF7)&&sent.data[6]==sample.data[6]);
  }
  // In Park with inactive AP, selected Vision never sends a parked test clone.
  reset();dasAutopilotState4=2;visionControlCacheStock(0,stock.data,1,100);
  visionControlObserveStock(stock,1,false,100);assert(!sends);
  reset();visionControlBus=1;dasAutopilotState4=2;visionControlObserveBody(body,1,100);assert(!sendsA);
- // A claimed R79/ULC clone or pending R79 work owns the Chassis frame.
- for(bool claimed:{false,true}){reset();visionControlCacheStock(0,stock.data,1,100);pending=!claimed;visionControlObserveStock(stock,1,claimed,100);assert(!sends);}
+ // A frame already claimed by the DMS clone is not sent a second time.
+ reset();visionControlCacheStock(0,stock.data,1,100);visionControlObserveStock(stock,1,true,100);assert(!sends);
  // Final admission rechecks expiration, AP, epoch and cancellation after mutex acquisition.
  for(auto hook:{releaseAp,expireRx,recover,settingOff,selectBody}){
   reset();visionControlCacheStock(0,stock.data,1,100);takeHook=hook;visionControlObserveStock(stock,1,false,100);assert(!sends&&!held);
@@ -135,9 +144,10 @@ int main(){
  // Production Visual Speed Control remains active when the LAB menu is OFF.
  reset();visionControlCacheStock(0,stock.data,1,100);takeHook=labOff;visionControlObserveStock(stock,1,false,100);assert(sends==1&&!held);
  reset();visionControlBus=1;takeHook=labOff;visionControlObserveBody(body,1,100);assert(sendsA==1&&!held);
- // In R79-owned sends AP/stock loss preserves stock bit49 while existing enqueue continues.
- for(auto hook:{releaseAp,expireRx}){reset();r79Gate=true;visionControlCacheStock(0,stock.data,1,100);takeHook=hook;
-  assert(r79ApGateTransmitGuarded(&stock,0,1)==ESP_OK);assert(sends==1&&sent.data[6]==0xA2&&visionControlTxOk==0);}
+ // In DMS-owned sends AP/stock loss preserves stock bit49 while the DMS enqueue continues.
+ for(auto hook:{releaseAp,expireRx}){reset();dmsOn=true;visionControlCacheStock(0,stock.data,1,100);takeHook=hook;
+  auto d=stock;d.data[5]|=0x08;
+  assert(dmsTransmit(d));assert(sends==1&&sent.data[6]==0xA2&&!(sent.data[5]&0x08)&&visionControlTxOk==0);}
  // Pre-observer delays retain actual received timestamp, including exact boundary and wrap.
  reset();fakeNow=lastDASStatusMillis=3101;visionControlCacheStock(0,stock.data,1,100);visionControlObserveStock(stock,1,false,100);assert(!sends&&visionControlStock[0].lastMs==100);
  reset();fakeNow=lastDASStatusMillis=3100;visionControlCacheStock(0,stock.data,1,100);visionControlObserveStock(stock,1,false,100);assert(sends==1);

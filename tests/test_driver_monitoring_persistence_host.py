@@ -82,8 +82,8 @@ with tempfile.TemporaryDirectory() as directory:
     )
     subprocess.run([str(executable)], check=True)
 
-load = LOGIC[LOGIC.index("static void featureCfgLoad()") : LOGIC.index("static bool blinkerTxModePersist")]
-save = LOGIC[LOGIC.index("static bool featureCfgSave()") : LOGIC.index("static void summonCfgLoad()")]
+load = function("featureCfgLoad")
+save = function("featureCfgPersistCandidate") + function("featureCfgSave")
 assert "const bool featuresOpened = prefs.begin" in load
 assert "if (!featureCfgReadOk) return;" in load
 assert 'putBool("dmsDisable"' not in save

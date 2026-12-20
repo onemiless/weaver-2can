@@ -47,6 +47,7 @@ struct Preferences{
  void end(){}
 };
 '''
+code += function("featureBoolPersist")
 code += function("isaSuppressionControlApply")
 code += r'''
 void reset(){held=busy=false;beginOk=putOk=true;takeCalls=giveCalls=putCalls=0;isaSuppressionEnabled=true;isaSuppressionGeneration=0;}
@@ -81,8 +82,8 @@ with tempfile.TemporaryDirectory() as directory:
     )
     subprocess.run([str(executable)], check=True)
 
-load = LOGIC[LOGIC.index("static void featureCfgLoad()") : LOGIC.index("static bool blinkerTxModePersist")]
-save = LOGIC[LOGIC.index("static bool featureCfgSave()") : LOGIC.index("static void summonCfgLoad()")]
+load = function("featureCfgLoad")
+save = function("featureCfgPersistCandidate") + function("featureCfgSave")
 assert 'isKey("isaSuppress")' in load
 assert 'getBool("isaSuppress", false)' in load
 assert 'getBool("tsl9isa", false)' in load

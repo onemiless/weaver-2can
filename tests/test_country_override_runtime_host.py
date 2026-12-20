@@ -71,18 +71,14 @@ void canATraceRecordTx(const can_frame*, McpTxResultReason, MCP2515::ERROR, uint
 void canBTraceRecordTx(const twai_message_t*, esp_err_t, uint8_t) {}
 void researchCaptureObserveTxVh(uint16_t, uint8_t, const uint8_t*, bool) {}
 bool canTxAdministrativeHold=false, mcpReady=true, twaiReady=true;
-bool labMenuEnabled=true, r79Active=true, admission=true, summonHeartbeatOverrideEnabled=false;
-int lab3f8Mux=0;
-volatile uint32_t lab3f8Generation=1;
+bool labMenuEnabled=true, admission=true;
+uint32_t mux1Cancels=0;
 uint8_t activeVehicleProfile=2, activeVehicleTopology=3;
 uint32_t mcpTxOk=0, mcpTxFail=0;
 uint8_t mcpTxFailConsecutive=0;
 uint32_t millis() { return 100; }
 bool twaiNonSummonAdmissionOpen() { return admission; }
-void mux1CancelPendingLocked() {}
-constexpr int R79_TX_STATE_ACTIVE=1;
-struct R79RuntimeStatus { int state; };
-R79RuntimeStatus r79RuntimeStatusSnapshot(uint32_t) { return {r79Active ? 1 : 0}; }
+void mux1CancelPendingLocked() { ++mux1Cancels; }
 '''
 code += state[state.index("static constexpr uint8_t CAN_TX_FRESH_PARTY"):
               state.index("// BEGIN HOST-TESTABLE LOGIC")]
@@ -102,10 +98,9 @@ for name in ("countryOverrideSetModeWithBarrier", "countryOverrideSetLabEnabledW
     code += function(logic, name)
 code += r'''
 void reset() {
-  (void)countryOverrideR79AuthorizationOpen;
   sendsA=sendsB=0; countryOverrideMapMode=1; countryOverrideMode=1; countryOverrideCancelGeneration=1;
-  lab3f8Generation=1;
-  canTxBarrierState={1,3}; labMenuEnabled=true; r79Active=true; admission=true;summonHeartbeatOverrideEnabled=false;
+  mux1Cancels=0;
+  canTxBarrierState={1,3}; labMenuEnabled=true; admission=true;
   canTxAdministrativeHold=false; mcpReady=twaiReady=true; mutexBusy=false;
   exitHook=nullptr; takeHook=nullptr;
 }
@@ -113,10 +108,8 @@ void switchKorea() { assert(countryOverrideSetModeWithBarrier(2)); }
 void recoverB() { canTxBarrierInvalidatePreservePure(canTxBarrierState, 1); }
 void disableLab() {
   const uint32_t generation = countryOverrideCancelGeneration;
-  summonHeartbeatOverrideEnabled=true;
   assert(countryOverrideSetLabEnabledWithBarrier(false));
-  assert(lab3f8Generation == 2u);
-  assert(!summonHeartbeatOverrideEnabled);
+  assert(mux1Cancels == 1u);  // LAB off cancels pending mux1 display work
   assert(countryOverrideCancelGeneration == generation);
 }
 void canBOffline() { twaiReady=false; }
@@ -147,17 +140,17 @@ int main() {
             if(scenario==2) exitHook=recoverB;
             if(scenario==3) exitHook=disableLab;
             if(scenario==4) {countryOverrideMode=0;countryOverrideMapMode=0;}
-            if(scenario==5) r79Active=false;
+            if(scenario==5) {} // former R79-closed case: Country/Map no longer gated on R79
             if(scenario==6) canTxAdministrativeHold=true;
             if(scenario==7) mutexBusy=true;
             if(scenario==8) canTxBarrierState.epoch=2; // received before recovery
             if(scenario==9) labMenuEnabled=false;
             if(scenario==10) {countryOverrideMode=2;countryOverrideMapMode=2;}
-            if(scenario==11) takeHook=canBOffline; // B goes offline after R79 gate
+            if(scenario==11) takeHook=canBOffline; // B goes offline after gate check
             if(scenario==12) {countryOverrideMode=3;countryOverrideMapMode=0;}
             if(scenario==13) countryOverrideMode=4;
             if(bus==0) onA(a,1); else onB(b,1);
-            const bool expected=route && (scenario==0 || scenario==3 || scenario==9 || scenario==10 || scenario==12);
+            const bool expected=route && (scenario==0 || scenario==3 || scenario==5 || scenario==9 || scenario==10 || scenario==12);
             assert(sendsA==(expected && bus==0 ? 1:0));
             assert(sendsB==(expected && bus==1 ? 1:0));
             if(expected) {

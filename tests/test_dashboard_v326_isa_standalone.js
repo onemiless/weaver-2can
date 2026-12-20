@@ -24,7 +24,7 @@ async function check(html,label){
     });
     await page.goto('http://v326.test/',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
-    await page.getByRole('button',{name:'Settings'}).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     assert.equal(await page.locator('#isaSuppressionRow').count(),1,'standalone Settings row missing');
     assert.equal(await page.locator('#panelNag #tsl9IsaWrap').count(),0,'Nag panel still owns ISA Suppression');
     assert.equal(await page.locator('#isaSuppressionToggle').isDisabled(),false,'Party+Chassis ISA must work with TSL9 unavailable');
@@ -35,7 +35,7 @@ async function check(html,label){
     assert.equal(requests.some(item=>item.startsWith('POST /api/nag/')),false,'standalone ISA must not write Nag config');
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
-    await page.getByRole('button',{name:'Settings'}).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     assert.equal(await page.locator('#isaSuppressionToggle').isChecked(),true,'saved standalone selection must reload');
     failIsaRequests=2;
     await page.locator('#isaSuppressionRow label.toggle').click();

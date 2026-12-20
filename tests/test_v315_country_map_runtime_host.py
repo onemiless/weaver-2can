@@ -72,18 +72,14 @@ void canATraceRecordTx(const can_frame*, McpTxResultReason, MCP2515::ERROR, uint
 void canBTraceRecordTx(const twai_message_t*, esp_err_t, uint8_t) {}
 void researchCaptureObserveTxVh(uint16_t, uint8_t, const uint8_t*, bool) {}
 bool canTxAdministrativeHold=false, mcpReady=true, twaiReady=true;
-bool labMenuEnabled=true, r79Active=true, admission=true, summonHeartbeatOverrideEnabled=false;
-int lab3f8Mux=0;
-volatile uint32_t lab3f8Generation=1;
+bool labMenuEnabled=true, admission=true;
+uint32_t mux1Cancels=0;
 uint8_t activeVehicleProfile=2, activeVehicleTopology=3;
 uint32_t mcpTxOk=0, mcpTxFail=0;
 uint8_t mcpTxFailConsecutive=0;
 uint32_t millis() { return 100; }
 bool twaiNonSummonAdmissionOpen() { return admission; }
-void mux1CancelPendingLocked() {}
-constexpr int R79_TX_STATE_ACTIVE=1;
-struct R79RuntimeStatus { int state; };
-R79RuntimeStatus r79RuntimeStatusSnapshot(uint32_t) { return {r79Active ? 1 : 0}; }
+void mux1CancelPendingLocked() { ++mux1Cancels; }
 '''
 code += state[state.index("static constexpr uint8_t CAN_TX_FRESH_PARTY"):
               state.index("// BEGIN HOST-TESTABLE LOGIC")]
@@ -104,11 +100,8 @@ for name in ("countryOverrideSetModeWithBarrier", "countryOverrideSetLabEnabledW
 code += r'''
 
 int main(){
- (void)countryOverrideR79AuthorizationOpen;
- summonHeartbeatOverrideEnabled=true;
  assert(countryOverrideSetLabEnabledWithBarrier(false));
- assert(lab3f8Generation == 2u);
- assert(!summonHeartbeatOverrideEnabled);
+ assert(mux1Cancels == 1u);  // LAB off cancels pending mux1 display work
  canTxBarrierInvalidatePreservePure(canTxBarrierState,0);canTxBarrierState={1,3};
  for(uint8_t country=0;country<=3;++country)for(uint8_t map=0;map<=2;++map){
   assert(countryOverrideSetModeWithBarrier(country,map));
@@ -137,10 +130,13 @@ int main(){
   assert(sendsB==(country!=0));
   assert(sendsA==0); // Party CAN A; 238 is received on CAN B.
  }
- // Country STOCK still permits Map US; closed R79 authorization still blocks it.
- assert(countryOverrideSetModeWithBarrier(0,1));r79Active=false;sendsA=0;
+ // Country STOCK still permits Map US with no R79 condition; invalid topology blocks it.
+ assert(countryOverrideSetModeWithBarrier(0,1));sendsA=0;
  can_frame a{0x7FF,8,{3,0xA7,1,2,3,4,5,6}};
+ countryOverrideObserve7ffCanA(a,1);assert(sendsA==1);
+ activeVehicleTopology=0;sendsA=0;
  countryOverrideObserve7ffCanA(a,1);assert(sendsA==0);
+ activeVehicleTopology=3;
 }
 
 '''

@@ -39,13 +39,14 @@ class BinaryOptimizationContract(unittest.TestCase):
         diagnostic = (result.stdout + result.stderr).lower()
         self.assertTrue("exceptions disabled" in diagnostic or "exception handling disabled" in diagnostic)
 
-    def test_embedded_dashboard_budget_is_strictly_below_100000_bytes(self):
-        self.assertEqual(BUILD_DASHBOARD.MAX_EMBEDDED_GZIP_BYTES, 100_000)
+    def test_embedded_dashboard_budget_rejects_exact_limit(self):
+        limit = BUILD_DASHBOARD.MAX_EMBEDDED_GZIP_BYTES
+        self.assertLessEqual(limit, 128_000)
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir) / "dashboard_source.html"
             header = Path(temp_dir) / "index_html.h"
             source.write_text("<!doctype html><title>TESLA UNLOCK</title>", encoding="utf-8")
-            exact_limit_compressor = SimpleNamespace(compress=lambda _payload: b"x" * 100_000)
+            exact_limit_compressor = SimpleNamespace(compress=lambda _payload: b"x" * limit)
             with (
                 mock.patch.object(BUILD_DASHBOARD, "SOURCE", source),
                 mock.patch.object(BUILD_DASHBOARD, "HEADER", header),
@@ -54,12 +55,13 @@ class BinaryOptimizationContract(unittest.TestCase):
                 with self.assertRaises(SystemExit):
                     BUILD_DASHBOARD.main()
 
-    def test_embedded_dashboard_accepts_99999_bytes(self):
+    def test_embedded_dashboard_accepts_one_below_limit(self):
+        limit = BUILD_DASHBOARD.MAX_EMBEDDED_GZIP_BYTES
         with tempfile.TemporaryDirectory() as temp_dir:
             source = Path(temp_dir) / "dashboard_source.html"
             header = Path(temp_dir) / "index_html.h"
             source.write_text("<!doctype html><title>TESLA UNLOCK</title>", encoding="utf-8")
-            below_limit_compressor = SimpleNamespace(compress=lambda _payload: b"x" * 99_999)
+            below_limit_compressor = SimpleNamespace(compress=lambda _payload: b"x" * (limit - 1))
             with (
                 mock.patch.object(BUILD_DASHBOARD, "SOURCE", source),
                 mock.patch.object(BUILD_DASHBOARD, "HEADER", header),

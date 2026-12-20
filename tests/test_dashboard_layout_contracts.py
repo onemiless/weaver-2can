@@ -132,19 +132,6 @@ class DashboardLayoutContracts(unittest.TestCase):
         assert 'body.t2-2027 .globaltop .live.ok:before{background:var(--ok);box-shadow:none}' in DASH
         assert 'body.t2-2027 .globaltop .live.busy:before{background:var(--busy);box-shadow:none}' in DASH
 
-        # The approved R79 card is one horizontal row: copy left, two counters right.
-        # Explicit flex direction prevents the legacy homeFeatureCard column rule from
-        # leaking into the 2027 layout.
-        assert (
-            'body.t2-2027 .homeR79Card{grid-area:r79;min-height:0;padding:17px 18px;'
-            'display:grid;grid-template-columns:minmax(0,1fr) auto;gap:16px;'
-            'align-items:center;text-align:left;flex-direction:row}'
-        ) in DASH
-        assert (
-            'body.t2-2027 .homeInjectionStats{display:grid;'
-            'grid-template-columns:repeat(2,52px);gap:10px;text-align:center}'
-        ) in DASH
-
         # CAN cards use their content height like the demo, rather than the older
         # fixed 124/128 px production cards.
         assert 'body.t2-2027 .homeBus{min-height:0;padding:16px 18px' in DASH
@@ -152,8 +139,7 @@ class DashboardLayoutContracts(unittest.TestCase):
 
         # Home metrics follow the demo's value-first reading order.
         assert '<div class="metric"><div class="v" id="torque">—</div><div class="k" id="homeNagSignalLabel">Stock torque Nm</div></div>' in DASH
-        assert '<div class="metric"><div class="v" id="homeS3xy">0 / 0</div><div class="k">S3XY</div></div>' in DASH
-        assert '<div class="metric" id="homeBlinkMetric"><div class="v" id="blinkerState">—</div><div class="k">Blinker</div></div>' in DASH
+        assert 'id="homeS3xy"' not in DASH and 'id="blinkerState"' not in DASH
         assert 'body.t2-2027 .metric .k{margin-top:5px;' in DASH
         assert 'body.t2-2027 .metric .v,body.t2-2027 #homeMetrics .metric .v{margin-top:0;' in DASH
         assert 'body.t2-2027 .homeFeatureV{margin-top:7px;' in DASH
@@ -188,7 +174,6 @@ class DashboardLayoutContracts(unittest.TestCase):
         assert 'id="driverMonitoringToggle"' in DASH
         assert 'id="labCanARxValue"' not in DASH
         assert 'id="labCanARxMode"' not in DASH
-        assert '<span class="value">EXP</span><span class="chev">›</span>' in DASH
 
         # The demo footer keeps 0x399 and 0x239 freshness as two independent values.
         assert '<span id="alcStateSub">0x399 —</span>' in DASH
@@ -270,11 +255,7 @@ class DashboardLayoutContracts(unittest.TestCase):
 
         class DashboardV37Contract(unittest.TestCase):
             def test_required_production_controls_and_fixed_status_copy(self):
-                for token in (
-                    "R79 bit18", "STOCK", "FORCE 0",
-                    "NOA Start Wait (s)", "Cancel Wait (s)",
-                    "TSL9 Input Assist", "ISA Suppression", "Fixed R79 Policy",
-                ):
+                for token in ("STOCK", "TSL9 Input Assist", "ISA Suppression"):
                     self.assertIn(token, DASHBOARD)
 
             def test_retired_r79_controls_are_absent(self):
@@ -282,50 +263,20 @@ class DashboardLayoutContracts(unittest.TestCase):
                     "R79 Transport", "POST-MUX2 TX", "PRE-MUX1 TX",
                     "Periodic Scheduler", "Quiet Window Event Anchor",
                     "ROAMING Mirror Ratio", "ROAMING MUX1 Burst", "MUX0 → TX Delay",
+                    "R79 bit18", "Fixed R79 Policy", 'id="panelLabR79"',
                 ):
                     self.assertNotIn(token, DASHBOARD)
 
-            def test_timing_input_ranges_and_defaults(self):
-                parser = InputCollector()
-                parser.feed(DASHBOARD)
-                expected = {
-                    "blinkNoaStabilization": ("1", "20", "10"),
-                    "blinkCancelPause": ("10", "100", "20"),
-                }
-                for element_id, (minimum, maximum, default) in expected.items():
-                    tag, attrs = parser.by_id[element_id]
-                    self.assertEqual(tag, "input")
-                    self.assertEqual(attrs.get("min"), minimum)
-                    self.assertEqual(attrs.get("max"), maximum)
-                    self.assertEqual(attrs.get("value"), default)
-
-            def test_lab_r79_card_is_read_only(self):
-                panel_start = DASHBOARD.index('<section class="panel" id="panelLabR79">')
-                panel_end = DASHBOARD.index('<section class="panel" id="panelNagModeH">', panel_start)
-                panel = DASHBOARD[panel_start:panel_end]
-                card = re.search(r'<section class="card">(.*?)</section>', panel, re.S)
-                self.assertIsNotNone(card)
-                self.assertIsNone(re.search(r"<(?:input|select|button)\b", card.group(1)))
+            def test_removed_blinker_and_r79_routes_are_absent(self):
+                for token in (
+                    "/api/r79/", "/api/blinkA/", 'id="blinkNoaStabilization"',
+                    'id="blinkCancelPause"', "renderHomeBlinkerState(",
+                ):
+                    self.assertNotIn(token, DASHBOARD)
 
             def test_production_routes_are_wired(self):
-                for token in (
-                    "/api/r79/update?bit18Mode=",
-                    "/api/blinkA/timing?noaStabilizationSeconds=",
-                    "tsl9InputMode",
-                ):
-                    self.assertIn(token, DASHBOARD)
-
-            def test_home_blinker_distinguishes_session_states(self):
-                for label in (
-                    "STANDBY", "STABILIZATION", "READY", "EXIT WAIT", "PAUSED",
-                ):
-                    self.assertIn(label, DASHBOARD)
-                self.assertIn("function renderHomeBlinkerState(", DASHBOARD)
-                self.assertGreaterEqual(
-                    DASHBOARD.count("renderHomeBlinkerState("), 3,
-                    "the helper definition plus detail and HOME render paths must share one mapping",
-                )
-        run_contract_cases(self, [DashboardV37Contract], expected=6)
+                self.assertIn("tsl9InputMode", DASHBOARD)
+        run_contract_cases(self, [DashboardV37Contract], expected=4)
 
     def test_dashboard_owner_visibility(self):
         """Retained from test_v390_dashboard_contract.py."""
@@ -376,15 +327,10 @@ class DashboardLayoutContracts(unittest.TestCase):
                 self.assertIn('id="driverMonitoringRow"', settings)
                 self.assertIn("/api/driver-monitoring/config", DASH)
 
-            def test_ble_preserving_nvs_reset_is_exposed(self):
-                self.assertIn('id="resetNvsKeepBleBtn"', DASH)
-                self.assertIn('id="resetNvsKeepBleWarningModal"', DASH)
-                self.assertIn("/api/system/reset-nvs-keep-ble", DASH)
-                self.assertIn(
-                    'server.on("/api/system/reset-nvs-keep-ble", HTTP_POST, '
-                    "httpResetNvsPreserveS3xyBle);",
-                    API,
-                )
+            def test_ble_preserving_nvs_reset_is_removed_with_ble(self):
+                self.assertNotIn('id="resetNvsKeepBleBtn"', DASH)
+                self.assertNotIn("/api/system/reset-nvs-keep-ble", DASH)
+                self.assertNotIn("/api/system/reset-nvs-keep-ble", API)
         run_contract_cases(self, [V390DashboardContract], expected=5)
 
     def test_browser_harness(self):

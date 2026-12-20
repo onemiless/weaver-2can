@@ -147,9 +147,7 @@ static inline SummonGearDecisionPure summonFreshGearPure(
 }
 
 
-// v3.6 R79 policy: injection is default-on after a stock template exists.
-// It is suspended only when manual driving is positively confirmed in Drive
-// or Reverse.
+// Decoded DI_gear values.
 enum TeslaGearRawPure : uint8_t {
   TESLA_GEAR_INVALID = 0,
   TESLA_GEAR_P = 1,
@@ -159,7 +157,7 @@ enum TeslaGearRawPure : uint8_t {
   TESLA_GEAR_SNA = 7
 };
 
-// CAN-B transport priority used by the v3.6d2 R79 hardening path.
+// CAN-B transport priority while parked / during remote Summon.
 // NORMAL has no queue reservation. PARK_STANDBY is entered only from a fresh,
 // decoded real PARK observation; the legacy 0x118-stale PARK compatibility
 // fallback is intentionally not an input here. Remote startup evidence upgrades
@@ -181,10 +179,6 @@ static inline uint8_t summonTxPriorityStatePure(
   return SUMMON_PRIORITY_NORMAL;
 }
 
-static inline bool summonPriorityAllowsR79FlushPure(uint8_t state) {
-  return state == SUMMON_PRIORITY_READY || state == SUMMON_PRIORITY_ACTIVE;
-}
-
 static inline bool summonPriorityNonR79AdmissionPure(
     uint8_t state, uint32_t queued, uint32_t parkLimit, uint32_t summonLimit) {
   if (state == SUMMON_PRIORITY_PARK_STANDBY) return queued < parkLimit;
@@ -193,108 +187,9 @@ static inline bool summonPriorityNonR79AdmissionPure(
   return true;
 }
 
-static inline uint16_t r79RetryDelayMsPure(uint8_t retryIndex) {
-  switch (retryIndex) {
-    case 0: return 5;
-    case 1: return 15;
-    case 2: return 30;
-    default: return 0;
-  }
-}
-
-
-enum R79TxReasonPure : uint8_t {
-  R79_TX_REASON_DEFAULT = 0,
-  R79_TX_REASON_SUMMON = 1,
-  R79_TX_REASON_AUTOPILOT = 2,
-  R79_TX_REASON_MANUAL_D = 3,
-  R79_TX_REASON_MANUAL_R = 4
-};
-
-struct R79ManualSuppressionPure {
-  bool active;
-  uint8_t gearRaw;
-};
-
-// Manual suppression is hysteretic. A definite D/R + manual DAS observation
-// can enter suppression only when no fresh remote-start evidence is present.
-// Once positively confirmed, transient unknown/stale DAS or gear observations
-// do not bounce R79 ACTIVE. AP, a confirmed Summon session, or explicit P/N
-// exits suppression immediately.
-static inline void r79ManualSuppressionUpdatePure(
-    R79ManualSuppressionPure &state,
-    bool gearValid, uint8_t gearRaw,
-    bool dasValid, bool apActive, bool manualState,
-    bool summonConfirmed, bool remoteStartupEvidence) {
-  if (apActive || summonConfirmed) {
-    state.active = false;
-    state.gearRaw = TESLA_GEAR_INVALID;
-    return;
-  }
-
-  if (gearValid && (gearRaw == TESLA_GEAR_P || gearRaw == TESLA_GEAR_N)) {
-    state.active = false;
-    state.gearRaw = TESLA_GEAR_INVALID;
-    return;
-  }
-
-  if (gearValid && (gearRaw == TESLA_GEAR_D || gearRaw == TESLA_GEAR_R)) {
-    if (state.active) {
-      state.gearRaw = gearRaw;
-      return;
-    }
-    if (dasValid && manualState && !remoteStartupEvidence) {
-      state.active = true;
-      state.gearRaw = gearRaw;
-    }
-  }
-}
-
-struct R79TxDecisionPure {
-  bool txEnabled;
-  bool manualSuppressed;
-  uint8_t reason;
-};
-
-static inline R79TxDecisionPure r79TxDecisionPure(
-    bool apActive, bool summonConfirmed,
-    const R79ManualSuppressionPure &manual, bool allowManualDriving = false) {
-  R79TxDecisionPure r = {true, false, R79_TX_REASON_DEFAULT};
-  // AP reason wins if both flags are ever simultaneously present. This keeps
-  // AUTOSTEER/NOA telemetry honest and prevents stale Summon evidence from
-  // labeling an active AP session as SUMMON.
-  if (apActive) {
-    r.reason = R79_TX_REASON_AUTOPILOT;
-    return r;
-  }
-  if (summonConfirmed) {
-    r.reason = R79_TX_REASON_SUMMON;
-    return r;
-  }
-  if (manual.active && !allowManualDriving) {
-    r.txEnabled = false;
-    r.manualSuppressed = true;
-    r.reason = manual.gearRaw == TESLA_GEAR_R
-        ? R79_TX_REASON_MANUAL_R
-        : R79_TX_REASON_MANUAL_D;
-  }
-  return r;
-}
-
-static inline const char *r79TxReasonNamePure(uint8_t reason) {
-  switch (reason) {
-    case R79_TX_REASON_SUMMON: return "SUMMON";
-    case R79_TX_REASON_AUTOPILOT: return "AUTOPILOT";
-    case R79_TX_REASON_MANUAL_D: return "MANUAL D";
-    case R79_TX_REASON_MANUAL_R: return "MANUAL R";
-    default: return "DEFAULT";
-  }
-}
-
-
 // Summon Monitor V2.6-compatible state model.
 // This preserves the legacy Park/Summon/AP telemetry and monitor semantics.
-// v3.6 R79 TX no longer uses this positive authorization as its transmit gate:
+// No TX path uses this positive authorization as its transmit gate:
 //   * boot begins PARK-open;
 //   * 0x118 P opens, D/R/N closes;
 //   * after 0x118 silence > timeout, PARK opens again;

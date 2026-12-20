@@ -8,7 +8,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { launchBrowser } = require('./browser_test_runtime');
 const root = path.resolve(__dirname, '..');
-const output = process.env.DASHBOARD_DIAGNOSTICS_SCREENSHOT_DIR || '/private/tmp/t2can-v3264-diag-ui';
+const output = process.env.DASHBOARD_DIAGNOSTICS_SCREENSHOT_DIR || require('node:os').tmpdir()+'/t2can-v3264-diag-ui';
 const ids = ['sysMcpBusOffSnap','sysTwaiBusOffAge','sysTwaiBusOffSnap','sysCanATxTrace','sysCanBTxTrace'];
 function array(header, name) {
   const match = header.match(new RegExp(name + '\\[\\][^{]*\\{([\\s\\S]*?)\\};'));

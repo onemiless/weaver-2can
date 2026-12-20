@@ -11,37 +11,6 @@
 // ═══════════════════════════════════════════════════════════════
 
 
-static void httpPedalMapStats(){server.send(200,"application/json",pedalMapStatsJson());}
-
-static void httpPedalMapSet() {
-  if (!activeProfilePedalMapSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"PedalMap is unavailable for current vehicle/CAN topology\"}");
-    return;
-  }
-  if (!server.hasArg("mode")) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing mode\"}");
-    return;
-  }
-  String mode = server.arg("mode");
-  mode.toUpperCase();
-  uint8_t target = PEDAL_MAP_RAW_STOCK;
-  if (mode == "STOCK") target = PEDAL_MAP_RAW_STOCK;
-  else if (mode == "CHILL" || mode == "COMFORT" || mode == "0") target = PEDAL_MAP_RAW_CHILL;
-  else if (mode == "SPORT" || mode == "1") target = PEDAL_MAP_RAW_SPORT;
-  else if (mode == "PERFORMANCE" || mode == "2") target = PEDAL_MAP_RAW_PERFORMANCE;
-  else {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid mode\"}");
-    return;
-  }
-
-  // Deliberately runtime-only. No Preferences/NVS write is allowed here.
-  if (!requestPedalMapMode(target)) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"PedalMap request blocked by live vehicle state\"}");
-    return;
-  }
-  server.send(200, "application/json", pedalMapStatsJson());
-}
-
 static String nagCfgToJson() {
   NagConfig c;
   const uint8_t variant = nagHumanVariantSnapshot();
@@ -331,22 +300,14 @@ static String nagStatsToJson() {
 
 static String summonStatsToJson() {
   const uint32_t now = (uint32_t)millis();
-  bool tlssc, tlsscHighwayGate, tlsscNoaBlock, tlsscOwned, tlsscClear, ap, parked, summon, aca, spr;
-  bool acaStateValid, sprStateValid, manualLatchActive;
-  uint32_t tlsscClearOk, tlsscClearFail;
+  bool ap, parked, summon, aca, spr;
+  bool acaStateValid, sprStateValid;
   uint8_t gearSource, sprRaw, confirmedGearState, confirmedGearSource;
   uint32_t acaObservedMs, sprObservedMs, gearObservedMs;
   uint32_t confirmedGearObservedMs, confirmedGearTransitions;
   uint32_t tok, tfail, r280, r390, r921, r1016;
 
   portENTER_CRITICAL(&stateMux);
-  tlssc = tlsscEnabled;
-  tlsscHighwayGate = tlsscHighwayGateEnabled;
-  tlsscNoaBlock = tlsscBlockInNoa;
-  tlsscOwned = tlsscInjectedActive;
-  tlsscClear = tlsscClearPending;
-  tlsscClearOk = tlsscClearTxOk;
-  tlsscClearFail = tlsscClearTxFail;
   ap = gateAPActive;
   parked = gateParked;
   summon = gateSummoning;
@@ -363,7 +324,6 @@ static String summonStatsToJson() {
   confirmedGearSource = summonConfirmedGearLatch.source;
   confirmedGearObservedMs = summonConfirmedGearLatch.observedMs;
   confirmedGearTransitions = summonConfirmedGearTransitions;
-  manualLatchActive = r79ManualSuppression.active;
   tok = sumTxOk;
   tfail = sumTxFail;
   r280 = sumRx280;
@@ -382,22 +342,6 @@ static String summonStatsToJson() {
   const bool sprFresh = sprStateValid && summonAgeFreshPure(now, sprObservedMs, SUMMON_SPR_FRESH_MS);
   const bool remoteStartupEvidence = (acaFresh && aca) || (sprFresh && sprRaw != 0);
   const uint8_t priorityState = summonPriorityStateSnapshot(now);
-  bool r79RetryPendingLocal;
-  uint8_t r79RetryIndexLocal;
-  uint32_t r79RetryScheduledLocal, r79RetryOkLocal, r79RetryFailLocal, r79RetryExhaustedLocal;
-  uint32_t r79LastRetryMsLocal, r79FlushCountLocal, r79FlushOkLocal, r79FlushFailLocal;
-  portENTER_CRITICAL(&r79LabMux);
-  r79RetryPendingLocal = r79RetryPending;
-  r79RetryIndexLocal = r79RetryIndex;
-  r79RetryScheduledLocal = r79RetryScheduled;
-  r79RetryOkLocal = r79RetryTxOk;
-  r79RetryFailLocal = r79RetryTxFail;
-  r79RetryExhaustedLocal = r79RetryExhausted;
-  r79LastRetryMsLocal = r79LastRetryMs;
-  r79FlushCountLocal = r79EmergencyQueueFlushCount;
-  r79FlushOkLocal = r79FlushTriggeredRetryOk;
-  r79FlushFailLocal = r79FlushTriggeredRetryFail;
-  portEXIT_CRITICAL(&r79LabMux);
   const char *gearBusName = route.gearBusMask == SUMMON_BUS_A
       ? activeProfileCanAName()
       : (route.gearBusMask == SUMMON_BUS_B ? activeProfileCanBName() : "NONE");
@@ -411,10 +355,10 @@ static String summonStatsToJson() {
       ? activeProfileCanAName()
       : (route.transportBusMask == SUMMON_BUS_B ? activeProfileCanBName() : "NONE");
 
-  bool roadValid, gpsRoadMatch, navRouteActive, controlledAccess, leftOffRamp, rightOffRamp, highwayConfirmed;
-  uint8_t roadClass, highwayPositiveCount, highwayNegativeCount, roadDlc;
+  bool roadValid, gpsRoadMatch, navRouteActive, controlledAccess, leftOffRamp, rightOffRamp;
+  uint8_t roadClass, roadDlc;
   uint16_t roadCountryCode;
-  uint32_t roadLast, highwayBlockedCount, highwayTransitions, roadRxCount;
+  uint32_t roadLast, roadRxCount;
   uint8_t roadRaw[8];
   portENTER_CRITICAL(&roadContextMux);
   roadValid = roadContextValid;
@@ -429,15 +373,9 @@ static String summonStatsToJson() {
   roadCountryCode = roadContextCountryCode;
   roadDlc = roadContextDlc;
   memcpy(roadRaw, roadContextRaw, sizeof(roadRaw));
-  highwayConfirmed = tlsscHighwayHysteresis.confirmed;
-  highwayPositiveCount = tlsscHighwayHysteresis.positiveCount;
-  highwayNegativeCount = tlsscHighwayHysteresis.negativeCount;
-  highwayBlockedCount = tlsscHighwayGateBlockedCount;
-  highwayTransitions = tlsscHighwayTransitions;
   portEXIT_CRITICAL(&roadContextMux);
   const uint32_t roadAge = roadLast == 0 ? 999999UL : (uint32_t)(now - roadLast);
   const bool roadFresh = roadValid && roadLast != 0 && roadAge <= ROAD_CONTEXT_FRESH_MS;
-  const bool highwayBlocked = tlsscHighwayGateBlocked(now);
 
   twai_status_info_t st = {};
   const bool twaiStatusOk = (twai_get_status_info(&st) == ESP_OK);
@@ -446,32 +384,19 @@ static String summonStatsToJson() {
   out.reserve(2600);
   JsonWriterArduino jw(out);
   jw.raw("monitoring", "true");
-  jw.boolean("tlssc", tlssc);
-  jw.boolean("tlsscHighwayGateEnabled", tlsscHighwayGate);
-  jw.boolean("tlsscBlockInNoa", tlsscNoaBlock);
-  jw.boolean("tlsscInjectedActive", tlsscOwned);
-  jw.boolean("tlsscClearPending", tlsscClear);
-  jw.u32("tlsscClearTxOk", (uint32_t)(tlsscClearOk));
-  jw.u32("tlsscClearTxFail", (uint32_t)(tlsscClearFail));
   jw.boolean("roadContextValid", roadValid);
   jw.boolean("roadContextFresh", roadFresh);
   jw.u32("roadContextAgeMs", (uint32_t)(roadAge));
   jw.u32("roadContextRxCount", roadRxCount);
   jw.u32("roadContextCountryCode", (uint32_t)roadCountryCode);
   jw.u32("roadContextDlc", (uint32_t)roadDlc);
-  jw.string("roadContextRaw", roadValid ? lab3f8RawHex(roadRaw, roadDlc) : String());
+  jw.string("roadContextRaw", roadValid ? canFrameHexArduino(roadRaw, roadDlc) : String());
   jw.i32("roadClass", (int32_t)(roadClass));
   jw.boolean("gpsRoadMatch", gpsRoadMatch);
   jw.boolean("navRouteActive", navRouteActive);
   jw.boolean("controlledAccess", controlledAccess);
   jw.boolean("leftOffRamp", leftOffRamp);
   jw.boolean("rightOffRamp", rightOffRamp);
-  jw.boolean("tlsscHighwayConfirmed", highwayConfirmed);
-  jw.boolean("tlsscHighwayBlocked", highwayBlocked);
-  jw.i32("tlsscHighwayPositiveCount", (int32_t)(highwayPositiveCount));
-  jw.i32("tlsscHighwayNegativeCount", (int32_t)(highwayNegativeCount));
-  jw.u32("tlsscHighwayBlockedCount", (uint32_t)(highwayBlockedCount));
-  jw.u32("tlsscHighwayTransitions", (uint32_t)(highwayTransitions));
   jw.boolean("summonRouteValid", route.valid);
   jw.string("gearBusName", gearBusName);
   jw.string("dasBusName", dasBusName);
@@ -499,7 +424,6 @@ static String summonStatsToJson() {
   jw.boolean("aca", aca);
   jw.boolean("spr", spr);
   jw.boolean("remoteStartupEvidence", remoteStartupEvidence);
-  jw.boolean("manualLatchActive", manualLatchActive);
   jw.u32("priorityState", (uint32_t)(priorityState));
   jw.string("priorityStateName", summonPriorityStateName(priorityState));
   jw.boolean("loadSheddingActive", priorityState == SUMMON_PRIORITY_READY || priorityState == SUMMON_PRIORITY_ACTIVE);
@@ -509,16 +433,6 @@ static String summonStatsToJson() {
   jw.u32("parkSoftShed", (uint32_t)(twaiParkSoftShed));
   jw.u32("readyShed", (uint32_t)(twaiReadyShed));
   jw.u32("activeShed", (uint32_t)(twaiActiveShed));
-  jw.boolean("r79RetryPending", r79RetryPendingLocal);
-  jw.u32("r79RetryIndex", (uint32_t)(r79RetryPendingLocal ? r79RetryIndexLocal + 1U : 0U));
-  jw.u32("r79RetryScheduled", (uint32_t)(r79RetryScheduledLocal));
-  jw.u32("r79RetryTxOk", (uint32_t)(r79RetryOkLocal));
-  jw.u32("r79RetryTxFail", (uint32_t)(r79RetryFailLocal));
-  jw.u32("r79RetryExhausted", (uint32_t)(r79RetryExhaustedLocal));
-  jw.u32("r79LastRetryAgeMs", (uint32_t)(r79LastRetryMsLocal ? now-r79LastRetryMsLocal : 999999UL));
-  jw.u32("r79EmergencyQueueFlushCount", (uint32_t)(r79FlushCountLocal));
-  jw.u32("r79FlushTriggeredRetryOk", (uint32_t)(r79FlushOkLocal));
-  jw.u32("r79FlushTriggeredRetryFail", (uint32_t)(r79FlushFailLocal));
   jw.u32("txOk", tok);
   jw.u32("txFail", tfail);
   jw.u32("rx280", r280);
@@ -532,189 +446,6 @@ static String summonStatsToJson() {
   return out;
 }
 
-static const char *autoBlinkerNoaSessionStateName(
-    AutoBlinkerNoaPhasePure phase) {
-  switch (phase) {
-    case AUTO_BLINKER_NOA_STABILIZING_PURE: return "STABILIZATION";
-    case AUTO_BLINKER_NOA_READY_PURE: return "READY";
-    case AUTO_BLINKER_NOA_EXIT_WAIT_PURE: return "EXIT_WAIT";
-    default: return "INACTIVE";
-  }
-}
-
-static const char *blinkerTxModeName(uint8_t mode) {
-  return mode == BLINKER_TX_MODE_LEGACY_PURE
-      ? "350ms BURST" : "SINGLE TX";
-}
-
-static const char *blinkerTxSourceName(uint8_t source) {
-  if (source == BLINKER_TX_SOURCE_AUTO_PURE) return "AUTO_BLINKER";
-  if (source == BLINKER_TX_SOURCE_S3XY_PURE) return "S3XY_BUTTON";
-  return "NONE";
-}
-
-static const char *blinkerTxResultName(uint8_t result) {
-  switch (result) {
-    case 1: return "PENDING";
-    case 2: return "TX_OK";
-    case 3: return "TX_FAIL";
-    case 4: return "BLOCKED";
-    default: return "NONE";
-  }
-}
-
-static String blinkAStatsToJson() {
-  bool en, ap, noaRaw, noaEffective, dasStateValid, alcValid;
-  uint8_t dasState4, alcState, noaStabilizationSeconds, cancelPauseSeconds;
-  uint8_t curTurn, pending, behavior, blindLeft, blindRight;
-  uint32_t delayMs, remain, retryIn, requestAge, retryCount, txOk, txFail, r249, visualLast;
-  uint32_t noaStabilizationRemainingMs, noaExitRemainingMs;
-  uint32_t cancelPauseRemainingMs;
-  bool armed, seen, selfTest, noaStabilized, cancelPaused;
-  AutoBlinkerNoaPhasePure noaSessionState;
-  uint8_t txMode, txActiveSource, txLastDirection, txLastSource, txLastResult;
-  uint32_t txRequests, txBlocked;
-  uint8_t rCnt, rTurn, rCk, rDlc;
-  uint8_t raw249[8] = {0};
-  portENTER_CRITICAL(&blinkAMux);
-  en = blinkAEnabled;
-  curTurn = activeTurn;
-  pending = autoPendingDir;
-  delayMs = blinkADelayMs;
-  armed = autoArmed;
-  uint32_t now = millis();
-  noaStabilizationSeconds = blinkANoaStabilizationSeconds;
-  cancelPauseSeconds = blinkACancelPauseSeconds;
-  noaSessionState = autoBlinkerNoaPhasePure(
-      autoBlinkerNoaSessionState, now);
-  noaStabilized = noaSessionState == AUTO_BLINKER_NOA_READY_PURE;
-  noaStabilizationRemainingMs =
-      autoBlinkerNoaRemainingMsPure(autoBlinkerNoaSessionState, now);
-  noaExitRemainingMs =
-      autoBlinkerNoaExitRemainingMsPure(autoBlinkerNoaSessionState, now);
-  cancelPaused = autoBlinkerPauseActivePure(
-      autoBlinkerCancelPauseState, now);
-  cancelPauseRemainingMs = autoBlinkerPauseRemainingMsPure(
-      autoBlinkerCancelPauseState, now);
-  remain = (autoArmed && (int32_t)(autoFireAt - now) > 0) ? (autoFireAt - now) : 0;
-  retryIn = (autoArmed && (int32_t)(autoRetryAt - now) > 0) ? (autoRetryAt - now) : 0;
-  requestAge = autoRequestLastSeenMs ? (uint32_t)(now - autoRequestLastSeenMs) : 999999UL;
-  retryCount = autoRetryCount;
-  txOk = blkATxOk;
-  txFail = blkATxFail;
-  txMode = blinkerTxMode;
-  txActiveSource = oneShotSource != BLINKER_TX_SOURCE_NONE_PURE
-      ? oneShotSource : blinkerTxRequestState.pendingSource;
-  txLastDirection = blinkerTxLastDir;
-  txLastSource = blinkerTxLastSource;
-  txLastResult = blinkerTxLastResult;
-  txRequests = blinkerTxRequestCount;
-  txBlocked = blinkerTxBlockedCount;
-  r249 = rx249;
-  rCnt = realCounter;
-  rTurn = realTurn;
-  rCk = realCksum;
-  seen = seen249;
-  selfTest = cksumSelfTest;
-  rDlc = realDlc;
-  behavior = visualBehaviorType;
-  visualLast = visualDebugLastMs;
-  memcpy(raw249, realRaw249, sizeof(raw249));
-  portEXIT_CRITICAL(&blinkAMux);
-  uint32_t noaLastMs;
-  portENTER_CRITICAL(&stateMux);
-  ap = gateAPActive;
-  noaRaw = gateNOAActive;
-  dasStateValid = dasAutopilotStateValid;
-  dasState4 = dasAutopilotState4;
-  blindLeft = dasBlindSpotRearLeft;
-  blindRight = dasBlindSpotRearRight;
-  alcState = dasAutoLaneChangeState;
-  alcValid = dasAutoLaneChangeStateValid;
-  noaLastMs = lastDASStatusMillis;
-  portEXIT_CRITICAL(&stateMux);
-
-  const uint32_t noaNow = (uint32_t)millis();
-  const uint32_t noaAgeMs = (noaLastMs == 0) ? UINT32_MAX : (uint32_t)(noaNow - noaLastMs);
-  const uint32_t visualAgeMs = (visualLast == 0) ? UINT32_MAX : (uint32_t)(noaNow - visualLast);
-  const bool visualFresh = (visualLast != 0 && visualAgeMs <= BLINKA_REQUEST_FRESH_MS);
-  uint8_t rawReqDir = 0;
-  if (behavior == 2) rawReqDir = 1;
-  else if (behavior == 3) rawReqDir = 2;
-  const bool alcDirectionAllowed = rawReqDir != 0 &&
-      autoBlinkerALCAllowsDirection(rawReqDir, noaNow);
-  const bool pendingAlcAllowed = pending != 0 &&
-      autoBlinkerALCAllowsDirection(pending, noaNow);
-  const bool waitingEligibility = armed && remain == 0 && !pendingAlcAllowed;
-  noaEffective = dasStateValid && noaRaw;
-
-  String s;
-  s.reserve(2300);
-  JsonWriterArduino jw(s);
-  jw.boolean("enabled", en);
-  jw.boolean("apActive", ap);
-  jw.boolean("noaActive", noaEffective);
-  jw.boolean("noaRawActive", noaRaw);
-  jw.u32("noaStabilizationSeconds", noaStabilizationSeconds);
-  jw.boolean("noaStabilized", noaStabilized);
-  jw.u32("noaStabilizationRemainingMs", noaStabilizationRemainingMs);
-  jw.u32("noaSessionState", (uint32_t)noaSessionState);
-  jw.string("noaSessionStateName",
-            autoBlinkerNoaSessionStateName(noaSessionState));
-  jw.u32("noaExitRemainingMs", noaExitRemainingMs);
-  jw.u32("cancelPauseSeconds", cancelPauseSeconds);
-  jw.boolean("cancelPaused", cancelPaused);
-  jw.u32("cancelPauseRemainingMs", cancelPauseRemainingMs);
-  jw.boolean("dasStateValid", dasStateValid);
-  // Backward-compatible key for cached dashboards: mirrors validity, not age.
-  jw.boolean("noaFresh", dasStateValid);
-  jw.u32("noaAgeMs", (noaAgeMs == UINT32_MAX) ? 999999UL : noaAgeMs);
-  jw.u32("noaFreshLimitMs", 0);
-  jw.u32("dasState", dasState4);
-  jw.u32("alcState", alcState);
-  jw.boolean("alcValid", alcValid);
-  jw.u32("requestFreshMs", BLINKA_REQUEST_FRESH_MS);
-  jw.boolean("visualFresh", visualFresh);
-  jw.u32("visualAgeMs", (visualAgeMs == UINT32_MAX) ? 999999UL : visualAgeMs);
-  jw.boolean("alcDirectionAllowed", alcDirectionAllowed);
-  jw.u32("behaviorType", behavior);
-  jw.u32("blindSpotLeft", blindLeft);
-  jw.u32("blindSpotRight", blindRight);
-  jw.u32("activeTurn", curTurn);
-  jw.u32("delayMs", delayMs);
-  jw.boolean("autoArmed", armed);
-  jw.u32("autoPending", pending);
-  jw.u32("autoRemainMs", remain);
-  jw.u32("autoRetryInMs", retryIn);
-  jw.u32("autoRetryCount", retryCount);
-  jw.u32("autoRequestAgeMs", requestAge);
-  jw.boolean("autoWaitingEligibility", waitingEligibility);
-  jw.boolean("pendingAlcAllowed", pendingAlcAllowed);
-  jw.u32("txMode", txMode);
-  jw.string("txModeName", blinkerTxModeName(txMode));
-  jw.string("txActiveSource", blinkerTxSourceName(txActiveSource));
-  jw.u32("txLastDirection", txLastDirection);
-  jw.string("txLastSource", blinkerTxSourceName(txLastSource));
-  jw.string("txLastResult", blinkerTxResultName(txLastResult));
-  jw.u32("txRequests", txRequests);
-  jw.u32("txOk", txOk);
-  jw.u32("txFail", txFail);
-  jw.u32("txBlocked", txBlocked);
-  jw.u32("rx249", r249);
-  jw.boolean("seen249", seen);
-  jw.u32("realCounter", rCnt);
-  jw.u32("realTurn", rTurn);
-  jw.u32("realCksum", rCk);
-  jw.u32("realDlc", rDlc);
-  jw.u32("visualDebugRx", visualDebugRxCount);
-  const String rawHex = canFrameHexArduino(raw249, rDlc);
-  jw.string("realRaw", rawHex);
-  jw.boolean("cksumSelfTest", selfTest);
-  jw.i32("canBState", (int32_t)twaiReady);
-  jw.u32("uptimeS", (millis() - bootTime) / 1000);
-  jw.finish();
-  return s;
-}
 
 static String dasTelemetryStatsToJson() {
   uint32_t now = millis();
@@ -722,7 +453,6 @@ static String dasTelemetryStatsToJson() {
   s.reserve(256);
   JsonWriterArduino jw(s);
   jw.u32("behaviorType", visualBehaviorType);
-  jw.u32("ulcBlindSpotConfig", uiUlcBlindSpotConfig);
   jw.u32("visualDebugRx", visualDebugRxCount);
   jw.u32("visualDebugStaleMs", visualDebugLastMs == 0 ? 999999UL : (now - visualDebugLastMs));
   jw.finish();
@@ -730,345 +460,44 @@ static String dasTelemetryStatsToJson() {
 }
 
 
-static String lab3f8RawHex(const uint8_t *data, uint8_t dlc) {
-  return canFrameHexArduino(data, dlc);
-}
-
-static String ulcStatsToJson() {
+// Read-only turn / lane-change intent for the LAB view. No TX.
+static String turnStatsToJson() {
   const uint32_t now = (uint32_t)millis();
-  uint8_t alcMode, blindMode, ulcOffHighwayMode;
-  uint32_t ulcOffTxOk, ulcOffTxFail, ulcOffBlocked, ulcOffLastTxMs;
-  bool ulcOffLastTxValid;
-  uint8_t ulcOffLastTxRaw;
-  bool noConfirmEnabled, stockStalkConfirm, stockStalkConfirmValid, noConfirmLastTxValid, noConfirmLastTxBit1;
-  uint8_t noConfirmTimingMode;
-  uint32_t txOk, txFail, blocked, driverAssistLast;
-  uint32_t noConfirmTxOk, noConfirmTxFail, noConfirmTxBOk, noConfirmTxBFail;
-  uint32_t noConfirmBlocked, noConfirmBlockedB, noConfirmLastTxMs;
-  bool driverAssistBValid;
-  uint32_t driverAssistRxB, driverAssistBMs, driverAssistBPeriod;
-  uint8_t driverAssistBDlc, driverAssistBData[8];
-  bool autoLcEnabled, autoLcAValid, autoLcBValid, autoLcLastValid;
-  uint8_t autoLcTargetBus, autoLcARaw, autoLcBRaw, autoLcLastBus, autoLcLastRaw;
-  uint32_t autoLcAMs, autoLcBMs, autoLcRxA, autoLcRxB, autoLcTxAOk, autoLcTxAFail, autoLcTxBOk, autoLcTxBFail, autoLcBlockedA, autoLcBlockedB, autoLcLastMs;
-  portENTER_CRITICAL(&lab3f8Mux);
-  alcMode = lab3f8AlcMode;
-  blindMode = lab3f8UlcBlindMode;
-  ulcOffHighwayMode = lab3f8UlcOffHighwayMode;
-  txOk = lab3f8TxOk;
-  txFail = lab3f8TxFail;
-  blocked = lab3f8GateBlocked;
-  ulcOffTxOk = ulcOffHighwayTxOk;
-  ulcOffTxFail = ulcOffHighwayTxFail;
-  ulcOffBlocked = ulcOffHighwayGateBlocked;
-  ulcOffLastTxValid = ulcOffHighwayLastTxValid;
-  ulcOffLastTxRaw = ulcOffHighwayLastTxRaw;
-  ulcOffLastTxMs = ulcOffHighwayLastTxMs;
-  noConfirmEnabled = ulcNoConfirmEnabled;
-  stockStalkConfirm = uiUlcStalkConfirm;
-  stockStalkConfirmValid = false;
-  noConfirmTimingMode = ulcNoConfirmTimingMode;
-  noConfirmTxOk = ulcNoConfirmTxOk;
-  noConfirmTxFail = ulcNoConfirmTxFail;
-  noConfirmTxBOk = ulcNoConfirmTxBOk;
-  noConfirmTxBFail = ulcNoConfirmTxBFail;
-  noConfirmBlocked = ulcNoConfirmGateBlocked;
-  noConfirmBlockedB = ulcNoConfirmGateBlockedB;
-  noConfirmLastTxValid = ulcNoConfirmLastTxValid;
-  noConfirmLastTxBit1 = ulcNoConfirmLastTxBit1;
-  noConfirmLastTxMs = ulcNoConfirmLastTxMs;
-  driverAssistLast = uiDriverAssistLastRxMs;
-  driverAssistBValid = lab3f8CanBValid;
-  driverAssistRxB = lab3f8CanBRx;
-  driverAssistBMs = lab3f8CanBLastMs;
-  driverAssistBPeriod = lab3f8CanBPeriodMs;
-  driverAssistBDlc = lab3f8CanBDlc;
-  memcpy(driverAssistBData, lab3f8CanBData, 8);
-  portEXIT_CRITICAL(&lab3f8Mux);
-  portENTER_CRITICAL(&autoLc293Mux);
-  autoLcEnabled = uiAutoLaneChangeEnabled;
-  autoLcTargetBus = uiAutoLaneChangeTargetBus;
-  autoLcAValid = uiAutoLaneChangeStockAValid;
-  autoLcBValid = uiAutoLaneChangeStockBValid;
-  autoLcARaw = uiAutoLaneChangeStockARaw;
-  autoLcBRaw = uiAutoLaneChangeStockBRaw;
-  autoLcAMs = uiAutoLaneChangeStockAMs;
-  autoLcBMs = uiAutoLaneChangeStockBMs;
-  autoLcRxA = uiAutoLaneChangeRxA;
-  autoLcRxB = uiAutoLaneChangeRxB;
-  autoLcTxAOk = uiAutoLaneChangeTxAOk;
-  autoLcTxAFail = uiAutoLaneChangeTxAFail;
-  autoLcTxBOk = uiAutoLaneChangeTxBOk;
-  autoLcTxBFail = uiAutoLaneChangeTxBFail;
-  autoLcBlockedA = uiAutoLaneChangeGateBlockedA;
-  autoLcBlockedB = uiAutoLaneChangeGateBlockedB;
-  autoLcLastValid = uiAutoLaneChangeLastTxValid;
-  autoLcLastBus = uiAutoLaneChangeLastTxBus;
-  autoLcLastRaw = uiAutoLaneChangeLastTxRaw;
-  autoLcLastMs = uiAutoLaneChangeLastTxMs;
-  portEXIT_CRITICAL(&autoLc293Mux);
-
-  uint8_t state4;
-  bool dasStateValid;
-  uint32_t dasLast;
+  bool seen, selfTest, dasValid, alcValid;
+  uint8_t behavior, turn, dlc, blindLeft, blindRight, alcState;
+  uint32_t visualRx, visualLast;
+  uint8_t raw[8];
+  portENTER_CRITICAL(&turnIntentMux);
+  seen = seen249; selfTest = cksumSelfTest; turn = realTurn; dlc = realDlc;
+  behavior = visualBehaviorType; visualRx = visualDebugRxCount; visualLast = visualDebugLastMs;
+  memcpy(raw, realRaw249, sizeof(raw));
+  portEXIT_CRITICAL(&turnIntentMux);
   portENTER_CRITICAL(&stateMux);
-  state4 = dasAutopilotState4;
-  dasStateValid = dasAutopilotStateValid;
-  dasLast = lastDASStatusMillis;
+  dasValid = dasAutopilotStateValid;
+  blindLeft = dasBlindSpotRearLeft; blindRight = dasBlindSpotRearRight;
+  alcState = dasAutoLaneChangeState; alcValid = dasAutoLaneChangeStateValid;
   portEXIT_CRITICAL(&stateMux);
-
-  const bool gate = lab3f8AutosteerGateOpen(now);
-  const bool policyGate = lab3f8ApPolicyGateOpen(true);
-  const bool noConfirmSupported = activeProfileUlcNoConfirmSupported();
-  const bool noConfirmGate = ulcNoConfirmGateOpen();
-  const bool autoLcGate = uiAutoLaneChangeGateOpen();
-  const uint32_t dasAge = dasLast == 0 ? 999999UL : (uint32_t)(now - dasLast);
-  const uint32_t rxAge = driverAssistLast == 0 ? 999999UL : (uint32_t)(now - driverAssistLast);
-  const uint32_t noConfirmLastTxAge = (!noConfirmLastTxValid || noConfirmLastTxMs == 0) ? 999999UL : (uint32_t)(now - noConfirmLastTxMs);
-  const uint32_t ulcOffLastTxAge = (!ulcOffLastTxValid || ulcOffLastTxMs == 0) ? 999999UL : (uint32_t)(now - ulcOffLastTxMs);
-  const uint32_t autoLcAAge = (!autoLcAValid || autoLcAMs == 0) ? 999999UL : (uint32_t)(now - autoLcAMs);
-  const uint32_t autoLcBAge = (!autoLcBValid || autoLcBMs == 0) ? 999999UL : (uint32_t)(now - autoLcBMs);
-  const uint32_t autoLcLastAge = (!autoLcLastValid || autoLcLastMs == 0) ? 999999UL : (uint32_t)(now - autoLcLastMs);
-  const char *canBName = activeProfileCanBName();
-  const uint32_t driverAssistBAge = (!driverAssistBValid || driverAssistBMs == 0) ? 999999UL : (uint32_t)(now - driverAssistBMs);
-  const uint32_t driverAssistBHzDeci = driverAssistBPeriod ? (10000u + driverAssistBPeriod / 2u) / driverAssistBPeriod : 0u;
-  if (driverAssistBValid && driverAssistBDlc >= 1) {
-    stockStalkConfirm = getBit(driverAssistBData, 1);
-    stockStalkConfirmValid = true;
-  }
-
+  const uint32_t visualAge = visualLast == 0 ? 999999UL : (uint32_t)(now - visualLast);
   String s;
-  s.reserve(4200);
+  s.reserve(400);
   JsonWriterArduino jw(s);
-  jw.boolean("anyOverride", lab3f8AnyOverrideSelected());
-  jw.boolean("gateOpen", gate);
-  jw.string("gateRule", "AUTOSTEER_ONLY");
-  jw.i32("dasState", (int32_t)(state4));
-  jw.boolean("dasStateValid", dasStateValid);
-  jw.u32("dasAgeMs", (uint32_t)(dasAge));
-  jw.i32("alcMode", (int32_t)(alcMode));
-  jw.i32("ulcBlindMode", (int32_t)(blindMode));
-  jw.i32("ulcOffHighwayMode", (int32_t)(ulcOffHighwayMode));
-  jw.boolean("policyGateOpen", policyGate);
-  jw.boolean("stockAlcOffHighway", uiAlcOffHighwayEnable);
-  jw.boolean("stockUlcOffHighway", uiUlcOffHighway);
-  jw.i32("stockUlcBlindSpot", (int32_t)(uiUlcBlindSpotConfig));
-  jw.u32("ulcOffHighwayTxOk", (uint32_t)(ulcOffTxOk));
-  jw.u32("ulcOffHighwayTxFail", (uint32_t)(ulcOffTxFail));
-  jw.u32("ulcOffHighwayBlocked", (uint32_t)(ulcOffBlocked));
-  jw.boolean("ulcOffHighwayLastTxValid", ulcOffLastTxValid);
-  jw.i32("ulcOffHighwayLastTxRaw", (int32_t)(ulcOffLastTxRaw));
-  jw.u32("ulcOffHighwayLastTxAgeMs", (uint32_t)(ulcOffLastTxAge));
-  jw.u32("rxAgeMs", (uint32_t)(rxAge));
-  jw.u32("txOk", (uint32_t)(txOk));
-  jw.u32("txFail", (uint32_t)(txFail));
-  jw.u32("gateBlocked", (uint32_t)(blocked));
-  jw.boolean("stalkConfirmSupported", noConfirmSupported);
-  jw.boolean("stalkConfirmEnabled", noConfirmEnabled);
-  jw.i32("stalkConfirmTimingMode", (int32_t)(noConfirmTimingMode));
-  jw.boolean("stalkConfirmGateOpen", noConfirmGate);
-  jw.string("stalkConfirmRoute", "CAN B / Chassis");
-  jw.string("stalkConfirmCanAName", activeProfileCanAName());
-  jw.u32("driverAssistPhysicalBus", 2u);
-  jw.string("stalkConfirmCanBName", canBName);
-  jw.boolean("stockStalkConfirmValid", stockStalkConfirmValid);
-  jw.i32("stockStalkConfirm", stockStalkConfirmValid ? (stockStalkConfirm ? 1 : 0) : -1);
-  jw.raw("forcedStalkConfirm", "0");
-  jw.u32("stalkConfirmTxOk", (uint32_t)(noConfirmTxOk));
-  jw.u32("stalkConfirmTxFail", (uint32_t)(noConfirmTxFail));
-  jw.u32("stalkConfirmTxBOk", (uint32_t)(noConfirmTxBOk));
-  jw.u32("stalkConfirmTxBFail", (uint32_t)(noConfirmTxBFail));
-  jw.u32("stalkConfirmBlocked", (uint32_t)(noConfirmBlocked));
-  jw.u32("stalkConfirmBlockedB", (uint32_t)(noConfirmBlockedB));
-  jw.boolean("stalkConfirmLastTxValid", noConfirmLastTxValid);
-  jw.u32("stalkConfirmLastTxBit1", noConfirmLastTxBit1 ? 1u : 0u);
-  jw.u32("stalkConfirmLastTxAgeMs", (uint32_t)(noConfirmLastTxAge));
-  jw.u32("driverAssistRxB", (uint32_t)(driverAssistRxB));
-  jw.u32("driverAssistAgeBMs", (uint32_t)(driverAssistBAge));
-  jw.fixed("driverAssistHzB", (int32_t)driverAssistBHzDeci, 1u);
-  jw.i32("driverAssistBit1B", driverAssistBValid && driverAssistBDlc ? (getBit(driverAssistBData, 1) ? 1 : 0) : -1);
-  jw.string("driverAssistRawB", lab3f8RawHex(driverAssistBData, driverAssistBValid ? driverAssistBDlc : 0));
-  jw.boolean("autoLaneChangeEnabled", autoLcEnabled);
-  jw.i32("autoLaneChangeTargetBus", (int32_t)(autoLcTargetBus));
-  jw.boolean("autoLaneChangeGateOpen", autoLcGate);
-  jw.boolean("autoLaneChangeStockAValid", autoLcAValid);
-  jw.i32("autoLaneChangeStockARaw", (int32_t)(autoLcARaw));
-  jw.u32("autoLaneChangeStockAAgeMs", (uint32_t)(autoLcAAge));
-  jw.u32("autoLaneChangeRxA", (uint32_t)(autoLcRxA));
-  jw.boolean("autoLaneChangeStockBValid", autoLcBValid);
-  jw.i32("autoLaneChangeStockBRaw", (int32_t)(autoLcBRaw));
-  jw.u32("autoLaneChangeStockBAgeMs", (uint32_t)(autoLcBAge));
-  jw.u32("autoLaneChangeRxB", (uint32_t)(autoLcRxB));
-  jw.u32("autoLaneChangeTxAOk", (uint32_t)(autoLcTxAOk));
-  jw.u32("autoLaneChangeTxAFail", (uint32_t)(autoLcTxAFail));
-  jw.u32("autoLaneChangeTxBOk", (uint32_t)(autoLcTxBOk));
-  jw.u32("autoLaneChangeTxBFail", (uint32_t)(autoLcTxBFail));
-  jw.u32("autoLaneChangeBlockedA", (uint32_t)(autoLcBlockedA));
-  jw.u32("autoLaneChangeBlockedB", (uint32_t)(autoLcBlockedB));
-  jw.boolean("autoLaneChangeLastTxValid", autoLcLastValid);
-  jw.i32("autoLaneChangeLastTxBus", (int32_t)(autoLcLastBus));
-  jw.i32("autoLaneChangeLastTxRaw", (int32_t)(autoLcLastRaw));
-  jw.u32("autoLaneChangeLastTxAgeMs", (uint32_t)(autoLcLastAge));
+  jw.boolean("dasStateValid", dasValid);
+  jw.u32("blindSpotLeft", blindLeft);
+  jw.u32("blindSpotRight", blindRight);
+  jw.u32("behaviorType", behavior);
+  jw.u32("visualDebugRx", visualRx);
+  jw.boolean("visualFresh", visualLast != 0 && visualAge <= VISUAL_DEBUG_FRESH_MS);
+  jw.u32("visualAgeMs", visualAge);
+  jw.u32("alcState", alcState);
+  jw.boolean("alcValid", alcValid);
+  jw.boolean("seen249", seen);
+  jw.u32("realTurn", turn);
+  jw.boolean("cksumSelfTest", selfTest);
+  jw.string("realRaw", canFrameHexArduino(raw, dlc));
   jw.finish();
   return s;
 }
-
-static const char* r79RuntimeReasonNameForUi(const R79RuntimeStatus &status) {
-  switch (status.state) {
-    case R79_TX_STATE_SUSPENDED:
-      return status.postApOffHold ? "AP OFF" : r79TxReasonNamePure(status.decision.reason);
-    case R79_TX_STATE_WAIT_TEMPLATE:
-    case R79_TX_STATE_CAN_OFFLINE:
-    case R79_TX_STATE_ADMIN_HOLD:
-    case R79_TX_STATE_AP_BLOCKED:
-    case R79_TX_STATE_AP_WAIT:
-    case R79_TX_STATE_AP_UNKNOWN:
-      return r79RuntimeStateName(status.state);
-    default:
-      return r79TxReasonNamePure(status.decision.reason);
-  }
-}
-
-static String r79ApControlStatsToJson() {
-  const uint32_t now = (uint32_t)millis();
-  portENTER_CRITICAL(&stateMux);
-  const R79ApGateConfigPure config = r79ApGateConfig;
-  const R79ApGateDecisionPure gate = r79ApGateDecisionLocked(now);
-  const bool ap = dasStateApActivePure(dasAutopilotStateValid, dasAutopilotState4);
-  portEXIT_CRITICAL(&stateMux);
-  String s; s.reserve(240);
-  JsonWriterArduino jw(s);
-  jw.boolean("enabled", config.enabled);
-  jw.boolean("allowManualDriving", config.allowManualDriving);
-  jw.u32("mode", config.mode);
-  jw.u32("delaySeconds", config.delaySeconds);
-  jw.boolean("apActive", ap);
-  jw.boolean("gateAllowed", gate.allowed);
-  jw.string("gateReason", r79ApGateReasonName(gate.reason));
-  jw.u32("remainingMs", gate.remainingMs);
-  jw.finish();
-  return s;
-}
-
-static String r79StatsToJson() {
-  const uint32_t now = (uint32_t)millis();
-  const R79RuntimeStatus runtime = r79RuntimeStatusSnapshot(now);
-  uint8_t bit18Policy, transportMode, mode1WaitMode, stockBit43, effectiveBit43;
-  bool stockValid, lastTxValid, dmsNagEnabled, mode1Reinject, mode2Reinject;
-  bool hw3Enabled;
-  uint8_t stockBit47;
-  uint16_t mode1Delay, mode2Delay;
-  uint32_t bit43Rx0, bit43Rx1, bit43Changes;
-  uint32_t rx, txOk, txFail, fastAttempts, fastOk, fastFail;
-  uint32_t periodicOk, periodicFail, quietArm, quietFire, quietGuard;
-  uint32_t dmsOnlyOk, dmsOnlyFail, dmsBlockedByR79;
-  portENTER_CRITICAL(&r79LabMux);
-  bit18Policy = r79Bit18Policy;
-  transportMode = r79ModeSanitizePure(r79TransportMode);
-  mode1WaitMode = r79Mode1WaitModeSanitizePure(r79Mode1TxWaitMode);
-  mode1Reinject = r79Mode1ReinjectEnabled;
-  mode1Delay = r79FixedQuietDelaySanitizePure(r79Mode1DelayMs);
-  mode2Reinject = r79Mode2ReinjectEnabled;
-  mode2Delay = r79Mode2DelayMs;
-  hw3Enabled = r79Hw3Enabled;
-  stockBit47 = (r79LabLastStockRaw[5] >> 7) & 1u;
-  stockValid = r79LabStockValid;
-  lastTxValid = r79LabLastTxValid;
-  stockBit43 = r79LabStockCabinCamera;
-  effectiveBit43 = r79LabEffectiveCabinCamera;
-  bit43Rx0 = r79LabBit43Rx0;
-  bit43Rx1 = r79LabBit43Rx1;
-  bit43Changes = r79LabBit43Changes;
-  rx = r79Lab3fdRx;
-  txOk = r79LabTxOk;
-  txFail = r79LabTxFail;
-  fastAttempts = r79FastEchoAttempts;
-  fastOk = r79FastEchoTxOk;
-  fastFail = r79FastEchoTxFail;
-  periodicOk = r79LabPeriodicTxOk;
-  periodicFail = r79LabPeriodicTxFail;
-  quietArm = r79QuietArmCount;
-  quietFire = r79QuietFireCount;
-  quietGuard = r79QuietGuardSkip;
-  dmsOnlyOk = r79DmsOnlyTxOk;
-  dmsOnlyFail = r79DmsOnlyTxFail;
-  dmsBlockedByR79 = r79DmsOnlyBlockedByR79;
-  portEXIT_CRITICAL(&r79LabMux);
-  dmsNagEnabled = driverMonitoringControlSnapshot();
-
-  String s;
-  s.reserve(760);
-  JsonWriterArduino jw(s);
-  jw.boolean("fixedPolicy", true);
-  jw.u32("mode", transportMode);
-  jw.string("modeName", transportMode == R79_MODE_2_PURE ? "Mode 2" : "Mode 1");
-  jw.string("transport", transportMode == R79_MODE_2_PURE
-      ? "MUX1_FAST_ECHO_0MS"
-      : (mode1WaitMode == R79_MODE1_FAST_ECHO_PURE
-          ? "D9_MUX1_FAST_ECHO_0MS" : "D9_MUX1_2MS_WAIT"));
-  if (transportMode == R79_MODE_2_PURE) {
-    jw.string("periodic", mode2Reinject ? "OPTIONAL_MUX2_REINJECTION" : "OFF");
-  } else {
-    if (mode1Reinject) {
-      String periodic = "MUX2_PLUS_";
-      periodic += (unsigned int)mode1Delay;
-      periodic += "MS_1X";
-      jw.string("periodic", periodic);
-    } else {
-      jw.string("periodic", "OFF");
-    }
-  }
-  jw.u32("mode1TxWaitMode", mode1WaitMode);
-  jw.boolean("mode1ReinjectEnabled", mode1Reinject);
-  jw.u32("mode1DelayMs", mode1Delay);
-  jw.boolean("mode2ReinjectEnabled", mode2Reinject);
-  jw.u32("mode2DelayMs", mode2Delay);
-  jw.u32("bit18Mode", transportMode == R79_MODE_2_PURE
-      ? R79_BIT18_STOCK_PURE : bit18Policy);
-  jw.string("bit18ModeName", transportMode == R79_MODE_2_PURE
-      ? "STOCK" : (bit18Policy == R79_BIT18_STOCK_PURE ? "STOCK" : "FORCE_0"));
-  jw.u32("bit19", 0u);
-  const bool hw3Supported = activeProfileR79Hw3Supported();
-  const bool hw3Active = hw3Enabled && hw3Supported;
-  jw.boolean("hw3Enabled", hw3Enabled);
-  jw.boolean("hw3Supported", hw3Supported);
-  jw.boolean("hw3Active", hw3Active);
-  jw.string("bit47ModeName", hw3Active ? "STOCK" : "FORCE_1");
-  jw.boolean("stockBit47Valid", stockValid);
-  jw.u32("stockBit47", stockBit47);
-  jw.boolean("bit47Valid", !hw3Active || stockValid);
-  jw.u32("bit47", hw3Active ? stockBit47 : 1u);
-  jw.boolean("dmsNagSupported", activeProfileDmsNagSupported());
-  jw.boolean("dmsNagEnabled", dmsNagEnabled);
-  jw.boolean("dmsNagActive", r79DmsControlActive());
-  jw.boolean("stockBit43Valid", stockValid);
-  jw.u32("stockBit43", stockBit43);
-  jw.boolean("effectiveBit43Valid", lastTxValid);
-  jw.u32("effectiveBit43", effectiveBit43);
-  jw.u32("bit43Rx0", bit43Rx0);
-  jw.u32("bit43Rx1", bit43Rx1);
-  jw.u32("bit43Changes", bit43Changes);
-  jw.string("runtimeState", r79RuntimeStateName(runtime.state));
-  jw.u32("apWaitRemainingMs", runtime.apGate.remainingMs);
-  jw.string("apGateReason", r79ApGateReasonName(runtime.apGate.reason));
-  jw.boolean("stockTemplateValid", stockValid);
-  jw.u32("stockMux1Rx", rx);
-  jw.u32("txOk", txOk);
-  jw.u32("txFail", txFail);
-  jw.u32("fastAttempts", fastAttempts);
-  jw.u32("fastTxOk", fastOk);
-  jw.u32("fastTxFail", fastFail);
-  jw.u32("periodicTxOk", periodicOk);
-  jw.u32("periodicTxFail", periodicFail);
-  jw.u32("quietArm", quietArm);
-  jw.u32("quietFire", quietFire);
-  jw.u32("quietGuardSkip", quietGuard);
-  jw.u32("dmsOnlyTxOk", dmsOnlyOk);
-  jw.u32("dmsOnlyTxFail", dmsOnlyFail);
-  jw.u32("dmsOnlyBlockedByR79", dmsBlockedByR79);
-  jw.finish();
-  return s;
-}
+static void httpTurnStats() { server.send(200, "application/json", turnStatsToJson()); }
 
 static constexpr uint32_t CAN_TRAFFIC_UI_FRESH_MS = 1500;
 
@@ -1418,7 +847,7 @@ static String bootCaptureToCsv() {
   bootCaptureAppendEvent(out, "FIRST_0x370_ABS_TORQUE_GE_0.10NM", first370Torque, dTorque);
 
   bootCaptureAppendEvent(out, "FIRST_PARTY_0x399", first399, "DAS/AP state");
-  bootCaptureAppendEvent(out, "FIRST_PARTY_0x24A_DLC8", first24A, "DAS visual debug / Auto Blinker source");
+  bootCaptureAppendEvent(out, "FIRST_PARTY_0x24A_DLC8", first24A, "DAS visual debug / turn intent");
   bootCaptureAppendEvent(out, "FIRST_VH_0x249_DLC4", first249, "SCCM stalk status");
 
   for (uint8_t i = 0; i < hardCount && i < BOOT_CAPTURE_HARD_MAX; i++) {
@@ -1444,9 +873,7 @@ static void httpBootCaptureCsv() {
 }
 
 static const char *canTxTraceSourceName(uint8_t source) {
-  if (source == CAN_TX_TRACE_SOURCE_AUTO_BLINKER) return "AUTO_BLINKER";
-  if (source == CAN_TX_TRACE_SOURCE_S3XY_BUTTON) return "S3XY_BUTTON";
-  if (source == CAN_TX_TRACE_SOURCE_DRIVER_WINDOW_LAB) return "DRIVER_WINDOW_LAB";
+  (void)source;  // No surviving feature tags its TX; classify by CAN id.
   return nullptr;
 }
 
@@ -1460,10 +887,7 @@ static const char *canATxTraceSourceName(uint8_t source, uint16_t id) {
   if (tagged) return tagged;
   if (id == (uint16_t)(nagCfg.targetId & 0x7FFU)) return "NAG";
   switch (id) {
-    case 0x293: return "AUTO_LANE_CHANGE_ENABLE";
-    case 0x334: return "PEDAL_MAP";
-    case 0x249: return "AUTO_BLINKER_STALK";
-    case 0x3C2: return "AUTO_BLINKER_STALKLESS";
+    case 0x3C2: return "NAG_SCROLL";
     default: return "OTHER";
   }
 }
@@ -1519,11 +943,8 @@ static const char *canBTxTraceSourceName(uint8_t source, uint16_t id) {
   const char *tagged = canTxTraceSourceName(source);
   if (tagged) return tagged;
   switch (id) {
-    case 0x293: return "AUTO_LANE_CHANGE_ENABLE";
-    case 0x249: return "AUTO_BLINKER";
-    case 0x334: return "PEDAL_MAP";
-    case 0x3F8: return "DRIVER_ASSIST_OVERLAY";
-    case 0x3FD: return "R79_SUMMON_TLSSC";
+    case 0x3FD: return "DMS_VISION_DISPLAY";
+    case 0x238: case 0x7FF: return "COUNTRY_OVERRIDE";
     default: return "OTHER";
   }
 }
@@ -2523,20 +1944,12 @@ static void httpDriverMonitorCsv() {
 static void httpSystemStats() { server.send(200, "application/json", systemStatsToJson()); }
 
 
-
 // ─── Universal v3.3 profile / feature policy APIs ───────────────────
 static void writeProfileCapabilityJson(JsonWriterArduino &jw) {
   jw.boolean("nagSupported", activeProfileNagSupported());
   jw.boolean("nagTorqueSupported", activeProfileNagTorqueSupported());
   jw.boolean("nagTsl9Supported", activeProfileNagTsl9Supported());
-  jw.boolean("advancedEapSupported", activeProfileAdvancedEapSupported());
-  jw.boolean("pedalMapSupported", activeProfilePedalMapSupported());
-  jw.boolean("apDriveProfileSupported", activeProfileApDriveProfileSupported());
-  jw.boolean("apDriveProfile", activeProfileApDriveProfileSupported() && apDriveProfileEnabled);
-  jw.u32("apDriveProfileRegenRaw", apDriveProfileRegenRaw);
-  jw.string("apDriveProfileRegenName", apDriveRegenNamePure(apDriveProfileRegenRaw));
   jw.boolean("bodyControlsSupported", activeProfileBodyControlsSupported());
-  jw.boolean("euUnlockSupported", activeProfileEuUnlockSupported());
   jw.boolean("preheatSupported", activeProfilePreheatSupported());
 }
 
@@ -2557,17 +1970,11 @@ static String vehicleProfileStatusJson() {
   jw.u32("turn", activeTurnSignalVariant);
   jw.string("turnName", turnSignalVariantName(activeTurnSignalVariant));
   writeProfileCapabilityJson(jw);
-  jw.boolean("tlsscRestoreSupported", activeProfileTlsscRestoreSupported());
-  jw.boolean("bannedSupported", activeProfileBannedCarSupported());
   jw.finish();
   return j;
 }
 
 static String v3FeaturePolicyJson() {
-  TlsscRestoreBootHoldPure holdSnap = {};
-  portENTER_CRITICAL(&tlsscRestoreHoldMux);
-  holdSnap = tlsscRestoreBootHold;
-  portEXIT_CRITICAL(&tlsscRestoreHoldMux);
   String j;
   j.reserve(560);
   JsonWriterArduino jw(j);
@@ -2575,25 +1982,6 @@ static String v3FeaturePolicyJson() {
   jw.boolean("lab", labMenuEnabled);
   jw.boolean("preheat", preheatMenuEnabled);
   writeProfileCapabilityJson(jw);
-  jw.boolean("banned", bannedCar);
-  jw.boolean("tlsscRestore", tlsscRestoreEnabled);
-  jw.boolean("tlsscRestoreSupported", activeProfileTlsscRestoreSupported());
-  jw.u32("tlsscRestoreRx", tlsscRestoreRxCount);
-  jw.u32("tlsscRestoreTxOk", tlsscRestoreTxOk);
-  jw.u32("tlsscRestoreTxFail", tlsscRestoreTxFail);
-  jw.u32("tlsscRestoreTxBlocked", tlsscRestoreTxBlocked);
-  jw.u32("tlsscRestoreLastTxMs", tlsscRestoreLastTxMs);
-  jw.u32("tlsscRestoreLastError", (uint32_t)tlsscRestoreLastError);
-  jw.boolean("tlsscRestoreCacheValid", holdSnap.cacheValid);
-  jw.boolean("tlsscRestoreCacheNvsSaved", holdSnap.nvsSaved);
-  jw.boolean("tlsscRestoreHoldActive", holdSnap.active);
-  jw.u32("tlsscRestoreHoldTrigger", holdSnap.triggerReason);
-  jw.u32("tlsscRestoreHoldSent", holdSnap.framesSent);
-  jw.u32("tlsscRestoreHoldWindows", holdSnap.holdWindowCount);
-  jw.u32("tlsscRestoreHoldTxOk", holdSnap.holdTxOk);
-  jw.u32("tlsscRestoreHoldTxFail", holdSnap.holdTxFail);
-  jw.u32("tlsscRestoreHoldBackoffs", holdSnap.holdBackoffCount);
-  jw.boolean("bannedSupported", activeProfileBannedCarSupported());
   jw.finish();
   return j;
 }
@@ -2664,7 +2052,7 @@ static String driverMonitoringControlJson() {
   JsonWriterArduino jw(json);
   jw.boolean("enabled", driverMonitoringControlSnapshot());
   jw.boolean("supported", activeProfileDmsNagSupported());
-  jw.boolean("active", r79DmsControlActive());
+  jw.boolean("active", dmsControlActive());
   jw.finish();
   return json;
 }
@@ -2731,73 +2119,6 @@ static void httpIsaSuppressionControlUpdate() {
   server.send(200, "application/json", isaSuppressionControlJson());
 }
 
-static String continuousApControlJson(){
-  const uint32_t now=(uint32_t)millis(),epoch=canTxEpochSnapshot();
-  portENTER_CRITICAL(&continuousApMux);
-  const auto cfg=continuousApConfig;const auto status=continuousApFsm.status();
-  auto inputs=continuousApInputsLocked(now,epoch,false);
-  // Do not hide an observed stale/invalid primary behind an unseen fallback.
-  // These diagnostic-only substitutions cannot satisfy freshness if control
-  // selection rejected the primary, and never affect the transmission inputs.
-  if(!inputs.gear.seen&&continuousApGear118.seen)inputs.gear=continuousApGear118;
-  if(inputs.topology==VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS&&!inputs.torque.seen&&continuousApTorqueS.seen)inputs.torque=continuousApTorqueS;
-  // Diagnostics describe the selected method even while an old adapter releases.
-  inputs.control=cfg.method==ContApMethod::StalkDouble?continuousApStalkControl:continuousApScrollControl;
-  portEXIT_CRITICAL(&continuousApMux);
-  const auto route=continuousApGestureRoutePure(inputs.profile,inputs.topology,cfg.method);
-  const bool stalk=vehicleProfileContinuousApMethodSupported(inputs.profile,inputs.topology,1);
-  const bool single=vehicleProfileContinuousApMethodSupported(inputs.profile,inputs.topology,2);
-  const bool doubleClick=vehicleProfileContinuousApMethodSupported(inputs.profile,inputs.topology,3);
-  String json;JsonWriterArduino jw(json);
-  jw.boolean("enabled",cfg.enabled);jw.u32("method",(uint8_t)cfg.method);
-  jw.boolean("effectiveEnabled",cfg.enabled&&route!=ContApRoute::None);
-  jw.boolean("supported",stalk||single||doubleClick);
-  jw.boolean("stalkSupported",stalk);jw.boolean("scrollSingleSupported",single);jw.boolean("scrollDoubleSupported",doubleClick);
-  jw.string("supportReason",stalk||single||doubleClick?"Select a supported method that matches your vehicle's Autopilot setting.":"Unavailable for this vehicle connection. Body + Chassis is required for Continuous AP.");
-  jw.string("route",route==ContApRoute::BodyA?"Body CAN A":route==ContApRoute::ChassisB?"Chassis CAN B":"Unavailable");
-  jw.string("state",continuousApStateName(status.state));jw.string("blockedReason",continuousApReasonName(status.reason));
-  jw.string("lastCancelReason",status.lastCancelReason==ContApReason::None?"None":continuousApReasonName(status.lastCancelReason));
-  jw.string("signalReadiness",continuousApSignalReadinessPure(inputs));
-  const ContApObservation observations[]={inputs.ap,inputs.turn,inputs.brake,inputs.gear,inputs.torque,inputs.control};
-  const char *prefixes[]={"rxAp","rxTurn","rxBrake","rxGear","rxTorque","rxControl"};
-  const uint32_t limits[]={1000,350,250,1000,250,continuousApInputFreshLimitPure(cfg.method)};
-  for(unsigned n=0;n<6;++n){
-    const auto &sample=observations[n];char key[32],value[48];
-    snprintf(key,sizeof(key),"%sStatus",prefixes[n]);jw.string(key,continuousApRxStatusPure(sample,now,epoch,limits[n]));
-    snprintf(key,sizeof(key),"%sAgeMs",prefixes[n]);jw.u32(key,sample.seen?(uint32_t)(now-sample.rxMs):UINT32_MAX);
-    snprintf(key,sizeof(key),"%sValue",prefixes[n]);
-    if(!sample.seen)snprintf(value,sizeof(value),"—");
-    else if(n==4)snprintf(value,sizeof(value),"%.2f Nm",sample.value/100.0);
-    else if(n==5)snprintf(value,sizeof(value),"%s",sample.value==0?"Idle":sample.value==1?"Moving":"Pressed");
-    else snprintf(value,sizeof(value),"%ld",(long)sample.value);
-    jw.string(key,value);
-    snprintf(key,sizeof(key),"%sId",prefixes[n]);
-    const uint16_t expected[]={0x399,0x3f5,0x145,0x118,uint16_t(inputs.topology==VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS?0x372:0x370),uint16_t(cfg.method==ContApMethod::StalkDouble?0x229:0x3c2)};
-    snprintf(value,sizeof(value),"0x%03X",sample.sourceId?sample.sourceId:expected[n]);jw.string(key,value);
-    snprintf(key,sizeof(key),"%sBus",prefixes[n]);
-    jw.string(key,n==2?(sample.sourceRoute==ContApRoute::BodyA?"Body CAN A":sample.sourceRoute==ContApRoute::PartyA?"Party CAN A":sample.sourceRoute==ContApRoute::ChassisB?"Chassis CAN B":"CAN A / CAN B"):n==4?(inputs.topology==VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS?"Body CAN A":"Party CAN A"):n==5?(route==ContApRoute::BodyA?"Body CAN A":route==ContApRoute::ChassisB?"Chassis CAN B":"Unavailable"):"Chassis CAN B");
-  }
-  jw.u32("attempts",status.attempts);jw.u32("txOk",status.txOk);jw.u32("txFail",status.txFail);jw.u32("cleanupSends",status.cleanupSends);
-  jw.boolean("releasePending",status.releaseOwed);jw.boolean("cleanupUnconfirmed",status.cleanupUnconfirmed);jw.finish();return json;
-}
-static void httpContinuousApControlConfig(){server.send(200,"application/json",continuousApControlJson());}
-static void httpContinuousApControlUpdate(){
-  bool enabled;unsigned enabledArgs=0,methodArgs=0;
-  for(int n=0;n<server.args();++n){
-    const String name=server.argName(n);
-    if(name=="enabled")++enabledArgs;else if(name=="method")++methodArgs;
-    else {server.send(400,"application/json","{\"ok\":false,\"error\":\"unknown argument\"}");return;}
-  }
-  const String method=server.arg("method");
-  if(server.args()!=2||enabledArgs!=1||methodArgs!=1||!httpBoolArg("enabled",enabled)||!(method=="0"||method=="1"||method=="2"||method=="3")){
-    server.send(400,"application/json","{\"ok\":false,\"error\":\"invalid enabled or method\"}");return;
-  }
-  ContApConfig next{enabled,method=="1"?ContApMethod::StalkDouble:method=="2"?ContApMethod::ScrollSingle:method=="3"?ContApMethod::ScrollDouble:ContApMethod::Unset};
-  if(enabled&&next.method==ContApMethod::Unset){server.send(400,"application/json","{\"ok\":false,\"error\":\"choose a method\"}");return;}
-  if(enabled&&continuousApGestureRoutePure(activeVehicleProfile,activeVehicleTopology,next.method)==ContApRoute::None){server.send(409,"application/json","{\"ok\":false,\"error\":\"unsupported method\"}");return;}
-  if(!continuousApControlApply(next)){server.send(503,"application/json","{\"ok\":false,\"error\":\"save failed\"}");return;}
-  server.send(200,"application/json",continuousApControlJson());
-}
 
 static void httpFeatureStatus() {
   server.send(200, "application/json", v3FeaturePolicyJson());
@@ -2862,76 +2183,6 @@ static void httpProfileSelect() {
   restartT2CanSafely();
 }
 
-static void httpFeatureApDriveProfile() {
-  FeatureCfgSnapshot next = featureCfgRuntimeSnapshot();
-  if (!activeProfileApDriveProfileSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"AP Pedal / Regen Profile requires a supported 0x334 route\"}");
-    return;
-  }
-
-  bool changed = false;
-  if (server.hasArg("enabled")) {
-    bool enabled = false;
-    if (!httpBoolArg("enabled", enabled)) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid enabled\"}");
-      return;
-    }
-    next.apDrive = enabled;
-    changed = true;
-  }
-
-  if (server.hasArg("regen")) {
-    String regen = server.arg("regen");
-    regen.toUpperCase();
-    uint8_t raw = 0xFF;
-    if (regen == "STANDARD" || regen == "20") raw = AP_DRIVE_REGEN_STANDARD_RAW;
-    else if (regen == "REDUCED" || regen == "10") raw = AP_DRIVE_REGEN_REDUCED_RAW;
-    else if (regen == "MINIMAL" || regen == "1") raw = AP_DRIVE_REGEN_MINIMAL_RAW;
-    if (!apDriveRegenRawSelectablePure(raw)) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid regen profile\"}");
-      return;
-    }
-    next.regen = raw;
-    changed = true;
-  }
-
-  if (!changed) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing enabled or regen\"}");
-    return;
-  }
-
-  // AP Drive Profile owns outgoing 0x334 only while its AP gate is open.
-  // A manual PedalMap drive-session target remains armed and resumes after AP.
-  if (!featureCfgPersistCandidate(next)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}");
-    return;
-  }
-  featureCfgRuntimeRestore(next);
-  server.send(200, "application/json", v3FeaturePolicyJson());
-}
-
-static void httpFeatureBanned() {
-  const FeatureCfgSnapshot before = featureCfgRuntimeSnapshot();
-  bool enabled;
-  if (!httpBoolArg("enabled", enabled)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid enabled\"}");
-    return;
-  }
-  if (enabled && !activeProfileBannedCarSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"banned car not supported for current profile\"}");
-    return;
-  }
-  FeatureCfgSnapshot next = before;
-  next.banned = enabled;
-  setCanTxAdministrativeHold(true);
-  if (!featureCfgPersistCandidate(next)) {
-    setCanTxAdministrativeHold(false);
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
-  }
-  featureCfgRuntimeRestore(next);
-  setCanTxAdministrativeHold(false);
-  server.send(200, "application/json", v3FeaturePolicyJson());
-}
 
 static void httpFeaturePreheat() {
   bool enabled;
@@ -2952,31 +2203,12 @@ static void httpFeaturePreheat() {
   server.send(200, "application/json", v3FeaturePolicyJson());
 }
 
-static void httpFeatureTlsscRestore() {
-  FeatureCfgSnapshot next = featureCfgRuntimeSnapshot();
-  bool enabled;
-  if (!httpBoolArg("enabled", enabled)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid enabled\"}");
-    return;
-  }
-  if (enabled && !activeProfileTlsscRestoreSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"restore not allowed for current state/profile\"}");
-    return;
-  }
-  next.restore = enabled;
-  if (!featureCfgPersistCandidate(next)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}");
-    return;
-  }
-  featureCfgRuntimeRestore(next);
-  tlsscRestoreBootHoldSyncEnabled(enabled);
-  server.send(200, "application/json", v3FeaturePolicyJson());
-}
 
 static bool resetFirmwareSettingsPreserveProfile() {
   // Deliberately preserve v3profile and wifiap. t2meta is internal
   // schema metadata and is also preserved so a settings reset cannot replay
-  // old migrations.
+  // old migrations. Namespaces of removed features (summon, lab3f8, ulc,
+  // alc293lab, r79lab, r79) stay listed so a reset also clears their leftovers.
   static const char *const clearNamespaces[] = {
     "nag", "summon", "lab3f8", "ulc", "alc293lab", "countrylab", "r79lab", "r79", "lanegraph",
     "researchcap", "features", "labv3fd", "preheat"
@@ -3012,30 +2244,11 @@ static void httpResetFirmwareSettings() {
   }
   setCanTxAdministrativeHold(true);
   invalidateCanTxStateForFullRecovery();
-  tlsscRestoreEnabled = false;
-  tlsscRestoreBootHoldSyncEnabled(false);
   if (!resetFirmwareSettingsPreserveProfile()) {
     setCanTxAdministrativeHold(false);
     server.send(500, "application/json", "{\"ok\":false,\"error\":\"settings reset failed\"}");
     return;
   }
-  const FeatureConfigV37Pure defaults = featureConfigV37DefaultsPure();
-  if (!featureConfigWriteSchema3Values(defaults) ||
-      !featureConfigSchema3ReadBackMatches(defaults)) {
-    setCanTxAdministrativeHold(false);
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"settings defaults write failed\"}");
-    return;
-  }
-  portENTER_CRITICAL(&r79LabMux);
-  r79Bit18Policy = defaults.r79Bit18Mode;
-  r79FixedQuietState = {};
-  portEXIT_CRITICAL(&r79LabMux);
-  portENTER_CRITICAL(&blinkAMux);
-  blinkANoaStabilizationSeconds = defaults.noaStabilizationSeconds;
-  blinkACancelPauseSeconds = defaults.cancelPauseSeconds;
-  autoBlinkerNoaSessionResetPure(autoBlinkerNoaSessionState);
-  autoBlinkerCancelPauseResetPure(autoBlinkerCancelPauseState);
-  portEXIT_CRITICAL(&blinkAMux);
   server.send(200, "application/json", "{\"ok\":true,\"rebooting\":true,\"profilePreserved\":true}");
   delay(300);
   restartT2CanSafely();
@@ -3433,69 +2646,7 @@ static void httpNagReset() {
 }
 
 static void httpSummonStats()  { server.send(200, "application/json", summonStatsToJson()); }
-static void httpSummonTlsscEnable() {
-    if (!setTlsscEnabled(true, true)) {
-      server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
-    }
-    server.send(200, "application/json", summonStatsToJson());
-}
-static void httpSummonTlsscDisable() {
-    if (!setTlsscEnabled(false, true)) {
-      server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
-    }
-    server.send(200, "application/json", summonStatsToJson());
-}
-static void httpTlsscForceStats() {
-  server.send(200, "application/json", tlsscForceEnabled
-      ? "{\"ok\":true,\"enabled\":true}" : "{\"ok\":true,\"enabled\":false}");
-}
-static void httpTlsscForceUpdate() {
-  bool enabled = false;
-  if (!server.hasArg("enabled") || !httpBoolArg("enabled", enabled)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"valid enabled required\"}"); return;
-  }
-  if (!setTlsscForceEnabled(enabled)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"NVS write failed\"}"); return;
-  }
-  httpTlsscForceStats();
-}
-static void httpSummonTlsscHighwayGate() {
-  SummonCfgSnapshot next = summonCfgRuntimeSnapshot();
-    if (!server.hasArg("enabled")) {
-      server.send(400, "text/plain", "missing enabled");
-      return;
-    }
-    const String arg = server.arg("enabled");
-    if (arg != "0" && arg != "1") {
-      server.send(400, "text/plain", "invalid enabled");
-      return;
-    }
-    const bool enabled = (arg == "1");
-  next.highway = enabled;
-    if (!summonCfgPersistCandidate(next)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
-  }
-  summonCfgRuntimeRestore(next);
-    server.send(200, "application/json", summonStatsToJson());
-}
 
-static void httpSummonTlsscNoaBlock() {
-  SummonCfgSnapshot next = summonCfgRuntimeSnapshot();
-    bool enabled;
-    if (!httpBoolArg("enabled", enabled)) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid enabled\"}");
-      return;
-    }
-  next.noa = enabled;
-    if (!summonCfgPersistCandidate(next)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
-  }
-  summonCfgRuntimeRestore(next);
-  portENTER_CRITICAL(&stateMux);
-  if (enabled && gateNOAActive && tlsscInjectedActive) tlsscClearPending = true;
-  portEXIT_CRITICAL(&stateMux);
-    server.send(200, "application/json", summonStatsToJson());
-}
 
 static void httpDasTelemetryStats() {
   server.send(200, "application/json", dasTelemetryStatsToJson());
@@ -3506,75 +2657,6 @@ static bool httpRequireLab() {
   return true; // Compatibility wrapper; the LAB master gate has been retired.
 }
 
-
-static String driverWindowLabStatsToJson() {
-  const uint32_t now = (uint32_t)millis();
-  const DriverWindowArmResultPure availability = driverWindowLabAvailability(now);
-  bool pending, stockValid, lastTxValid;
-  uint8_t framesSent, lastArm, lastConsume, lastState;
-  uint32_t stockMs, lastTxMs, requests, completed, txOk, txFail, blocked;
-  uint8_t stockRaw[8], lastTxRaw[8];
-  portENTER_CRITICAL(&driverWindowLabMux);
-  pending = driverWindowLabState.pending;
-  framesSent = driverWindowLabState.framesSent;
-  stockValid = driverWindowLabStockValid;
-  stockMs = driverWindowLabStockMs;
-  memcpy(stockRaw, driverWindowLabStockRaw, sizeof(stockRaw));
-  lastTxValid = driverWindowLabLastTxValid;
-  lastTxMs = driverWindowLabLastTxMs;
-  memcpy(lastTxRaw, driverWindowLabLastTxRaw, sizeof(lastTxRaw));
-  requests = driverWindowLabRequests;
-  completed = driverWindowLabCompleted;
-  txOk = driverWindowLabTxOk;
-  txFail = driverWindowLabTxFail;
-  blocked = driverWindowLabBlocked;
-  lastArm = driverWindowLabLastArmResult;
-  lastConsume = driverWindowLabLastConsumeReason;
-  lastState = driverWindowLabLastResult;
-  portEXIT_CRITICAL(&driverWindowLabMux);
-
-  const char *lastResult = "IDLE";
-  if (pending || lastState == DRIVER_WINDOW_RESULT_ARMED) lastResult = "PENDING";
-  else if (lastState == DRIVER_WINDOW_RESULT_COMPLETED) lastResult = "COMPLETED";
-  else if (lastState == DRIVER_WINDOW_RESULT_CANCELED) lastResult = "CANCELED";
-  else if (lastState == DRIVER_WINDOW_RESULT_BLOCKED)
-    lastResult = driverWindowLabConsumeReasonName(lastConsume);
-  else if (lastState == DRIVER_WINDOW_RESULT_REJECTED)
-    lastResult = driverWindowLabArmResultName(lastArm);
-  String j;
-  j.reserve(512);
-  JsonWriterArduino jw(j);
-  jw.boolean("ok", true);
-  jw.boolean("supported", driverWindowLabProfileSupported());
-  jw.boolean("available", availability == DRIVER_WINDOW_ARM_OK);
-  jw.boolean("pending", pending);
-  jw.u32("framesSent", framesSent);
-  jw.u32("stockAgeMs", stockValid ? (uint32_t)(now - stockMs) : 999999u);
-  jw.u32("lastTxAgeMs", lastTxValid ? (uint32_t)(now - lastTxMs) : 999999u);
-  jw.u32("requests", requests);
-  jw.u32("completed", completed);
-  jw.u32("txOk", txOk);
-  jw.u32("txFail", txFail);
-  jw.u32("blocked", blocked);
-  jw.string("availability", driverWindowLabArmResultName(availability));
-  jw.string("lastResult", lastResult);
-  jw.string("stockRaw", lab3f8RawHex(stockRaw, stockValid ? 8u : 0u));
-  jw.string("lastTxRaw", lab3f8RawHex(lastTxRaw, lastTxValid ? 8u : 0u));
-  jw.finish();
-  return j;
-}
-
-static void httpDriverWindowLabStats() {
-  if (!httpRequireLab()) return;
-  server.send(200, "application/json", driverWindowLabStatsToJson());
-}
-
-static void httpDriverWindowLabOpen() {
-  if (!httpRequireLab()) return;
-  const DriverWindowArmResultPure result = driverWindowLabRequestOpen();
-  server.send(result == DRIVER_WINDOW_ARM_OK ? 202 : 409,
-              "application/json", driverWindowLabStatsToJson());
-}
 
 // Physical BODY route: Standard BODY+CHASSIS = A.
 static void httpFeatureLab() {
@@ -3600,170 +2682,10 @@ static void httpFeatureLab() {
       researchCaptureState = RESEARCH_CAPTURE_PAUSED;
     portEXIT_CRITICAL(&researchCaptureMux);
     driverMonitorCaptureSuspend();
-    driverWindowLabResetRuntime();
   }
   server.send(200, "application/json", v3FeaturePolicyJson());
 }
 
-static String summonHeartbeatOverrideStatsToJson() {
-  const uint32_t now = (uint32_t)millis();
-  const uint32_t epoch = canTxEpochSnapshot();
-  bool enabled, stockValid, appliedValid;
-  uint8_t selectedValue, stockValue = 0xFFu, appliedValue;
-  uint32_t stockMs, stockEpoch, appliedMs, appliedCount, txFail, blocked;
-  portENTER_CRITICAL(&lab3f8Mux);
-  enabled = summonHeartbeatOverrideEnabled;
-  selectedValue = summonHeartbeatOverrideValue;
-  stockEpoch = lab3f8CanBEpoch;
-  stockValid = lab3f8CanBValid && lab3f8CanBDlc == 8u &&
-      epoch != 0u && stockEpoch == epoch;
-  if (stockValid) stockValue = (uint8_t)((lab3f8CanBData[0] >> 2) & 0x03u);
-  stockMs = lab3f8CanBLastMs;
-  appliedValid = summonHeartbeatLastAppliedValid;
-  appliedValue = summonHeartbeatLastAppliedValue;
-  appliedMs = summonHeartbeatLastAppliedMs;
-  appliedCount = summonHeartbeatAppliedCount;
-  txFail = summonHeartbeatTxFail;
-  blocked = summonHeartbeatBlocked;
-  portEXIT_CRITICAL(&lab3f8Mux);
-
-  const bool supported = summonHeartbeatOverrideSupported();
-  const uint32_t stockAge = stockValid ? (uint32_t)(now - stockMs) : 999999u;
-  const bool stockFresh = stockValid && stockAge <= LAB3F8_FRESH_MS_PURE;
-  const bool gateOpen = labMenuEnabled && supported;
-  const char *state = !supported ? "UNSUPPORTED" : !labMenuEnabled ? "LAB_DISABLED" :
-      !enabled ? "OFF" : !stockFresh ? "WAIT_STOCK" : "ACTIVE";
-  String json;
-  JsonWriterArduino jw(json);
-  jw.boolean("ok", true);
-  jw.boolean("supported", supported);
-  jw.boolean("labEnabled", labMenuEnabled);
-  jw.boolean("enabled", enabled);
-  jw.u32("selectedValue", selectedValue);
-  jw.boolean("gateOpen", gateOpen);
-  jw.boolean("stockValid", stockValid);
-  jw.boolean("stockFresh", stockFresh);
-  jw.i32("stockValue", stockValid ? (int32_t)stockValue : -1);
-  jw.u32("stockAgeMs", stockAge);
-  jw.boolean("lastAppliedValid", appliedValid);
-  jw.i32("lastAppliedValue", appliedValid ? (int32_t)appliedValue : -1);
-  jw.u32("lastAppliedAgeMs",
-      appliedValid ? (uint32_t)(now - appliedMs) : 999999u);
-  jw.u32("appliedCount", appliedCount);
-  jw.u32("txFail", txFail);
-  jw.u32("blocked", blocked);
-  jw.string("state", state);
-  jw.finish();
-  return json;
-}
-
-static void httpSummonHeartbeatOverrideStats() {
-  server.send(200, "application/json", summonHeartbeatOverrideStatsToJson());
-}
-
-static void httpSummonHeartbeatOverrideUpdate() {
-  if (!server.hasArg("enabled") || !server.hasArg("value")) {
-    server.send(400, "application/json",
-        "{\"ok\":false,\"error\":\"enabled and value required\"}");
-    return;
-  }
-  bool enabled;
-  if (!httpBoolArg("enabled", enabled)) {
-    server.send(400, "application/json",
-        "{\"ok\":false,\"error\":\"invalid enabled\"}");
-    return;
-  }
-  const String valueArg = server.arg("value");
-  if (valueArg != "0" && valueArg != "1" &&
-      valueArg != "2" && valueArg != "3") {
-    server.send(400, "application/json",
-        "{\"ok\":false,\"error\":\"invalid value\"}");
-    return;
-  }
-  if (enabled && !labMenuEnabled) {
-    server.send(409, "application/json",
-        "{\"ok\":false,\"error\":\"LAB disabled\"}");
-    return;
-  }
-  if (enabled && !summonHeartbeatOverrideSupported()) {
-    server.send(409, "application/json",
-        "{\"ok\":false,\"error\":\"Invalid vehicle topology\"}");
-    return;
-  }
-  if (!summonHeartbeatOverrideApply(enabled, (uint8_t)valueArg.toInt())) {
-    server.send(503, "application/json",
-        "{\"ok\":false,\"error\":\"TX barrier unavailable\"}");
-    return;
-  }
-  server.send(200, "application/json", summonHeartbeatOverrideStatsToJson());
-}
-
-static uint8_t serviceModeBodyBus() {
-  if (!vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology)) return 0u;
-  return activeCanAIsBody() ? 1u : 0u;
-}
-static bool serviceModeValidateRoute(uint8_t bus) {
-  return labMenuEnabled && bus != 0u && serviceModeBodyBus() == bus;
-}
-static bool serviceModeValidateCanA(struct can_frame *, void *context) {
-  return serviceModeValidateRoute(*static_cast<uint8_t *>(context));
-}
-static bool serviceModeValidateCanB(twai_message_t *, void *context) {
-  return serviceModeValidateRoute(*static_cast<uint8_t *>(context));
-}
-static void httpServiceModeStats() {
-  const uint8_t bus = serviceModeBodyBus();
-  String json;
-  JsonWriterArduino jw(json);
-  jw.boolean("ok", true);
-  jw.boolean("supported", bus != 0u);
-  jw.boolean("available", labMenuEnabled && bus != 0u &&
-      !canTxAdministrativeHold && (bus == 1u ? mcpReady : twaiReady));
-  jw.string("bus", bus == 1u ? "CAN A" : bus == 2u ? "CAN B" : "Unavailable");
-  jw.finish();
-  server.send(200, "application/json", json);
-}
-static void httpServiceModeSend() {
-  if (!httpRequireLab()) return;
-  bool enabled = false;
-  if (!httpBoolArg("enabled", enabled)) {
-    server.send(400, "application/json", "{\"error\":\"Invalid enabled value\"}");
-    return;
-  }
-  uint8_t bus = serviceModeBodyBus();
-  if (bus == 0u) {
-    server.send(409, "application/json", "{\"error\":\"BODY bus unavailable for this topology\"}");
-    return;
-  }
-  const uint32_t epoch = canTxEpochSnapshot();
-  bool sent = false;
-  if (bus == 1u) {
-    struct can_frame frame = {};
-    frame.can_id = 0x339u;
-    frame.can_dlc = 8u;
-    frame.data[5] = enabled ? 0x80u : 0x00u;
-    MCP2515::ERROR err = MCP2515::ERROR_FAIL;
-    sent = canTxMcpSendValidated(&frame, epoch, serviceModeValidateCanA, &bus, err) &&
-        err == MCP2515::ERROR_OK;
-  } else {
-    twai_message_t frame = {};
-    frame.identifier = 0x339u;
-    frame.data_length_code = 8u;
-    frame.data[5] = enabled ? 0x80u : 0x00u;
-    sent = canTxTwaiTransmitValidated(&frame, epoch, CAN_TX_FRESH_BOTH,
-        serviceModeValidateCanB, &bus) == ESP_OK;
-  }
-  if (!sent) {
-    server.send(503, "application/json", "{\"error\":\"CAN send blocked or failed\"}");
-    return;
-  }
-  String json;
-  JsonWriterArduino jw(json);
-  jw.boolean("ok", true);
-  jw.string("bus", bus == 1u ? "CAN A" : "CAN B");
-  jw.finish();
-  server.send(200, "application/json", json);
-}
 
 // ===========================================================================
 // Battery preheat (Actions tab).
@@ -3820,12 +2742,12 @@ static String preheatStatsToJson() {
   // 0x347, every 100 ms - so the src* booleans describe the car's own claim rather
   // than a decision this feature made on it.
   jw.string("tripId", preheatTripIdName(s.tripId));
-  jw.string("srcRaw", s.sourceSeen ? lab3f8RawHex(s.srcRaw, PREHEAT_DLC) : String());
+  jw.string("srcRaw", s.sourceSeen ? canFrameHexArduino(s.srcRaw, PREHEAT_DLC) : String());
   jw.u32("srcAgeMs", s.sourceAgeMs);
   jw.boolean("srcEnergiesValid", s.srcEnergiesValid);
   jw.boolean("srcRouteBits", s.srcRouteBits);
   jw.boolean("energyCacheValid", s.energyCacheValid);
-  jw.string("lastTxRaw", s.lastTxValid ? lab3f8RawHex(s.lastTxRaw, PREHEAT_DLC) : String());
+  jw.string("lastTxRaw", s.lastTxValid ? canFrameHexArduino(s.lastTxRaw, PREHEAT_DLC) : String());
   jw.boolean("packSeen", s.packSeen);
   jw.fixed("packTempMinC", s.packTempMinCx10, 1);
   jw.fixed("packTempMaxC", s.packTempMaxCx10, 1);
@@ -4017,62 +2939,6 @@ static void httpPreheatSet() {
   server.send(200, "application/json", preheatStatsToJson());
 }
 
-static String fsdLabStatsToJson() {
-  FsdLabSignal signals[2];
-  portENTER_CRITICAL(&fsdLabMux);
-  signals[0] = fsdLabSignals[0];
-  signals[1] = fsdLabSignals[1];
-  const bool pauseOnAp = fsdLabPauseOnAp;
-  portEXIT_CRITICAL(&fsdLabMux);
-  const uint32_t now = (uint32_t)millis();
-  String json;
-  JsonWriterArduino jw(json);
-  jw.boolean("ok", true);
-  jw.boolean("supported", fsdLabSupported());
-  jw.boolean("labEnabled", labMenuEnabled);
-  jw.boolean("pauseOnAp", pauseOnAp);
-  jw.boolean("apBlocked", fsdLabApBlocked());
-  jw.boolean("enableEcho", signals[0].enabled);
-  jw.u32("enableValue", signals[0].value);
-  jw.i32("enableOriginal", signals[0].stockValid ? signals[0].stock : -1);
-  jw.u32("enableAgeMs", signals[0].stockValid ? (uint32_t)(now - signals[0].stockMs) : 999999u);
-  jw.u32("enableRx", signals[0].rx);
-  jw.u32("enableTxOk", signals[0].txOk);
-  jw.u32("enableTxFail", signals[0].txFail);
-  jw.boolean("profileEcho", signals[1].enabled);
-  jw.u32("profileValue", signals[1].value);
-  jw.i32("profileOriginal", signals[1].stockValid ? signals[1].stock : -1);
-  jw.u32("profileAgeMs", signals[1].stockValid ? (uint32_t)(now - signals[1].stockMs) : 999999u);
-  jw.u32("profileRx", signals[1].rx);
-  jw.u32("profileTxOk", signals[1].txOk);
-  jw.u32("profileTxFail", signals[1].txFail);
-  jw.finish();
-  return json;
-}
-static void httpFsdLabStats() {
-  server.send(200, "application/json", fsdLabStatsToJson());
-}
-static void httpFsdLabUpdate() {
-  const String field = server.arg("field");
-  const String value = server.arg("value");
-  bool enabled = false;
-  if ((field != "enable" && field != "profile" && field != "pauseOnAp") ||
-      !httpBoolArg("enabled", enabled) ||
-      (value != "0" && value != "1" && !(field == "profile" && value == "2"))) {
-    server.send(400, "application/json", "{\"error\":\"Invalid FSD field, enabled or value\"}");
-    return;
-  }
-  if (!fsdLabSupported() || (enabled && !labMenuEnabled)) {
-    server.send(409, "application/json", "{\"error\":\"Requires LAB and Chassis CAN B\"}");
-    return;
-  }
-  if (!(field == "pauseOnAp" ? fsdLabSetPauseOnAp(enabled) :
-        fsdLabApply(field == "enable" ? 0u : 1u, enabled, (uint8_t)value.toInt()))) {
-    server.send(503, "application/json", "{\"error\":\"FSD update unavailable\"}");
-    return;
-  }
-  server.send(200, "application/json", fsdLabStatsToJson());
-}
 
 static void writeNagHumanV1ConfigJson(JsonWriterArduino &jw,
                                       const ModeHBaseConfigPure &config) {
@@ -4235,288 +3101,6 @@ static void httpNagHumanProfileReset() {
   server.send(200, "application/json", nagHumanProfileStatsToJson());
 }
 
-static void httpR79ApControlStats() {
-  server.send(200, "application/json", r79ApControlStatsToJson());
-}
-
-static void httpR79ApControlUpdate() {
-  if (!labMenuEnabled) {
-    server.send(403, "application/json", "{\"error\":\"lab-disabled\"}");
-    return;
-  }
-  if (!server.hasArg("enabled") || !server.hasArg("mode") ||
-      !server.hasArg("delaySeconds") || !server.hasArg("allowManualDriving")) {
-    server.send(400, "application/json", "{\"error\":\"missing-ap-control-setting\"}");
-    return;
-  }
-  const String enabled = server.arg("enabled");
-  const String mode = server.arg("mode");
-  const String delay = server.arg("delaySeconds");
-  const String allowManual = server.arg("allowManualDriving");
-  uint16_t seconds = 0u;
-  if ((enabled != "0" && enabled != "1") ||
-      (mode != "0" && mode != "1") ||
-      (allowManual != "0" && allowManual != "1") ||
-      !r79DelayTextParsePure(delay.c_str(), 10u, seconds) || seconds < 2u) {
-    server.send(400, "application/json", "{\"error\":\"invalid-ap-control-setting\"}");
-    return;
-  }
-  const R79ApGateConfigPure next = {enabled == "1", (uint8_t)(mode == "1"), (uint8_t)seconds, allowManual == "1"};
-  if (!r79ApControlApply(next)) {
-    server.send(503, "application/json", "{\"error\":\"ap-control-save-failed\"}");
-    return;
-  }
-  server.send(200, "application/json", r79ApControlStatsToJson());
-}
-
-static void httpR79Stats() { server.send(200, "application/json", r79StatsToJson()); }
-static void httpR79Update() {
-  if (server.hasArg("hw3Enabled")) {
-    // One scalar transaction; do not partially commit a mixed settings request.
-    if (server.hasArg("mode") || server.hasArg("bit18Mode") ||
-        server.hasArg("mode1TxWaitMode") || server.hasArg("mode1Reinject") ||
-        server.hasArg("mode1DelayMs") || server.hasArg("mode2Reinject") ||
-        server.hasArg("mode2DelayMs")) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"mixed-hw3-settings\"}");
-      return;
-    }
-    const String raw = server.arg("hw3Enabled");
-    if (raw != "0" && raw != "1") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"hw3Enabled-must-be-0-or-1\"}");
-      return;
-    }
-    if (raw == "1" && !activeProfileR79Hw3Supported()) {
-      server.send(409, "application/json", "{\"ok\":false,\"error\":\"hw3-unsupported-profile\"}");
-      return;
-    }
-    if (!r79Hw3Apply(raw == "1")) {
-      server.send(503, "application/json", "{\"ok\":false,\"error\":\"hw3-save-failed\"}");
-      return;
-    }
-    server.send(200, "application/json", r79StatsToJson());
-    return;
-  }
-  const bool hasMode = server.hasArg("mode");
-  const bool hasBit18 = server.hasArg("bit18Mode");
-  const bool hasMode1Wait = server.hasArg("mode1TxWaitMode");
-  const bool hasMode1Reinject = server.hasArg("mode1Reinject");
-  const bool hasMode1Delay = server.hasArg("mode1DelayMs");
-  const bool hasMode2Reinject = server.hasArg("mode2Reinject");
-  const bool hasMode2Delay = server.hasArg("mode2DelayMs");
-  if (!hasMode && !hasBit18 && !hasMode1Wait && !hasMode1Reinject && !hasMode1Delay &&
-      !hasMode2Reinject && !hasMode2Delay) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing-r79-setting\"}");
-    return;
-  }
-  uint8_t nextMode, nextBit18, nextMode1Wait;
-  bool nextMode1Reinject, nextMode2Reinject;
-  uint16_t nextMode1Delay, nextMode2Delay;
-  portENTER_CRITICAL(&r79LabMux);
-  nextMode = r79TransportMode;
-  nextBit18 = r79Bit18Policy;
-  nextMode1Wait = r79Mode1TxWaitMode;
-  nextMode1Reinject = r79Mode1ReinjectEnabled;
-  nextMode1Delay = r79Mode1DelayMs;
-  nextMode2Reinject = r79Mode2ReinjectEnabled;
-  nextMode2Delay = r79Mode2DelayMs;
-  portEXIT_CRITICAL(&r79LabMux);
-  if (hasMode) {
-    const String raw = server.arg("mode");
-    if (raw != "1" && raw != "2") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"mode-must-be-1-or-2\"}");
-      return;
-    }
-    nextMode = (uint8_t)raw.toInt();
-  }
-  if (hasBit18) {
-    const String raw = server.arg("bit18Mode");
-    if (raw != "0" && raw != "1") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"bit18Mode-must-be-0-or-1\"}");
-      return;
-    }
-    nextBit18 = (uint8_t)raw.toInt();
-  }
-  if (hasMode1Wait) {
-    const String raw = server.arg("mode1TxWaitMode");
-    if (raw != "0" && raw != "1") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"mode1TxWaitMode-must-be-0-or-1\"}");
-      return;
-    }
-    nextMode1Wait = (uint8_t)raw.toInt();
-  }
-  if (hasMode1Reinject) {
-    const String raw = server.arg("mode1Reinject");
-    if (raw != "0" && raw != "1" && raw != "false" && raw != "true") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid-mode1Reinject\"}");
-      return;
-    }
-    nextMode1Reinject = httpBoolValue(raw, HttpBoolPolicy::LegacyOneTrue);
-  }
-  if (hasMode1Delay) {
-    const String rawText = server.arg("mode1DelayMs");
-    uint16_t raw = 0u;
-    if (!r79DelayTextParsePure(
-            rawText.c_str(), R79_FIXED_QUIET_HARD_END_MS_PURE, raw)) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"mode1DelayMs-must-be-0-to-340\"}");
-      return;
-    }
-    nextMode1Delay = raw;
-  }
-  if (hasMode2Reinject) {
-    const String raw = server.arg("mode2Reinject");
-    if (raw != "0" && raw != "1" && raw != "false" && raw != "true") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid-mode2Reinject\"}");
-      return;
-    }
-    nextMode2Reinject = httpBoolValue(raw, HttpBoolPolicy::LegacyOneTrue);
-  }
-  if (hasMode2Delay) {
-    const String rawText = server.arg("mode2DelayMs");
-    uint16_t raw = 0u;
-    if (!r79DelayTextParsePure(
-            rawText.c_str(), R79_MODE2_DELAY_MAX_MS_PURE, raw)) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"mode2DelayMs-must-be-0-to-2000\"}");
-      return;
-    }
-    nextMode2Delay = raw;
-  }
-
-  uint8_t currentMode, currentBit18, currentMode1Wait;
-  bool currentMode1Reinject, currentMode2Reinject;
-  uint16_t currentMode1Delay, currentMode2Delay;
-  portENTER_CRITICAL(&r79LabMux);
-  currentMode = r79TransportMode;
-  currentBit18 = r79Bit18Policy;
-  currentMode1Wait = r79Mode1TxWaitMode;
-  currentMode1Reinject = r79Mode1ReinjectEnabled;
-  currentMode1Delay = r79Mode1DelayMs;
-  currentMode2Reinject = r79Mode2ReinjectEnabled;
-  currentMode2Delay = r79Mode2DelayMs;
-  portEXIT_CRITICAL(&r79LabMux);
-  const bool onlyMode1ReinjectChanged =
-      nextMode1Reinject != currentMode1Reinject &&
-      nextMode == currentMode && nextBit18 == currentBit18 &&
-      nextMode1Wait == currentMode1Wait &&
-      nextMode1Delay == currentMode1Delay &&
-      nextMode2Reinject == currentMode2Reinject &&
-      nextMode2Delay == currentMode2Delay;
-  const bool disablingMode1Reinject =
-      currentMode1Reinject && !nextMode1Reinject;
-
-  const R79CfgSnapshot next = {nextBit18, nextMode, nextMode1Wait,
-      nextMode1Reinject, nextMode1Delay, nextMode2Reinject, nextMode2Delay};
-  if (!r79CfgPersistCandidate(next)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
-  }
-  if (!onlyMode1ReinjectChanged) setCanTxAdministrativeHold(true);
-  portENTER_CRITICAL(&r79LabMux);
-  r79TransportMode = r79ModeSanitizePure(nextMode);
-  r79Bit18Policy = r79Bit18PolicySanitizePure(nextBit18);
-  r79Mode1TxWaitMode = r79Mode1WaitModeSanitizePure(nextMode1Wait);
-  r79Mode1ReinjectEnabled = nextMode1Reinject;
-  r79Mode1DelayMs = r79FixedQuietDelaySanitizePure(nextMode1Delay);
-  r79Mode2ReinjectEnabled = nextMode2Reinject;
-  r79Mode2DelayMs = r79Mode2DelaySanitizePure(nextMode2Delay);
-  r79FixedQuietState = {};
-  if (onlyMode1ReinjectChanged) {
-    if (disablingMode1Reinject &&
-        r79Mode1DisableCancelsRetryPure(
-            r79RetryPending, r79RetryOriginKind == R79LAB_TX_PERIODIC)) {
-      r79RetryPending = false;
-      r79RetryIndex = 0;
-      r79RetryOriginKind = R79LAB_TX_NONE;
-      r79RetryDueMs = 0;
-      r79RetryGeneration = 0u;
-    }
-  } else {
-    r79Mode2DelayedState = {};
-    r79RetryPending = false;
-    r79RetryIndex = 0;
-    r79RetryOriginKind = R79LAB_TX_NONE;
-    r79RetryDueMs = 0;
-    r79RetryGeneration = 0u;
-  }
-  portEXIT_CRITICAL(&r79LabMux);
-  if (disablingMode1Reinject)
-    canTxCancellationGenerationAdvance(&r79Mode1PostMux2Generation);
-
-  if (!onlyMode1ReinjectChanged) setCanTxAdministrativeHold(false);
-  server.send(200, "application/json", r79StatsToJson());
-}
-static void httpUlcStats() {
-  server.send(200, "application/json", ulcStatsToJson());
-}
-
-static void httpUlcUpdate() {
-  FeatureConfigMigrationPure before = featureConfigRuntimeSnapshot();
-  FeatureConfigMigrationPure next = before;
-  bool any = false;
-  if (server.hasArg("alcOff")) {
-    bool enabled;
-    if (!httpBoolArg("alcOff", enabled)) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid alcOff\"}"); return;
-    }
-    next.ulc.alcOffHighwayEnabled = enabled; any = true;
-  }
-  if (server.hasArg("blind")) {
-    const String arg = server.arg("blind");
-    if (arg == "stock") next.ulc.blindSpotMode = LAB3F8_STOCK;
-    else if (arg == "0" || arg == "1" || arg == "2") next.ulc.blindSpotMode = (uint8_t)arg.toInt();
-    else { server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid blind\"}"); return; }
-    any = true;
-  }
-  if (server.hasArg("ulcOff")) {
-    const String arg = server.arg("ulcOff");
-    if (arg == "stock") next.ulc.ulcOffHighwayMode = LAB3F8_STOCK;
-    else if (arg == "0" || arg == "1") next.ulc.ulcOffHighwayMode = (uint8_t)arg.toInt();
-    else { server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid ulcOff\"}"); return; }
-    any = true;
-  }
-  if (server.hasArg("confirm")) {
-    if (!httpBoolArg("confirm", next.ulc.confirmFreeEnabled)) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid confirm\"}"); return;
-    }
-    if (next.ulc.confirmFreeEnabled && !activeProfileUlcNoConfirmSupported()) {
-      server.send(409, "application/json", "{\"ok\":false,\"error\":\"Confirm-Free unsupported\"}"); return;
-    }
-    any = true;
-  }
-  if (server.hasArg("timing")) {
-    const String arg = server.arg("timing");
-    if (arg != "0" && arg != "1") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid timing\"}"); return;
-    }
-    next.ulc.confirmFreeTiming = (uint8_t)arg.toInt(); any = true;
-  }
-  if (!any) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"no setting supplied\"}"); return;
-  }
-
-  if (!ulcCfgPersistCandidate(next)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"NVS write failed\"}"); return;
-  }
-  portENTER_CRITICAL(&lab3f8Mux);
-  lab3f8AlcMode = next.ulc.alcOffHighwayEnabled ? LAB3F8_ALC_FORCE_ON : LAB3F8_ALC_STOCK;
-  lab3f8UlcBlindMode = next.ulc.blindSpotMode;
-  lab3f8UlcOffHighwayMode = next.ulc.ulcOffHighwayMode;
-  ulcNoConfirmEnabled = next.ulc.confirmFreeEnabled;
-  ulcNoConfirmTimingMode = next.ulc.confirmFreeTiming;
-  portEXIT_CRITICAL(&lab3f8Mux);
-
-  if (next.ulc.confirmFreeEnabled) {
-    portENTER_CRITICAL(&blinkAMux);
-    autoBlinkerClearPendingLocked();
-    oneShotTurn = STALK_IDLE; oneShotUntil = 0; oneShotReleaseAt = 0; activeTurn = STALK_IDLE;
-    portEXIT_CRITICAL(&blinkAMux);
-  }
-  server.send(200, "application/json", ulcStatsToJson());
-}
-
-static void httpAutoLaneChangeLabStats() {
-  if (!httpRequireLab()) return;
-  server.send(200, "application/json", ulcStatsToJson());
-}
-
 
 static void httpVisionControlStats() {
   server.send(200, "application/json", getVisionControlStatsJson());
@@ -4556,57 +3140,6 @@ static void httpVisionControlUpdate() {
 }
 
 
-static void httpAutoLaneChangeLabUpdate() {
-  if (!httpRequireLab()) return;
-  const bool hasEnabled = server.hasArg("enabled");
-  const bool hasBus = server.hasArg("bus");
-  if (!hasEnabled && !hasBus) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"enabled or bus required\"}"); return;
-  }
-  FeatureConfigMigrationPure before = featureConfigRuntimeSnapshot();
-  bool enabled = before.autoLaneChange.enabled;
-  uint8_t targetBus = before.autoLaneChange.bus;
-  if (hasEnabled && !httpBoolArg("enabled", enabled)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid enabled\"}"); return;
-  }
-  if (hasBus) {
-    const String arg = server.arg("bus");
-    if (arg != "1" && arg != "2" && arg != "3") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid bus\"}"); return;
-    }
-    targetBus = (uint8_t)arg.toInt();
-  }
-  FeatureConfigMigrationPure next = before;
-  next.autoLaneChange.enabled = enabled; next.autoLaneChange.bus = targetBus;
-  if (!autoLaneChangeLabCfgPersistCandidate(next)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"NVS write failed\"}"); return;
-  }
-  portENTER_CRITICAL(&autoLc293Mux);
-  uiAutoLaneChangeEnabled = enabled;
-  uiAutoLaneChangeTargetBus = targetBus;
-  portEXIT_CRITICAL(&autoLc293Mux);
-
-  server.send(200, "application/json", ulcStatsToJson());
-}
-
-static void httpAutoLaneChangeSettingsUpdate() {
-  bool enabled = false;
-  if (!server.hasArg("enabled") || !httpBoolArg("enabled", enabled)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"valid enabled required\"}"); return;
-  }
-  FeatureConfigMigrationPure next = featureConfigRuntimeSnapshot();
-  next.autoLaneChange.enabled = enabled;
-  next.autoLaneChange.bus = UI_AUTO_LC_BUS_B_PURE;
-  if (!autoLaneChangeLabCfgPersistCandidate(next)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"NVS write failed\"}"); return;
-  }
-  portENTER_CRITICAL(&autoLc293Mux);
-  uiAutoLaneChangeEnabled = enabled;
-  uiAutoLaneChangeTargetBus = UI_AUTO_LC_BUS_B_PURE;
-  portEXIT_CRITICAL(&autoLc293Mux);
-  server.send(200, "application/json", ulcStatsToJson());
-}
-
 static String countryOverrideStatsToJson() {
   const uint32_t now = (uint32_t)millis();
   uint8_t mode, mapMode, lastBus, lastPage, lastResult;
@@ -4631,16 +3164,6 @@ static String countryOverrideStatsToJson() {
   lastMs = countryOverrideLastMs;
   memcpy(lastRaw, countryOverrideLastRaw, sizeof(lastRaw));
   portEXIT_CRITICAL(&countryOverrideMux);
-
-  bool r79StockValid;
-  uint32_t r79StockMs, r79StockRx;
-  uint8_t r79StockRaw[8];
-  portENTER_CRITICAL(&r79LabMux);
-  r79StockValid = r79LabStockValid;
-  r79StockMs = r79LabLastStockMs;
-  r79StockRx = r79Lab3fdRx;
-  memcpy(r79StockRaw, r79LabLastStockRaw, sizeof(r79StockRaw));
-  portEXIT_CRITICAL(&r79LabMux);
 
   String s;
   s.reserve(820);
@@ -4674,14 +3197,7 @@ static String countryOverrideStatsToJson() {
   jw.i32("countryLastId", (int32_t)lastId);
   jw.i32("countryLastPage", lastValid && lastPage != 0xFFu ? (int32_t)lastPage : -1);
   jw.u32("countryLastAgeMs", !lastValid || lastMs == 0 ? 999999UL : (uint32_t)(now - lastMs));
-  jw.string("countryLastRaw", lastValid ? lab3f8RawHex(lastRaw, 8) : String());
-  jw.boolean("r79StockValid", r79StockValid);
-  jw.u32("r79StockBit19", r79StockValid ? ((r79StockRaw[2] >> 3) & 0x01u) : 0u);
-  jw.u32("r79StockBit47", r79StockValid ? ((r79StockRaw[5] >> 7) & 0x01u) : 0u);
-  jw.u32("r79StockAgeMs", !r79StockValid || r79StockMs == 0
-      ? 999999UL : (uint32_t)(now - r79StockMs));
-  jw.u32("r79StockRx", r79StockRx);
-  jw.string("r79StockRaw", r79StockValid ? lab3f8RawHex(r79StockRaw, 8) : String());
+  jw.string("countryLastRaw", lastValid ? canFrameHexArduino(lastRaw, 8) : String());
   jw.finish();
   return s;
 }
@@ -4718,118 +3234,6 @@ static void httpCountryOverrideUpdate() {
     server.send(503, "application/json", "{\"ok\":false,\"error\":\"settings save failed\"}"); return;
   }
   server.send(200, "application/json", countryOverrideStatsToJson());
-}
-
-static void httpBlinkAStats() {
-  server.send(200, "application/json", blinkAStatsToJson());
-}
-
-static void httpBlinkAEnable() {
-  if (!activeProfileAdvancedEapSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"Advanced EAP unavailable for current topology\"}");
-    return;
-  }
-  if (!setAutoBlinkerEnabled(true, true)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
-  }
-  server.send(200, "application/json", blinkAStatsToJson());
-}
-
-static void httpBlinkADisable() {
-  if (!setAutoBlinkerEnabled(false, true)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
-  }
-  server.send(200, "application/json", blinkAStatsToJson());
-}
-
-static void httpBlinkADelay() {
-  SummonCfgSnapshot next = summonCfgRuntimeSnapshot();
-  if (!activeProfileAdvancedEapSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"Advanced EAP unavailable for current topology\"}");
-    return;
-  }
-  int v = server.hasArg("ms") ? server.arg("ms").toInt() : (int)BLINKA_AUTO_DELAY_DEFAULT_MS;
-  v = constrain(v, 0, 30000);
-  next.delayMs = (uint32_t)v;
-  if (!summonCfgPersistCandidate(next)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
-  }
-  summonCfgRuntimeRestore(next);
-  server.send(200, "application/json", blinkAStatsToJson());
-}
-
-static void httpBlinkATiming() {
-  if (!activeProfileAdvancedEapSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"Advanced EAP unavailable for current topology\"}");
-    return;
-  }
-  const bool hasNoa = server.hasArg("noaStabilizationSeconds");
-  const bool hasPause = server.hasArg("cancelPauseSeconds");
-  if (!hasNoa && !hasPause) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"no timing setting supplied\"}");
-    return;
-  }
-
-  uint8_t previousNoa, nextNoa, nextPause;
-  portENTER_CRITICAL(&blinkAMux);
-  previousNoa = blinkANoaStabilizationSeconds;
-  nextNoa = previousNoa;
-  nextPause = blinkACancelPauseSeconds;
-  portEXIT_CRITICAL(&blinkAMux);
-  if (hasNoa) {
-    const int value = server.arg("noaStabilizationSeconds").toInt();
-    if (value < BLINKA_NOA_STABILIZE_MIN_S_PURE ||
-        value > BLINKA_NOA_STABILIZE_MAX_S_PURE) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"noaStabilizationSeconds must be 1..20\"}");
-      return;
-    }
-    nextNoa = (uint8_t)value;
-  }
-  if (hasPause) {
-    const int value = server.arg("cancelPauseSeconds").toInt();
-    if (value < BLINKA_CANCEL_PAUSE_MIN_S_PURE ||
-        value > BLINKA_CANCEL_PAUSE_MAX_S_PURE) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"cancelPauseSeconds must be 10..100\"}");
-      return;
-    }
-    nextPause = (uint8_t)value;
-  }
-
-  SummonCfgSnapshot next = summonCfgRuntimeSnapshot();
-  next.stabilize = nextNoa; next.pause = nextPause;
-  if (!summonCfgPersistCandidate(next)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
-  }
-  const uint32_t now = (uint32_t)millis();
-  portENTER_CRITICAL(&blinkAMux);
-  if (hasNoa && nextNoa != previousNoa)
-    autoBlinkerNoaReconfigurePure(autoBlinkerNoaSessionState, now, nextNoa);
-  blinkANoaStabilizationSeconds = nextNoa;
-  blinkACancelPauseSeconds = nextPause;
-  portEXIT_CRITICAL(&blinkAMux);
-  server.send(200, "application/json", blinkAStatsToJson());
-}
-
-static void httpBlinkATxMode() {
-  if (!server.hasArg("mode")) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing mode\"}");
-    return;
-  }
-  const String modeArg = server.arg("mode");
-  if (modeArg != "0" && modeArg != "1") {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid mode\"}");
-    return;
-  }
-  const uint8_t requested = (uint8_t)modeArg.toInt();
-  if (!blinkerTxModePersist(requested)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"NVS write failed\"}");
-    return;
-  }
-  if (!blinkerTxSetMode(requested)) {
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"runtime mode update failed\"}");
-    return;
-  }
-  server.send(200, "application/json", blinkAStatsToJson());
 }
 
 
@@ -4874,32 +3278,6 @@ static String homeFastSnapshotToJson() {
   const bool nagStoppedGate = nagPauseAtZeroBlocksPure(nagPauseZero, nagHomeCtx.vehicleSpeedValid, nagSpeedFresh, nagHomeCtx.vehicleSpeedRaw) || nagHumanPaused;
   const bool nagStopCarrierActive = nagModeHome == MODE_H && nagHumanPaused && nagStopBehaviorHome == H_STOP_STOCK_CARRIER;
 
-  bool blinkEnabled, blinkCancelPaused;
-  AutoBlinkerNoaPhasePure blinkNoaPhase;
-  uint32_t blinkNoaRemainingMs, blinkNoaExitRemainingMs;
-  portENTER_CRITICAL(&blinkAMux);
-  blinkEnabled = blinkAEnabled;
-  blinkNoaPhase = autoBlinkerNoaPhasePure(autoBlinkerNoaSessionState, now);
-  blinkNoaRemainingMs = autoBlinkerNoaRemainingMsPure(
-      autoBlinkerNoaSessionState, now);
-  blinkNoaExitRemainingMs = autoBlinkerNoaExitRemainingMsPure(
-      autoBlinkerNoaSessionState, now);
-  blinkCancelPaused = autoBlinkerPauseActivePure(
-      autoBlinkerCancelPauseState, now);
-  portEXIT_CRITICAL(&blinkAMux);
-  const bool noaActive = dasValid && noaRaw;
-
-  bool r79LastTxValidLocal;
-  uint32_t r79TxOkLocal, r79TxFailLocal, r79LastTxMsLocal;
-  portENTER_CRITICAL(&r79LabMux);
-  r79LastTxValidLocal = r79LabLastTxValid;
-  r79TxOkLocal = r79LabTxOk;
-  r79TxFailLocal = r79LabTxFail;
-  r79LastTxMsLocal = r79LabLastTxMs;
-  portEXIT_CRITICAL(&r79LabMux);
-  const R79RuntimeStatus r79RuntimeLocal = r79RuntimeStatusSnapshot(now);
-  const char *r79TxReasonLocal = r79RuntimeReasonNameForUi(r79RuntimeLocal);
-
   const CanTrafficUiSnapshot traffic = canTrafficUiSnapshot();
   twai_status_info_t twaiHome = {};
   const bool twaiHomeOk = twai_get_status_info(&twaiHome) == ESP_OK;
@@ -4914,15 +3292,8 @@ static String homeFastSnapshotToJson() {
   jw.boolean("apActive", dasValid && apActive);
   jw.i32("canAState", (int32_t)mcpState);
   jw.endObject();
-  jw.beginObject("blink");
-  jw.boolean("enabled", blinkEnabled);
-  jw.boolean("noaActive", noaActive);
-  jw.u32("noaSessionState", (uint32_t)blinkNoaPhase);
-  jw.string("noaSessionStateName",
-            autoBlinkerNoaSessionStateName(blinkNoaPhase));
-  jw.u32("noaStabilizationRemainingMs", blinkNoaRemainingMs);
-  jw.u32("noaExitRemainingMs", blinkNoaExitRemainingMs);
-  jw.boolean("cancelPaused", blinkCancelPaused);
+  jw.beginObject("ap");
+  jw.boolean("noaActive", dasValid && noaRaw);
   jw.boolean("dasStateValid", dasValid);
   jw.u32("dasState", dasState4);
   jw.boolean("displayStateValid", apDisplay.valid);
@@ -4941,88 +3312,28 @@ static String homeFastSnapshotToJson() {
   jw.boolean("twaiTrafficOnline", traffic.twaiOnline);
   jw.u32("twaiTrafficAgeMs", traffic.twaiAgeMs);
   jw.endObject();
-  jw.beginObject("r79");
-  jw.string("txState", r79RuntimeStateName(r79RuntimeLocal.state));
-  jw.u32("apWaitRemainingMs", r79RuntimeLocal.apGate.remainingMs);
-  jw.string("apGateReason", r79ApGateReasonName(r79RuntimeLocal.apGate.reason));
-  jw.string("txReason", r79TxReasonLocal);
-  jw.string("gearName", r79RuntimeLocal.gearValid ? r79GearName(r79RuntimeLocal.gearRaw) : "UNKNOWN");
-  jw.u32("dasState", r79RuntimeLocal.dasState4);
-  jw.boolean("dasStateValid", r79RuntimeLocal.dasValid);
-  jw.u32("txOk", r79TxOkLocal);
-  jw.u32("txFail", r79TxFailLocal);
-  jw.boolean("lastTxValid", r79LastTxValidLocal);
-  jw.u32("lastTxAgeMs", r79LastTxMsLocal ? now - r79LastTxMsLocal : 999999UL);
-  jw.endObject();
-  jw.finish();
-  return j;
-}
-
-static String homeSlowSnapshotToJson() {
-  bool blinkEnabled, tlssc;
-  uint32_t blinkDelayMsLocal;
-  portENTER_CRITICAL(&blinkAMux);
-  blinkEnabled = blinkAEnabled;
-  blinkDelayMsLocal = blinkADelayMs;
-  portEXIT_CRITICAL(&blinkAMux);
-  portENTER_CRITICAL(&stateMux); tlssc = tlsscEnabled; portEXIT_CRITICAL(&stateMux);
-
-  uint8_t r79Smart, alcModeLocal;
-  portENTER_CRITICAL(&r79LabMux); r79Smart = r79Bit18Policy; portEXIT_CRITICAL(&r79LabMux);
-  portENTER_CRITICAL(&lab3f8Mux); alcModeLocal = lab3f8AlcMode; portEXIT_CRITICAL(&lab3f8Mux);
-
-  String j; j.reserve(360);
-  JsonWriterArduino jw(j);
-  jw.beginObject("blink");
-  jw.boolean("enabled", blinkEnabled);
-  jw.u32("delayMs", blinkDelayMsLocal);
-  jw.endObject();
-  jw.beginObject("summon");
-  jw.boolean("tlssc", tlssc);
-  jw.endObject();
-  jw.beginObject("r79");
-  jw.u32("smartMode", r79Smart);
-  jw.endObject();
-  jw.beginObject("lab3f8");
-  jw.u32("alcMode", alcModeLocal);
-  jw.endObject();
   jw.finish();
   return j;
 }
 
 static String settingsLiteSnapshotToJson() {
-  bool blinkEnabled, tlssc, summonSession;
-  uint32_t blinkDelayMsLocal;
-  portENTER_CRITICAL(&blinkAMux);
-  blinkEnabled = blinkAEnabled;
-  blinkDelayMsLocal = blinkADelayMs;
-  portEXIT_CRITICAL(&blinkAMux);
-  portENTER_CRITICAL(&stateMux);
-  tlssc = tlsscEnabled;
-  summonSession = gateSummoning;
-  portEXIT_CRITICAL(&stateMux);
-
-  uint8_t alcModeLocal;
-  portENTER_CRITICAL(&lab3f8Mux); alcModeLocal = lab3f8AlcMode; portEXIT_CRITICAL(&lab3f8Mux);
-
-  String j; j.reserve(500);
+  String j; j.reserve(80);
   JsonWriterArduino jw(j);
   jw.beginObject("system");
   jw.string("fwVersion", FW_VERSION);
   jw.endObject();
-  jw.beginObject("blink");
-  jw.boolean("enabled", blinkEnabled);
-  jw.u32("delayMs", blinkDelayMsLocal);
-  jw.endObject();
-  jw.beginObject("summon");
-  jw.boolean("tlssc", tlssc);
-  jw.boolean("sessionActive", summonSession);
-  jw.endObject();
-  jw.beginObject("lab3f8");
-  jw.u32("alcMode", alcModeLocal);
-  jw.endObject();
   jw.finish();
   return j;
+}
+
+static const char *gearRawName(uint8_t raw) {
+  switch (raw) {
+    case TESLA_GEAR_P: return "P";
+    case TESLA_GEAR_R: return "R";
+    case TESLA_GEAR_N: return "N";
+    case TESLA_GEAR_D: return "D";
+    default: return "UNKNOWN";
+  }
 }
 
 static String labLiteSnapshotToJson() {
@@ -5035,17 +3346,18 @@ static String labLiteSnapshotToJson() {
   dasStateValid = dasAutopilotStateValid;
   dasLast = lastDASStatusMillis;
   portEXIT_CRITICAL(&stateMux);
-  const R79RuntimeStatus r79Runtime = r79RuntimeStatusSnapshot(now);
-  const char *r79TxReason = r79RuntimeReasonNameForUi(r79Runtime);
-  bool dmsNagEnabled, dmsStockValid, dmsTxValid;
-  uint8_t dmsStockBit43, dmsTxBit43;
+  uint8_t gearRaw = TESLA_GEAR_INVALID;
+  portENTER_CRITICAL(&stateMux);
+  const bool gearValid = summonFreshGearRawLocked(now, gearRaw);
+  portEXIT_CRITICAL(&stateMux);
+  bool dmsNagEnabled, dmsStockValidLocal, dmsTxValid;
+  uint8_t dmsStockBit43Local;
   dmsNagEnabled = driverMonitoringControlSnapshot();
-  portENTER_CRITICAL(&r79LabMux);
-  dmsStockValid = r79LabStockValid;
-  dmsTxValid = r79LabLastTxValid;
-  dmsStockBit43 = r79LabStockCabinCamera;
-  dmsTxBit43 = r79LabEffectiveCabinCamera;
-  portEXIT_CRITICAL(&r79LabMux);
+  portENTER_CRITICAL(&dmsMux);
+  dmsStockValidLocal = dmsStockValid;
+  dmsTxValid = dmsLastTxValid;
+  dmsStockBit43Local = dmsStockBit43;
+  portEXIT_CRITICAL(&dmsMux);
 
   ResearchCaptureLatest lane239 = {};
   ResearchCaptureLatest alc399 = {};
@@ -5064,29 +3376,21 @@ static String labLiteSnapshotToJson() {
 
   String j; j.reserve(680);
   JsonWriterArduino jw(j);
-  jw.beginObject("r79");
-  jw.string("txState", r79RuntimeStateName(r79Runtime.state));
-  jw.u32("apWaitRemainingMs", r79Runtime.apGate.remainingMs);
-  jw.string("apGateReason", r79ApGateReasonName(r79Runtime.apGate.reason));
-  jw.string("txReason", r79TxReason);
-  jw.boolean("txEnabled", r79Runtime.state == R79_TX_STATE_ACTIVE);
-  jw.boolean("manualSuppressed", r79Runtime.decision.manualSuppressed);
-  jw.u32("gearRaw", r79Runtime.gearRaw);
-  jw.string("gearName", r79Runtime.gearValid ? r79GearName(r79Runtime.gearRaw) : "UNKNOWN");
-  jw.u32("dasState", dasState4);
-  jw.boolean("dasStateValid", dasStateValid);
-  jw.u32("dasAgeMs", dasLast ? now - dasLast : 999999UL);
-  jw.endObject();
   jw.beginObject("dmsNag");
   jw.boolean("supported", activeProfileDmsNagSupported());
   jw.boolean("enabled", dmsNagEnabled);
-  jw.boolean("active", r79DmsControlActive());
-  jw.boolean("stockValid", dmsStockValid);
-  jw.u32("stockBit43", dmsStockBit43);
+  jw.boolean("active", dmsControlActive());
+  jw.boolean("stockValid", dmsStockValidLocal);
+  jw.u32("stockBit43", dmsStockBit43Local);
+  // A successful DMS clone always carries bit43 = 0.
   jw.boolean("txValid", dmsTxValid);
-  jw.u32("txBit43", dmsTxBit43);
+  jw.u32("txBit43", 0u);
   jw.endObject();
   jw.beginObject("alc");
+  jw.u32("dasState", dasState4);
+  jw.boolean("dasStateValid", dasStateValid);
+  jw.u32("dasAgeMs", dasLast ? now - dasLast : 999999UL);
+  jw.string("gearName", gearValid ? gearRawName(gearRaw) : "UNKNOWN");
   jw.boolean("alcValid", alcValid);
   jw.u32("alcRaw", alcRaw);
   jw.u32("alcAgeMs", alcAge);
@@ -5098,183 +3402,6 @@ static String labLiteSnapshotToJson() {
   jw.u32("rightLineUsageRaw", laneDecoded.valid ? laneDecoded.rightLineUsage : 255u);
   jw.u32("leftForkRaw", laneDecoded.valid ? laneDecoded.leftFork : 255u);
   jw.u32("rightForkRaw", laneDecoded.valid ? laneDecoded.rightFork : 255u);
-  jw.endObject();
-  jw.finish();
-  return j;
-}
-
-// Lightweight HOME snapshot. The HOME page is polled at 250/500/1000 ms,
-// so avoid building the full diagnostics payloads that are only needed inside
-// feature/detail panels. This keeps visible HOME behavior unchanged while
-// reducing transient String allocation, JSON serialization and Wi-Fi payload.
-static String homeSnapshotToJson() {
-  const uint32_t now = (uint32_t)millis();
-
-  // Shared vehicle/AP/Summon state in one short stateMux snapshot.
-  bool apActive, noaRaw, dasValid, parked, summon, aca, spr, tlssc;
-  uint8_t dasState4;
-  uint32_t sumTxOkLocal, sumTxFailLocal;
-  portENTER_CRITICAL(&stateMux);
-  apActive = gateAPActive;
-  noaRaw = gateNOAActive;
-  dasValid = dasAutopilotStateValid;
-  dasState4 = dasAutopilotState4;
-  parked = gateParked;
-  summon = gateSummoning;
-  aca = lastAca;
-  spr = sprSeen;
-  tlssc = tlsscEnabled;
-  sumTxOkLocal = sumTxOk;
-  sumTxFailLocal = sumTxFail;
-  portEXIT_CRITICAL(&stateMux);
-
-  // NAG HOME telemetry only.
-  NagContext nagHomeCtx;
-  portENTER_CRITICAL(&nagCtxMux); nagHomeCtx = nagCtx; portEXIT_CRITICAL(&nagCtxMux);
-  uint32_t nagTxOkLocal, nagTxFailLocal, nagLastTxLocal, nagMaxGapLocal;
-  portENTER_CRITICAL(&nagDiagMux);
-  nagTxOkLocal = nagTxOk; nagTxFailLocal = nagTxFail;
-  nagLastTxLocal = nagLastTxOkMs; nagMaxGapLocal = nagMaxTxGapMs;
-  portEXIT_CRITICAL(&nagDiagMux);
-  bool nagPauseZero;
-  uint8_t nagModeHome;
-  uint8_t nagStopBehaviorHome;
-  portENTER_CRITICAL(&nagCfgMux);
-  nagPauseZero = nagCfg.pauseAtZeroSpeed;
-  nagModeHome = nagCfg.mode;
-  nagStopBehaviorHome = nagModeHStopBehaviorValidPure(nagCfg.modeHStopBehavior)
-      ? nagCfg.modeHStopBehavior : nagModeHDefaultStopBehaviorPure();
-  portEXIT_CRITICAL(&nagCfgMux);
-  const uint32_t nagSpeedAge = nagHomeCtx.lastVehicleSpeedMs ? (uint32_t)(now - nagHomeCtx.lastVehicleSpeedMs) : 999999UL;
-  const bool nagSpeedFresh = nagHomeCtx.vehicleSpeedValid && nagHomeCtx.lastVehicleSpeedMs != 0 && nagSpeedAge <= NAG_SPEED_FRESH_MS;
-  bool nagHumanPaused = false;
-  if (nagModeHome == MODE_H) {
-    nagHumanPaused = modeHRuntimeSnapshot().base.phase == MH_PAUSED_STOPPED;
-  }
-  const bool nagStoppedGate = nagPauseAtZeroBlocksPure(nagPauseZero, nagHomeCtx.vehicleSpeedValid, nagSpeedFresh, nagHomeCtx.vehicleSpeedRaw) || nagHumanPaused;
-  const bool nagStopCarrierActive = nagModeHome == MODE_H && nagHumanPaused && nagStopBehaviorHome == H_STOP_STOCK_CARRIER;
-
-  // Auto Blinker HOME telemetry only.
-  bool blinkEnabled, blinkCancelPaused;
-  AutoBlinkerNoaPhasePure blinkNoaPhase;
-  uint32_t blinkDelayMsLocal, blinkRx249Local;
-  uint32_t blinkNoaRemainingMs, blinkNoaExitRemainingMs;
-  portENTER_CRITICAL(&blinkAMux);
-  blinkEnabled = blinkAEnabled;
-  blinkDelayMsLocal = blinkADelayMs;
-  blinkRx249Local = rx249;
-  blinkNoaPhase = autoBlinkerNoaPhasePure(autoBlinkerNoaSessionState, now);
-  blinkNoaRemainingMs = autoBlinkerNoaRemainingMsPure(
-      autoBlinkerNoaSessionState, now);
-  blinkNoaExitRemainingMs = autoBlinkerNoaExitRemainingMsPure(
-      autoBlinkerNoaSessionState, now);
-  blinkCancelPaused = autoBlinkerPauseActivePure(
-      autoBlinkerCancelPauseState, now);
-  portEXIT_CRITICAL(&blinkAMux);
-  const bool noaActive = dasValid && noaRaw;
-
-  // R79 HOME telemetry only.
-  uint8_t r79Smart;
-  bool r79LastTxValidLocal;
-  uint32_t r79TxOkLocal, r79TxFailLocal, r79LastTxMsLocal;
-  portENTER_CRITICAL(&r79LabMux);
-  r79Smart = r79Bit18Policy;
-  r79LastTxValidLocal = r79LabLastTxValid;
-  r79TxOkLocal = r79LabTxOk;
-  r79TxFailLocal = r79LabTxFail;
-  r79LastTxMsLocal = r79LabLastTxMs;
-  portEXIT_CRITICAL(&r79LabMux);
-  const R79RuntimeStatus r79RuntimeLocal = r79RuntimeStatusSnapshot(now);
-  const char *r79TxReasonLocal = r79RuntimeReasonNameForUi(r79RuntimeLocal);
-
-  uint8_t alcModeLocal;
-  portENTER_CRITICAL(&lab3f8Mux); alcModeLocal = lab3f8AlcMode; portEXIT_CRITICAL(&lab3f8Mux);
-
-  const CanTrafficUiSnapshot traffic = canTrafficUiSnapshot();
-  twai_status_info_t twaiHome = {};
-  const bool twaiHomeOk = twai_get_status_info(&twaiHome) == ESP_OK;
-
-  String j;
-  j.reserve(1550);
-  JsonWriterArduino jw(j);
-  jw.beginObject("nag");
-  jw.fixed("torque", (int32_t)nagRealTorqueCenti, 2u);
-  jw.u32("ho", nagRealHo);
-  jw.fixed("injNm", (int32_t)nagLastInjectedCenti, 2u);
-  jw.u32("injHo", nagLastInjectedHo);
-  jw.u32("rx", nagRxFrames);
-  jw.u32("txOk", nagTxOkLocal);
-  jw.u32("txFail", nagTxFailLocal);
-  jw.u32("lastTxAgeMs", nagLastTxLocal ? now - nagLastTxLocal : 999999UL);
-  jw.u32("maxTxGapMs", nagMaxGapLocal);
-  jw.boolean("stoppedGate", nagStoppedGate);
-  jw.boolean("stopCarrierActive", nagStopCarrierActive);
-  jw.boolean("apActive", dasValid && apActive);
-  jw.i32("canAState", (int32_t)mcpState);
-  jw.endObject();
-
-  jw.beginObject("blink");
-  jw.boolean("enabled", blinkEnabled);
-  jw.u32("delayMs", blinkDelayMsLocal);
-  jw.boolean("noaActive", noaActive);
-  jw.u32("noaSessionState", (uint32_t)blinkNoaPhase);
-  jw.string("noaSessionStateName",
-            autoBlinkerNoaSessionStateName(blinkNoaPhase));
-  jw.u32("noaStabilizationRemainingMs", blinkNoaRemainingMs);
-  jw.u32("noaExitRemainingMs", blinkNoaExitRemainingMs);
-  jw.boolean("cancelPaused", blinkCancelPaused);
-  jw.boolean("dasStateValid", dasValid);
-  jw.u32("dasState", dasState4);
-  jw.u32("rx249", blinkRx249Local);
-  jw.endObject();
-
-  jw.beginObject("summon");
-  jw.boolean("tlssc", tlssc);
-  jw.boolean("sessionActive", summon);
-  jw.boolean("loadSheddingActive", summon);
-  jw.boolean("parked", parked);
-  jw.boolean("aca", aca);
-  jw.boolean("spr", spr);
-  jw.u32("txQueueNow", twaiTxQueueNow);
-  jw.u32("txQueueMax", twaiTxQueueMax);
-  jw.u32("txOk", sumTxOkLocal);
-  jw.u32("txFail", sumTxFailLocal);
-  jw.i32("canState", twaiHomeOk ? (int32_t)twaiHome.state : -1);
-  jw.string("canStateName", twaiHomeOk ? twaiStateName(twaiHome.state) : "UNAVAILABLE");
-  jw.endObject();
-
-  jw.beginObject("cantraffic");
-  jw.boolean("mcpTrafficSeen", traffic.mcpSeen);
-  jw.boolean("mcpTrafficOnline", traffic.mcpOnline);
-  jw.u32("mcpTrafficAgeMs", traffic.mcpAgeMs);
-  jw.boolean("twaiTrafficSeen", traffic.twaiSeen);
-  jw.boolean("twaiTrafficOnline", traffic.twaiOnline);
-  jw.u32("twaiTrafficAgeMs", traffic.twaiAgeMs);
-  jw.endObject();
-
-  jw.beginObject("r79");
-  jw.u32("smartMode", r79Smart);
-  jw.string("txState", r79RuntimeStateName(r79RuntimeLocal.state));
-  jw.u32("apWaitRemainingMs", r79RuntimeLocal.apGate.remainingMs);
-  jw.string("apGateReason", r79ApGateReasonName(r79RuntimeLocal.apGate.reason));
-  jw.string("txReason", r79TxReasonLocal);
-  jw.boolean("txEnabled", r79RuntimeLocal.state == R79_TX_STATE_ACTIVE);
-  jw.boolean("manualSuppressed", r79RuntimeLocal.decision.manualSuppressed);
-  jw.u32("gearRaw", r79RuntimeLocal.gearRaw);
-  jw.string("gearName", r79RuntimeLocal.gearValid ? r79GearName(r79RuntimeLocal.gearRaw) : "UNKNOWN");
-  jw.u32("dasState", r79RuntimeLocal.dasState4);
-  jw.boolean("dasStateValid", r79RuntimeLocal.dasValid);
-  jw.boolean("summonSessionActive", r79RuntimeLocal.summonSessionActive);
-  jw.boolean("remoteStartupEvidence", r79RuntimeLocal.remoteStartupEvidence);
-  jw.boolean("manualLatchActive", r79RuntimeLocal.manualLatchActive);
-  jw.u32("txOk", r79TxOkLocal);
-  jw.u32("txFail", r79TxFailLocal);
-  jw.boolean("lastTxValid", r79LastTxValidLocal);
-  jw.u32("lastTxAgeMs", r79LastTxMsLocal ? now - r79LastTxMsLocal : 999999UL);
-  jw.endObject();
-
-  jw.beginObject("lab3f8");
-  jw.u32("alcMode", alcModeLocal);
   jw.endObject();
   jw.finish();
   return j;
@@ -5313,13 +3440,10 @@ struct SnapshotGroupSpec {
 
 static const SnapshotGroupSpec SNAPSHOT_GROUP_SPECS[] = {
   {"nag", nagStatsToJson},
-  {"blink", blinkAStatsToJson},
   {"das", dasTelemetryStatsToJson},
   {"summon", summonStatsToJson},
   {"system", systemStatsToJson},
   {"cantraffic", canTrafficStatsToJson},
-  {"ulc", ulcStatsToJson},
-  {"r79", r79StatsToJson},
   {"researchcapture", researchCaptureStatsToJson},
 };
 static constexpr size_t SNAPSHOT_GROUP_SPEC_COUNT = sizeof(SNAPSHOT_GROUP_SPECS) / sizeof(SNAPSHOT_GROUP_SPECS[0]);
@@ -5329,13 +3453,11 @@ static void httpSnapshot() {
   groups.reserve(80);
   groups = server.hasArg("groups") ? server.arg("groups") : "home";
   if (groups == "home-fast") {
-    const bool includeSlow = server.hasArg("slow") && server.arg("slow") == "1";
     server.sendHeader("Cache-Control", "no-store");
     server.setContentLength(CONTENT_LENGTH_UNKNOWN);
     server.send(200, "application/json", "");
     server.sendContent("{\"fast\":");
     server.sendContent(homeFastSnapshotToJson());
-    if (includeSlow) { server.sendContent(",\"slow\":"); server.sendContent(homeSlowSnapshotToJson()); }
     server.sendContent("}");
     server.sendContent("");
     return;
@@ -5355,15 +3477,9 @@ static void httpSnapshot() {
     server.send(200, "application/json", "{\"ok\":true}");
     return;
   }
-  if (groups == "home-lite") {
-    // Backward compatibility for cached v3.3b4 dashboards.
-    server.sendHeader("Cache-Control", "no-store");
-    server.send(200, "application/json", homeSnapshotToJson());
-    return;
-  }
-  if (groups == "home") groups = "nag,blink,summon,cantraffic,r79,lab3f8";
-  else if (groups == "lab") groups = "lab3f8,r79,researchcapture";
-  else if (groups == "settings") groups = "system,lab3f8";
+  if (groups == "home") groups = "nag,summon,cantraffic";
+  else if (groups == "lab") groups = "researchcapture";
+  else if (groups == "settings") groups = "system";
 
   server.sendHeader("Cache-Control", "no-store");
   server.setContentLength(CONTENT_LENGTH_UNKNOWN);
@@ -5407,86 +3523,13 @@ static bool resetRuntimeStats() {
   summonConfirmedGearTransitions = 0;
   portEXIT_CRITICAL(&stateMux);
 
-  portENTER_CRITICAL(&r79LabMux);
-  r79LabTxOk = 0;
-  r79LabTxFail = 0;
-  r79LabPeriodicTxOk = 0;
-  r79LabPeriodicTxFail = 0;
-  r79RetryScheduled = 0;
-  r79RetryTxOk = 0;
-  r79RetryTxFail = 0;
-  r79RetryExhausted = 0;
-  r79LastRetryMs = 0;
-  r79EmergencyQueueFlushCount = 0;
-  r79FlushTriggeredRetryOk = 0;
-  r79FlushTriggeredRetryFail = 0;
-  r79LabBit43Rx0 = 0;
-  r79LabBit43Rx1 = 0;
-  r79LabBit43Changes = 0;
-  r79DmsOnlyTxOk = 0;
-  r79DmsOnlyTxFail = 0;
-  r79DmsOnlyBlockedByR79 = 0;
-  r79QuietArmCount = 0;
-  r79QuietFireCount = 0;
-  r79QuietGuardSkip = 0;
-  r79FixedQuietState = {};
-  r79FastEchoAttempts = 0;
-  r79FastEchoTxOk = 0;
-  r79FastEchoTxFail = 0;
-  portEXIT_CRITICAL(&r79LabMux);
-
-  portENTER_CRITICAL(&blinkAMux);
-  rx249 = 0;
-  blkATxOk = 0;
-  blkATxFail = 0;
-  blinkerTxRequestCount = 0;
-  blinkerTxBlockedCount = 0;
-  blinkerTxLastDir = 0;
-  blinkerTxLastSource = BLINKER_TX_SOURCE_NONE_PURE;
-  blinkerTxLastResult = 0;
-  autoRetryCount = 0;
-  portEXIT_CRITICAL(&blinkAMux);
-  portENTER_CRITICAL(&driverWindowLabMux);
-  driverWindowLabRequests = 0;
-  driverWindowLabCompleted = 0;
-  driverWindowLabTxOk = 0;
-  driverWindowLabTxFail = 0;
-  driverWindowLabBlocked = 0;
-  driverWindowLabLastTxValid = false;
-  driverWindowLabLastTxMs = 0;
-  driverWindowLabLastResult = DRIVER_WINDOW_RESULT_IDLE;
-  memset(driverWindowLabLastTxRaw, 0, sizeof(driverWindowLabLastTxRaw));
-  portEXIT_CRITICAL(&driverWindowLabMux);
+  portENTER_CRITICAL(&dmsMux);
+  dmsTxOk = dmsTxFail = 0;
+  portEXIT_CRITICAL(&dmsMux);
   tsl9InputResetCounters();
+  portENTER_CRITICAL(&turnIntentMux);
   visualDebugRxCount = 0;
-
-  portENTER_CRITICAL(&lab3f8Mux);
-  lab3f8TxOk = 0;
-  lab3f8TxFail = 0;
-  lab3f8GateBlocked = 0;
-  ulcOffHighwayTxOk = ulcOffHighwayTxFail = ulcOffHighwayGateBlocked = 0;
-  ulcOffHighwayLastTxValid = false;
-  ulcOffHighwayLastTxMs = 0;
-  ulcNoConfirmTxOk = 0;
-  ulcNoConfirmTxFail = 0;
-  ulcNoConfirmTxBOk = ulcNoConfirmTxBFail = 0;
-  ulcNoConfirmGateBlocked = 0;
-  ulcNoConfirmGateBlockedB = 0;
-  ulcNoConfirmLastTxValid = false;
-  ulcNoConfirmLastTxMs = 0;
-  lab3f8CanBRx = 0;
-  lab3f8CanBValid = false;
-  lab3f8CanBLastMs = 0;
-  lab3f8CanBPeriodMs = 0;
-  portEXIT_CRITICAL(&lab3f8Mux);
-  portENTER_CRITICAL(&autoLc293Mux);
-  uiAutoLaneChangeRxA = uiAutoLaneChangeRxB = 0;
-  uiAutoLaneChangeTxAOk = uiAutoLaneChangeTxAFail = 0;
-  uiAutoLaneChangeTxBOk = uiAutoLaneChangeTxBFail = 0;
-  uiAutoLaneChangeGateBlockedA = uiAutoLaneChangeGateBlockedB = 0;
-  uiAutoLaneChangeLastTxValid = false;
-  uiAutoLaneChangeLastTxMs = 0;
-  portEXIT_CRITICAL(&autoLc293Mux);
+  portEXIT_CRITICAL(&turnIntentMux);
 
   portENTER_CRITICAL(&countryOverrideMux);
   countryOverrideRx238 = 0;
@@ -5498,11 +3541,6 @@ static bool resetRuntimeStats() {
   countryOverrideLastMs = 0;
   portEXIT_CRITICAL(&countryOverrideMux);
 
-
-  portENTER_CRITICAL(&roadContextMux);
-  tlsscHighwayGateBlockedCount = 0;
-  tlsscHighwayTransitions = 0;
-  portEXIT_CRITICAL(&roadContextMux);
 
   twaiReadQueueStatus();
   twaiTxQueueMax = twaiTxQueueNow;
@@ -5609,54 +3647,21 @@ static void webTask(void *arg) {
               httpDriverMonitoringControlConfig);
     server.on("/api/driver-monitoring/config", HTTP_POST,
               httpDriverMonitoringControlUpdate);
-    server.on("/api/continuous-ap/config", HTTP_GET, httpContinuousApControlConfig);
-    server.on("/api/continuous-ap/config", HTTP_POST, httpContinuousApControlUpdate);
     server.on("/api/isa-suppression/config", HTTP_GET,
               httpIsaSuppressionControlConfig);
     server.on("/api/isa-suppression/config", HTTP_POST,
               httpIsaSuppressionControlUpdate);
     server.on("/api/summon/stats", HTTP_GET, httpSummonStats);
-    server.on("/api/summon/tlssc-enable", HTTP_POST, httpSummonTlsscEnable);
-    server.on("/api/summon/tlssc-disable", HTTP_POST, httpSummonTlsscDisable);
-    server.on("/api/tlssc/force", HTTP_GET, httpTlsscForceStats);
-    server.on("/api/tlssc/force", HTTP_POST, httpTlsscForceUpdate);
-    server.on("/api/summon/tlssc-highway-gate", HTTP_POST, httpSummonTlsscHighwayGate);
-    server.on("/api/summon/tlssc-noa-block", HTTP_POST, httpSummonTlsscNoaBlock);
-    server.on("/api/blinkA/stats", HTTP_GET, httpBlinkAStats);
-    server.on("/api/blinkA/enable", HTTP_POST, httpBlinkAEnable);
-    server.on("/api/blinkA/disable", HTTP_POST, httpBlinkADisable);
-    server.on("/api/blinkA/delay", HTTP_POST, httpBlinkADelay);
-    server.on("/api/blinkA/timing", HTTP_POST, httpBlinkATiming);
-    server.on("/api/blinkA/tx-mode", HTTP_POST, httpBlinkATxMode);
-    server.on("/api/lab/driver-window/stats", HTTP_GET, httpDriverWindowLabStats);
-    server.on("/api/lab/driver-window/open", HTTP_POST, httpDriverWindowLabOpen);
     server.on("/api/features/lab", HTTP_POST, httpFeatureLab);
-    server.on("/api/lab/summon-heartbeat/stats", HTTP_GET, httpSummonHeartbeatOverrideStats);
-    server.on("/api/lab/summon-heartbeat/update", HTTP_POST, httpSummonHeartbeatOverrideUpdate);
     server.on("/api/features/status", HTTP_GET, httpFeatureStatus);
-    server.on("/api/features/ap-drive-profile", HTTP_POST, httpFeatureApDriveProfile);
-    server.on("/api/features/banned", HTTP_POST, httpFeatureBanned);
-    server.on("/api/features/tlssc-restore", HTTP_POST, httpFeatureTlsscRestore);
     server.on("/api/features/preheat", HTTP_POST, httpFeaturePreheat);
     server.on("/api/preheat/stats", HTTP_GET, httpPreheatStats);
     server.on("/api/preheat/set", HTTP_POST, httpPreheatSet);
     server.on("/api/das/stats", HTTP_GET, httpDasTelemetryStats);
-    server.on("/api/r79/stats", HTTP_GET, httpR79Stats);
-    server.on("/api/r79/update", HTTP_POST, httpR79Update);
-    server.on("/api/r79/ap-control/stats", HTTP_GET, httpR79ApControlStats);
-    server.on("/api/r79/ap-control/update", HTTP_POST, httpR79ApControlUpdate);
+    server.on("/api/turn/stats", HTTP_GET, httpTurnStats);
     server.on("/api/nag/h-profile/stats", HTTP_GET, httpNagHumanProfileStats);
     server.on("/api/nag/h-profile/update", HTTP_POST, httpNagHumanProfileUpdate);
     server.on("/api/nag/h-profile/reset", HTTP_POST, httpNagHumanProfileReset);
-    server.on("/api/ulc/stats", HTTP_GET, httpUlcStats);
-    server.on("/api/ulc/update", HTTP_POST, httpUlcUpdate);
-    server.on("/api/lab/service-mode/stats", HTTP_GET, httpServiceModeStats);
-    server.on("/api/lab/service-mode/send", HTTP_POST, httpServiceModeSend);
-    server.on("/api/lab/fsd/stats", HTTP_GET, httpFsdLabStats);
-    server.on("/api/lab/fsd/update", HTTP_POST, httpFsdLabUpdate);
-    server.on("/api/lab/auto-lane-change/stats", HTTP_GET, httpAutoLaneChangeLabStats);
-    server.on("/api/lab/auto-lane-change/update", HTTP_POST, httpAutoLaneChangeLabUpdate);
-    server.on("/api/auto-lane-change/update", HTTP_POST, httpAutoLaneChangeSettingsUpdate);
     server.on("/api/vision-control/stats", HTTP_GET, httpVisionControlStats);
     server.on("/api/vision-control/update", HTTP_POST, httpVisionControlUpdate);
     server.on("/api/lab/vision-control/stats", HTTP_GET, httpVisionControlStats);
@@ -5676,8 +3681,6 @@ static void webTask(void *arg) {
     server.on("/api/drivermonitor/start", HTTP_POST, httpDriverMonitorStart);
     server.on("/api/drivermonitor/reset", HTTP_POST, httpDriverMonitorReset);
     server.on("/api/drivermonitor/log.csv", HTTP_GET, httpDriverMonitorCsv);
-    server.on("/api/pedalmap/stats", HTTP_GET, httpPedalMapStats);
-    server.on("/api/pedalmap/set", HTTP_POST, httpPedalMapSet);
     server.on("/api/system/stats", HTTP_GET, httpSystemStats);
     server.on("/api/system/boot-capture.csv", HTTP_GET, httpBootCaptureCsv);
     server.on("/api/system/cana-tx.csv", HTTP_GET, httpCanATxTraceCsv);

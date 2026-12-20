@@ -51,10 +51,11 @@ class DriverMonitorContracts(unittest.TestCase):
             assert route in api, route
         dm_api = api[api.index('// ─── Universal Driver Monitoring Capture'):api.index('static void httpSystemStats()')]
         assert 'activeProfileIsYl()' not in dm_api
-        assert 'Driver_Monitoring_Capture.csv' in html
+        assert 'id="driverMonDownload"' in html and 'id="driverMonReset"' in html
         assert 'Driver Monitoring Capture · YL ONLY' not in html
-        assert 'ALL VEHICLES' in html
-        assert 'READ ONLY' in html
+        panel = html[html.index('id="panelLabDriverMonitor"'):]
+        panel = panel[:panel.index('</section>')]
+        assert '所有车辆' in panel and '只读' in panel  # ALL VEHICLES · READ ONLY
 
         # 0x389 interaction decoding is explicit and CSV carries raw + decoded state.
         for token in ['driverMonitorInteractionLevelPure', 'DRIVER_INTERACTING',
@@ -87,8 +88,9 @@ class DriverMonitorContracts(unittest.TestCase):
         assert 'Driver Monitoring Capture · YL ONLY' not in html
         assert 'YL ONLY · cabin/DMS CAN research' not in html
         assert 'Driver Monitoring Capture' in html
-        assert 'ALL VEHICLES' in html
-        assert 'READ ONLY' in html
+        panel = html[html.index('id="panelLabDriverMonitor"'):]
+        panel = panel[:panel.index('</section>')]
+        assert '所有车辆' in panel and '只读' in panel  # ALL VEHICLES · READ ONLY
 
         # CSV carries physical CAN side plus current profile bus-role name.
         assert 'physical_bus,bus_role' in api
@@ -101,8 +103,8 @@ class DriverMonitorContracts(unittest.TestCase):
 
         print('v3.6d9a2 Driver Monitoring all-profile contract OK')
 
-    def test_dms_nag_lab(self):
-        """Retained from test_v372_dms_nag_lab_static.py."""
+    def test_dms_standalone(self):
+        """Retained from test_v372_dms_nag_lab_static.py (R79 composition removed)."""
         from pathlib import Path
 
         ROOT = Path(__file__).resolve().parents[1]
@@ -112,15 +114,24 @@ class DriverMonitorContracts(unittest.TestCase):
         dash = (ROOT / "dashboard_source.html").read_text()
         core = (ROOT / "can_core.h").read_text().replace('#include "mode_h_runtime.h"', (ROOT / "mode_h_runtime.h").read_text())
 
-        assert '#include "r79_dms_composition_pure.h"' in ino
+        assert '#include "driver_monitoring_pure.h"' in ino
+        assert not (ROOT / "r79_dms_composition_pure.h").exists()
+        assert not (ROOT / "r79_dms_nag_lab_pure.h").exists()
         assert 'bool     dmsControlEnabled;' not in core
-        active = vl[vl.index('static bool r79DmsControlActive()'):vl.index('static inline bool r79DmsApplyFinal')]
+        active = vl[vl.index('static bool dmsControlActive()'):vl.index('static inline bool dmsApplyFinal')]
         assert 'driverMonitoringControlSnapshot()' in active
+        assert 'driverMonitoringDisablePolicyActivePure(' in active
+        assert 'nagApGateSnapshot(apValid, apActive)' in active
         assert 'nagCfg.' not in active
         assert 'labMenuEnabled' not in active
-        assert 'r79DmsApplyFinal(out.data)' in vl
+        assert 'r79' not in active.lower()
+        final = vl[vl.index('static inline bool dmsApplyFinal'):]
+        final = final[:final.index('\n}\n')]
+        assert 'driverMonitoringApplyOverlayPure(data, dmsControlActive())' in final
+        assert 'dmsApplyFinal(out.data)' in vl
         assert 'getBool("dms43", migrated)' in vl
         assert 'featureBoolPersist("dmsDisable", enabled)' in vl
+        assert 'p.putBool(key, enabled) > 0u' in vl
         assert 'hasArg("dmsControlEnabled")' not in web
         assert '/api/driver-monitoring/config' in web
         assert 'server.on("/api/lab/dms-nag' not in web
@@ -128,10 +139,11 @@ class DriverMonitorContracts(unittest.TestCase):
         assert 'id="driverMonitoringToggle"' in dash
         assert 'id="labDmsNagToggle"' not in dash
         assert 'Request cabin-camera monitoring off during Autopilot.' in dash
-        assert 'id="r79DmsBit43Value"' in dash
-        print('PASS standalone production DMS/R79 composition contract')
-
-        assert 'p.putBool(key, enabled) > 0u' in (ROOT / "vehicle_logic.h").read_text()
+        # lab-lite exposes the stock/TX bit43 evidence.
+        for key in ('jw.beginObject("dmsNag")', 'jw.u32("stockBit43", dmsStockBit43Local)',
+                    'jw.boolean("txValid", dmsTxValid)', 'jw.boolean("active", dmsControlActive())'):
+            assert key in web, key
+        print('PASS standalone production DMS contract')
 
     def test_dms_nag_profiles(self):
         """Retained from test_v372_dms_nag_profiles_static.py."""
@@ -143,22 +155,22 @@ class DriverMonitorContracts(unittest.TestCase):
         web = (ROOT / "web_api.h").read_text(encoding="utf-8")
         dash = (ROOT / "dashboard_source.html").read_text(encoding="utf-8")
 
-        assert "vehicleProfileDmsNagSupported" in vp
-        assert "return vehicleProfileEuUnlockSupported(id, topology);" in vp
+        supported = vp[vp.index("static inline bool vehicleProfileDmsNagSupported"):]
+        supported = supported[:supported.index("\n}\n")]
+        assert "return vehicleProfileTopologyValid(id, topology);" in supported
         assert "activeProfileDmsNagSupported" in vp
-        active = vl[vl.index('static bool r79DmsControlActive()'):vl.index('static inline bool r79DmsApplyFinal')]
+        active = vl[vl.index('static bool dmsControlActive()'):vl.index('static inline bool dmsApplyFinal')]
         assert "activeProfileDmsNagSupported()" in active
         assert "driverMonitoringControlSnapshot()" in active
         assert "nagCfg." not in active
         assert "labMenuEnabled" not in active
         assert 'jw.boolean("supported", activeProfileDmsNagSupported());' in web
-        assert 'jw.boolean("dmsNagSupported", activeProfileDmsNagSupported());' in web
         assert "YL ONLY" not in dash
         assert "Request cabin-camera monitoring off during Autopilot." in dash
         print("PASS standalone DMS profile capability contract")
 
-    def test_r79_dms_ownership(self):
-        """Retained from test_v390_r79_dms_ownership_contract.py."""
+    def test_dms_ownership(self):
+        """Retained from test_v390_r79_dms_ownership_contract.py (R79 owner removed)."""
         import pathlib
         import unittest
 
@@ -172,115 +184,49 @@ class DriverMonitorContracts(unittest.TestCase):
             return text[begin:finish]
 
 
-        class R79DmsOwnershipContract(unittest.TestCase):
+        class DmsOwnershipContract(unittest.TestCase):
             @classmethod
             def setUpClass(cls):
-                cls.ino = (ROOT / (ROOT.name + ".ino")).read_text()
+                cls.ino = next(ROOT.glob("*.ino")).read_text()
                 cls.core = (ROOT / "can_core.h").read_text().replace('#include "mode_h_runtime.h"', (ROOT / "mode_h_runtime.h").read_text())
                 cls.logic = (ROOT / "vehicle_logic.h").read_text()
+                cls.runtime = (ROOT / "can_runtime.h").read_text()
                 cls.api = (ROOT / "web_api.h").read_text()
 
             def test_dms_is_standalone_production_policy(self):
-                self.assertIn('#include "r79_dms_composition_pure.h"', self.ino)
+                self.assertIn('#include "driver_monitoring_pure.h"', self.ino)
                 self.assertNotIn("bool     dmsControlEnabled;", self.core)
                 self.assertIn('getBool("dms43", migrated)', self.logic)
                 self.assertIn('featureBoolPersist("dmsDisable", enabled)', self.logic)
-                active = block(self.logic, "static bool r79DmsControlActive()", "static inline bool r79DmsApplyFinal")
+                active = block(self.logic, "static bool dmsControlActive()", "static inline bool dmsApplyFinal")
                 self.assertNotIn("labMenuEnabled", active)
                 self.assertNotIn("nagCfg.", active)
                 self.assertIn("driverMonitoringControlSnapshot()", active)
                 self.assertIn("nagApGateSnapshot(apValid, apActive)", active)
                 self.assertIn("apValid, apActive", active)
 
-            def test_every_r79_mux1_creation_path_gets_final_overlay(self):
-                for start, end in [
-                    ("static esp_err_t r79ApGateTransmitGuarded", "static esp_err_t r79LabDirectTwaiTransmit"),
-                    ("static esp_err_t r79LabDirectTwaiTransmitGuarded", "static bool r79Mode1PostMux2GenerationCurrent"),
-                    ("static esp_err_t mux1DisplayTransmit", "static void mux1CancelPendingLocked"),
-                ]:
-                    self.assertIn("r79DmsApplyFinal", block(self.logic, start, end))
+            def test_every_mux1_creation_path_gets_final_overlay(self):
+                display = block(self.logic, "static esp_err_t mux1DisplayTransmit", "static void mux1CancelPendingLocked")
+                self.assertIn("dmsApplyFinal(out.data)", display)
+                self.assertIn("requireDms || dmsChanged", display)
 
-            def test_stock_generation_has_r79_first_single_owner(self):
-                process = block(self.logic, "static bool r79ProcessStockFrame", "static void r79Mode2Tick")
-                self.assertIn("r79Claimed", process)
-                self.assertIn("r79DmsStockDispositionPure", process)
-                self.assertIn("r79DmsOnlyTransmit", process)
-                dms_only = block(self.logic, "static bool r79DmsOnlyTransmit", "static bool r79ProcessStockFrame")
-                self.assertIn("mux1DisplayTransmit(&out, canTxEpochSnapshot(), CAN_TX_FRESH_VH, false,", dms_only)
-                self.assertNotIn("r79RetrySchedule", dms_only)
-                self.assertNotIn("r79LabRecordTxResult", dms_only)
+            def test_stock_mux1_has_single_dms_owner(self):
+                transmit = block(self.logic, "static bool dmsTransmit", "static void dmsObserveStock")
+                self.assertIn("readMuxID(src.data) != 1u", transmit)
+                self.assertIn("dmsControlActive()", transmit)
+                self.assertIn("getBit(out.data, DMS_ENABLE_CABIN_CAMERA_BIT_PURE)", transmit)
+                self.assertIn("mux1DisplayTransmit(&out, canTxEpochSnapshot(), CAN_TX_FRESH_VH, false,", transmit)
+                self.assertIn("(uint32_t)millis(), true);", transmit)
+                self.assertIn("mux1StockClaimed = dmsTransmit(f);", self.runtime)
+                self.assertIn("dmsObserveStock(f.data, f.data_length_code);", self.runtime)
+                self.assertIn("visionControlObserveStock(f, countryRxEpoch, mux1StockClaimed, stockRxMs);", self.runtime)
 
             def test_api_is_independent_of_nag_config(self):
                 self.assertIn('server.on("/api/driver-monitoring/config", HTTP_GET', self.api)
                 self.assertIn('server.on("/api/driver-monitoring/config", HTTP_POST', self.api)
                 self.assertNotIn('hasArg("dmsControlEnabled")', self.api)
 
-
-
-        assert 'p.putBool(key, enabled) > 0u' in (ROOT / "vehicle_logic.h").read_text()
-        run_contract_cases(self, [R79DmsOwnershipContract], expected=4)
-
-    def test_driver_window_runtime(self):
-        """Retained from test_v3913_driver_window_runtime_contract.py."""
-        from pathlib import Path
-
-        ROOT = Path(__file__).resolve().parents[1]
-        INO = (ROOT / (ROOT.name + ".ino")).read_text()
-        CORE = (ROOT / "can_core.h").read_text().replace('#include "mode_h_runtime.h"', (ROOT / "mode_h_runtime.h").read_text())
-        RUNTIME = (ROOT / "can_runtime.h").read_text()
-        LOGIC = (ROOT / "vehicle_logic.h").read_text()
-        WEB = (ROOT / "web_api.h").read_text()
-
-        assert '#include "driver_window_lab_pure.h"' in INO
-        assert "CAN_TX_TRACE_SOURCE_DRIVER_WINDOW_LAB" in CORE
-
-        assert "static void handleDriverWindowLab3C2CanB(" in LOGIC
-        profile_gate = LOGIC.split("static bool driverWindowLabProfileSupported()", 1)[1].split("\n}", 1)[0]
-        assert "driverWindowLabProfileSupportedPure" in profile_gate
-        assert "activeCanBIsChassis()" not in profile_gate
-        handler = LOGIC.split("static void handleDriverWindowLab3C2CanB(", 1)[1]
-        handler = handler.split("\n}\n", 1)[0]
-        assert "driverWindowLabConsumeStockPure" in handler
-        assert "CAN_TX_FRESH_VH" in handler
-        assert "CAN_TX_TRACE_SOURCE_DRIVER_WINDOW_LAB" in handler
-        assert "canTxTwaiTransmitWithMaskTaggedGuarded" in handler
-        assert "driverWindowLabArmContextSnapshot" in handler
-        assert "twai_transmit(" not in handler
-        assert "DRIVER_WINDOW_CONSUME_TX_FAILED" in handler
-        assert "driverWindowLabLastConsumeReason = DRIVER_WINDOW_CONSUME_TX_FAILED" in handler
-
-        case = RUNTIME.split("case VCLEFT_SWITCH_ID:", 1)[1].split("break;", 1)[0]
-        assert "activeProfileIsYl()" in case
-        assert "handleDriverWindowLab3C2CanB(f);" in case
-        assert "driverWindowLabResetRuntimeUnderTxBarrier();" in RUNTIME
-
-        assert "static void httpDriverWindowLabStats()" in WEB
-        assert "static void httpDriverWindowLabOpen()" in WEB
-        open_handler = WEB.split("static void httpDriverWindowLabOpen()", 1)[1]
-        open_handler = open_handler.split("\n}\n", 1)[0]
-        assert "driverWindowLabRequestOpen" in open_handler
-        assert "twai_transmit(" not in open_handler
-        assert "canTxTwaiTransmit" not in open_handler
-        assert 'server.on("/api/lab/driver-window/stats", HTTP_GET, httpDriverWindowLabStats);' in WEB
-        assert 'server.on("/api/lab/driver-window/open", HTTP_POST, httpDriverWindowLabOpen);' in WEB
-        assert "driverWindowLabResetRuntime();" in WEB.split("static void httpFeatureLab()", 1)[1].split("static void httpFeatureDoorCancel", 1)[0]
-        assert "canTxCancellationGenerationAdvance" in LOGIC
-        assert "driverWindowLabServiceTick();" in RUNTIME
-        assert "driverWindowLabResetRuntimeUnderTxBarrier();" in RUNTIME
-        assert "driverWindowLabLastResult" in LOGIC
-        assert "DRIVER_WINDOW_RESULT_COMPLETED" in LOGIC
-        stats = WEB.split("static String driverWindowLabStatsToJson()", 1)[1].split("static void httpDriverWindowLabStats", 1)[0]
-        assert "driverWindowLabLastResult" in stats
-        assert "completed != 0u" not in stats
-
-        for field in (
-            '"supported"', '"available"', '"pending"', '"stockAgeMs"',
-            '"requests"', '"completed"', '"txOk"', '"txFail"',
-            '"blocked"', '"lastResult"', '"stockRaw"', '"lastTxRaw"'
-        ):
-            assert field in WEB
-
-        print("PASS v3.29.1 driver-window LAB runtime/API contract")
+        run_contract_cases(self, [DmsOwnershipContract], expected=4)
 
 
 if __name__ == "__main__":

@@ -36,6 +36,8 @@ class ModeHContracts(unittest.TestCase):
         for name, digest in ORACLE_SHA256.items():
             assert hashlib.sha256((ROOT / "tests/fixtures/mode_h_legacy" / name).read_bytes()).hexdigest() == digest, name
         for path in ROOT.glob("*.h"):
+            if path.name in legacy:
+                continue  # leftover legacy copies at repo root; only production headers must not include them
             text = path.read_text()
             assert "fixtures/mode_h_legacy" not in text, path.name
             assert not any('#include "' + name + '"' in text for name in legacy), path.name
@@ -139,7 +141,6 @@ class ModeHContracts(unittest.TestCase):
             assert retired not in v2, retired
 
         # b19 production work remains present.
-        assert 'id="apDriveProfileSettingsRow"' in dash
         assert 'body.t2-2027 .quickMini .toggle' in dash
 
         print('PASS v3.6b20 static contract')
@@ -155,7 +156,6 @@ class ModeHContracts(unittest.TestCase):
         vehicle = (root / 'vehicle_logic.h').read_text(encoding='utf-8')
         web = (root / 'web_api.h').read_text(encoding='utf-8')
         dash = (root / 'dashboard_source.html').read_text(encoding='utf-8')
-        fixed = (root / 'r79_fixed_policy_pure.h').read_text(encoding='utf-8')
 
         assert 'H_VARIANT_REV3' not in variant
         assert '#include "mode_h_pure.h"' in ino
@@ -164,18 +164,12 @@ class ModeHContracts(unittest.TestCase):
         assert 'hoOverrideValid' in core and 'hoLevel' in core
         assert 'txf.data[4] = (uint8_t)((txf.data[4] & 0x3Fu)' in core
 
-        assert 'R79_FIXED_FAST_WAIT_MS_PURE = 2u' in fixed
-        assert 'R79_FIXED_QUIET_DELAY_MS_PURE = 150u' in fixed
-        assert 'r79FixedFastEcho' in vehicle and 'r79FixedTick' in vehicle
-        assert '/api/r79/stats' in web and '/api/r79/update' in web
-        assert 'R79 Status' in dash and 'Read-only production status' in dash
-
         assert 'modeHRev3' not in dash
         assert 'humanV3Direction' not in dash
         assert 'humanV3HoPolicy' not in dash
         assert 'humanV3Ho1Nm' not in dash
         assert 'humanV3Ho2Nm' not in dash
-        print('v3.7 Rev.3 / fixed R79 contract OK')
+        print('v3.7 Rev.3 Mode H hands-on contract OK')
 
     def test_defaults(self):
         """Retained from test_v36d4_defaults_static.py."""
@@ -186,13 +180,8 @@ class ModeHContracts(unittest.TestCase):
         logic = (root / 'vehicle_logic.h').read_text(errors='ignore')
         core = (root / 'can_core.h').read_text(errors='ignore').replace('#include "mode_h_runtime.h"', (root / "mode_h_runtime.h").read_text())
         v3 = (root / 'tests/fixtures/mode_h_legacy/nag_human_v3_pure.h').read_text(errors='ignore')
-        fixed = (root / 'r79_fixed_policy_pure.h').read_text(errors='ignore')
         dash = (root / 'dashboard_source.html').read_text(errors='ignore')
 
-        assert 'R79_FIXED_FAST_WAIT_MS_PURE = 2u' in fixed
-        assert 'R79_FIXED_QUIET_DELAY_MS_PURE = 150u' in fixed
-        assert 'R79_BIT18_DEFAULT_PURE = R79_BIT18_STOCK_PURE' in fixed
-        assert 'r79FixedFastEcho' in logic and 'r79FixedTick' in logic
         assert 'static volatile uint8_t nagHumanVariant = nagModeHDefaultVariantPure();' in core
         assert 'reader.getUChar("hv", nagModeHDefaultVariantPure())' in core
         for token in ['c.base.peakMaxRaw = 210u', 'c.base.waitMaxMs = 2500u',
@@ -200,7 +189,6 @@ class ModeHContracts(unittest.TestCase):
                       'H3_CARRIER_FOLLOW_STOCK', 'H3_HO_TIERED_1_2']:
             assert token in v3, token
         assert 'Mode H' in dash
-        assert 'R79 Status' in dash
         print('PASS v3.8 fixed defaults static')
 
     def test_mode_h_stop_carrier(self):

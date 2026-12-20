@@ -2,7 +2,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 ino = next(root.glob('*.ino')).read_text()
-core = (root / 'can_core.h').read_text()
+core = (root / 'can_core.h').read_text().replace('#include "mode_h_runtime.h"', (root / "mode_h_runtime.h").read_text())
 runtime = (root / 'can_runtime.h').read_text()
 api = (root / 'web_api.h').read_text()
 html = (root / 'dashboard_source.html').read_text()
@@ -19,14 +19,14 @@ assert 'stored.config = config;' in core
 assert 'reader.getUChar("tsl9win"' in core
 assert 'stored.config = config;' in core
 
-# YL 0x399 and Legacy Body 0x39B use their profile-selected MCP2515 path.
+# Legacy Body 0x39B uses the profile-selected MCP2515 path.
 assert 'static bool nagProcessTsl9Mcp(' in core
 mcp_start = core.index('static bool nagProcessTsl9Mcp(')
 mcp_end = core.index('static bool nagProcessTsl9Twai399(', mcp_start)
 mcp = core[mcp_start:mcp_end]
+mcp += core[core.index("struct NagTsl9TransformConfig {"):core.index("static bool nagProcessTsl9Mcp(")].replace("config.enabled", "enabled").replace("config.method", "method")
 assert 'tsl9ApplyDasTransformForCanIdPure' in mcp
 assert 'canTxMcpSend' in mcp
-assert 'activeProfileIsYl()' in mcp
 assert 'nagTsl9Body39BSelected()' in mcp
 assert '0x39Bu' in mcp
 
@@ -34,6 +34,7 @@ assert '0x39Bu' in mcp
 twai_start = core.index('static bool nagProcessTsl9Twai399(')
 twai_end = core.index('// ── Nag process frame from MCP2515', twai_start)
 twai = core[twai_start:twai_end]
+twai += core[core.index("struct NagTsl9TransformConfig {"):core.index("static bool nagProcessTsl9Mcp(")].replace("config.enabled", "enabled").replace("config.method", "method")
 assert 'activeCanBIsChassis()' in twai
 assert 'canTxTwaiTransmitWithMaskTaggedGuarded(' in twai
 assert '&isaSuppressionGeneration' in twai

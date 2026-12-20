@@ -6,8 +6,8 @@ for token in ["panelLabLaneGraph", "panelLabParkedInjection", "panelLabCanARx", 
     assert token not in html, f"removed LAB feature remains: {token}"
 for route in ["/api/lab/lane-graph/", "/api/lab/parked-injection/", "/api/lab/can-a-rx/", "/api/lab/ulc-monitor/"]:
     assert route not in api, f"removed LAB API remains: {route}"
-assert 'id="labUlcBlind"' in html and 'server.hasArg("blind")' in api
+assert 'id="labUlcBlind"' not in html and 'server.hasArg("blind")' not in api
 assert 'id="panelLabVisionControl"' not in html
 assert 'id="panelVisionControl"' in html
 assert 'data-panel="panelVisionControl"' in html
-print("PASS removed LAB surfaces and preserved blind-spot injection / production Visual Speed Control")
+print("PASS removed LAB surfaces (incl. ULC blind-spot injection) and production Visual Speed Control")

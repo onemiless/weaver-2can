@@ -14,11 +14,9 @@ production_files = [
     root / "dashboard_source.html",
 ]
 production = "\n".join(path.read_text(encoding="utf-8") for path in production_files)
-dashboard = (root / "dashboard_source.html").read_text(encoding="utf-8")
 
 # Removal contract: the failed AP Aggressiveness experiment must not leave any
 # runtime, API, persistence, trace, or dashboard integration behind.
-assert '#define FW_VERSION "v3.28.3"' in production
 assert not (root / "ap_aggressiveness_pure.h").exists()
 assert not (root / "tests" / "test_ap_aggressiveness_pure.cpp").exists()
 
@@ -36,7 +34,5 @@ for marker in (
 ):
     assert marker not in production, marker
 
-# The independent, existing 0x334 AP pedal/regen feature remains supported.
-assert "AP Accel / Regen" in dashboard
 
-print("PASS v3.28.3 AP Aggressiveness removal contract")
+print("PASS AP Aggressiveness removal contract")

@@ -9,10 +9,11 @@ for name in ('lane_graph_pure.h', 'parked_injection_pure.h', 'can3fd_timing_pure
 logic = (ROOT / 'vehicle_logic.h').read_text()
 assert '"canARxMode"' not in logic, 'legacy saved settings must not control receive scheduling'
 runtime = (ROOT / 'can_runtime.h').read_text()
-assert 'MCP_PREFETCH_CAPACITY = 1' in runtime
+assert 'MCP_PREFETCH_CAPACITY = canARxReadBatchBudgetPure()' in runtime
 assert 'canARxReadBatchBudgetPure()' in runtime
 # Normal BUS-OFF diagnostics and policy counters are independent of retired panels.
 for token in ('canTwaiErrorAlertWindow', 'canBTraceFreezeBusOff', 'canBusOffPersistenceMarkDirty'):
     assert token in text, token
-for token in ('lab3f8UlcBlindMode', 'uiUlcBlindSpotConfig', 'lab3f8TxOk', 'lab3f8TxFail'):
-    assert token in logic, token
+rx_policy = (ROOT / 'runtime_gate_pure.h').read_text()
+assert 'CAN_A_RX_IMMEDIATE = 1u' in rx_policy
+assert 'return CAN_A_RX_IMMEDIATE;' in rx_policy

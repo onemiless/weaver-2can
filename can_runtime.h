@@ -39,8 +39,7 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
 
   portENTER_CRITICAL(&stateMux);
   if (inv.invalidateDas || inv.invalidateTemplate) {
-    r79ApGateSession = {};
-    __atomic_add_fetch(&r79ApGateGeneration, 1u, __ATOMIC_ACQ_REL);
+    __atomic_add_fetch(&mux1DisplayGeneration, 1u, __ATOMIC_ACQ_REL);
   }
   if (inv.invalidateDas) {
     gateAPActive = false;
@@ -52,8 +51,7 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
     lastDASStatusMillis = 0;
   }
   if (inv.invalidateGear) {
-    // Recovery clears fresh gear evidence. v3.6 R79 remains default-on until
-    // a new valid D/R + manual state positively proves manual driving.
+    // Recovery clears fresh gear evidence.
     gateParked = true;
     lastAca = false;
     acaValid = false;
@@ -77,12 +75,8 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
   if (inv.invalidateGear || inv.invalidateSpr) {
     gateSummoning = false;
   }
-  if (inv.invalidateGear || inv.invalidateDas) {
-    // Recovery of the signals that prove manual driving fails R79 back ON.
-    r79ManualSuppression = {};
-  }
-  // Keep Summon monitor and the R79 manual latch coherent after source reset.
-  refreshSummonDerivedStateLocked(now, barrierLocked);
+  // Keep the Summon monitor coherent after source reset.
+  refreshSummonDerivedStateLocked(now);
   portEXIT_CRITICAL(&stateMux);
 
   if (inv.invalidateDas) {
@@ -92,93 +86,17 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
   }
 
   if (inv.invalidateTemplate) {
-    portENTER_CRITICAL(&r79LabMux);
-    r79LabStockValid = false;
-    r79LabLastStockMs = 0;
-    r79FixedQuietState = {};
-    r79Mode2DelayedState = {};
-    r79RetryPending = false;
-    r79RetryIndex = 0;
-    r79RetryOriginKind = R79LAB_TX_NONE;
-    r79RetryDueMs = 0;
-    r79RetryGeneration = 0u;
-    r79LabLastTxValid = false;
-    memset(r79LabLastStockRaw, 0, sizeof(r79LabLastStockRaw));
-    portEXIT_CRITICAL(&r79LabMux);
+    portENTER_CRITICAL(&dmsMux);
+    dmsStockValid = false;
+    dmsLastTxValid = false;
+    portEXIT_CRITICAL(&dmsMux);
   }
+  turnIntentReset();
   // Keep an owned CENTER cleanup pending across controller recovery. The
   // scheduler will retry only after a fresh route-local MUX1 template arrives.
   tsl9InputRequestCancel(TSL9_INPUT_FAILURE_CAN_UNAVAILABLE_PURE, true);
-  continuousApResetForEpoch(barrierLocked ? canTxBarrierState.epoch : 0u);
-  driverWindowLabResetRuntimeUnderTxBarrier();
-  summonHeartbeatOverrideResetUnderTxBarrier();
   preheatRuntimeResetUnderTxBarrier();
 
-  // These transient feature requests are inexpensive to restart and are cleared
-  // at either controller recovery so they cannot cross a changed CAN epoch.
-  portENTER_CRITICAL(&blinkAMux);
-  autoBlinkerNoaSessionResetPure(autoBlinkerNoaSessionState);
-  autoBlinkerCancelPauseResetPure(autoBlinkerCancelPauseState);
-  autoBlinkerClearPendingLocked();
-  oneShotTurn = STALK_IDLE;
-  oneShotDirect = false;
-  oneShotSource = BLINKER_TX_SOURCE_NONE_PURE;
-  oneShotUntil = 0;
-  oneShotReleaseAt = 0;
-  blinkerTxRequestState = {};
-  activeTurn = STALK_IDLE;
-  lastReqDir = 0;
-  autoRequestLastSeenMs = 0;
-  autoRetryCount = 0;
-  visualBehaviorType = 0;
-  visualDebugLastMs = 0;
-  seen249 = false;
-  realDlc = 0;
-  cksumSelfTest = false;
-  memset(realRaw249, 0, sizeof(realRaw249));
-  portEXIT_CRITICAL(&blinkAMux);
-
-  portENTER_CRITICAL(&ulcSnoozeMux);
-  ulcSnoozePending = false;
-  ulcSnoozeExpireMs = 0;
-  portEXIT_CRITICAL(&ulcSnoozeMux);
-
-  portENTER_CRITICAL(&pedalMapMux);
-  pedalMapStockValid = false;
-  pedalMapStockDataValid = false;
-  pedalMapStockRaw = PEDAL_MAP_RAW_STOCK;
-  pedalMapStockMs = 0;
-  memset(pedalMapStockData, 0, sizeof(pedalMapStockData));
-  // Keep the user-selected drive-session target across a transient CAN
-  // recovery. The next fresh 0x334 re-establishes the template; confirmed
-  // Park, explicit STOCK, or reboot owns session release.
-  portEXIT_CRITICAL(&pedalMapMux);
-
-  if ((invalidatedBusMask & SUMMON_BUS_A) != 0) {
-    portENTER_CRITICAL(&autoLc293Mux);
-    uiAutoLaneChangeStockAValid = false;
-    uiAutoLaneChangeStockAMs = 0;
-    portEXIT_CRITICAL(&autoLc293Mux);
-  }
-  if ((invalidatedBusMask & SUMMON_BUS_B) != 0) {
-    portENTER_CRITICAL(&autoLc293Mux);
-    uiAutoLaneChangeStockBValid = false;
-    uiAutoLaneChangeStockBMs = 0;
-    portEXIT_CRITICAL(&autoLc293Mux);
-  }
-  if ((invalidatedBusMask & SUMMON_BUS_B) != 0) {
-    portENTER_CRITICAL(&lab3f8Mux);
-    uiDriverAssistLastRxMs = 0;
-    uiUlcBlindSpotConfig = 0;
-    uiAlcOffHighwayEnable = false;
-    portEXIT_CRITICAL(&lab3f8Mux);
-  }
-
-  if ((invalidatedBusMask & SUMMON_BUS_B) != 0) {
-    portENTER_CRITICAL(&fsdLabMux);
-    fsdLabSignals[0].stockValid = fsdLabSignals[1].stockValid = false;
-    portEXIT_CRITICAL(&fsdLabMux);
-  }
   if (barrierLocked) xSemaphoreGive(canTxBarrierMutex);
 }
 
@@ -429,13 +347,10 @@ static void canTaskMcp(void* arg) {
       // 11-bit DATA frames. Aggregate telemetry still counts rejected frames.
       if ((rxf.can_id & 0xC0000000UL) != 0) continue;
       const uint16_t partyId = (uint16_t)(rxf.can_id & 0x7FF);
-      continuousApObserveStock(0, partyId, rxf.data, rxf.can_dlc, countryRxEpoch, prefetchedRxMs[bi]);
       canTxMarkFresh(CAN_TX_FRESH_PARTY); // physical CAN A fresh in this recovery epoch
       bootCaptureObservePartyFrame(partyId, rxf.can_dlc, rxf.data);
       researchCaptureObserveParty(partyId, rxf.can_dlc, rxf.data);
       driverMonitorCaptureObserve(DRIVER_MONITOR_BUS_A, partyId, rxf.can_dlc, rxf.data);
-      if (partyId == UI_CHASSIS_CONTROL_ID && rxf.can_dlc >= 8)
-        uiAutoLaneChangeObserveAndInjectCanA(rxf);
       if (partyId == 0x7FF && rxf.can_dlc == 8)
         countryOverrideObserve7ffCanA(rxf, countryRxEpoch);
       if (partyId == 0x238 && rxf.can_dlc == 8)
@@ -446,15 +361,11 @@ static void canTaskMcp(void* arg) {
         // Party CAN on CAN A: Nag Killer is topology-gated.
         nagProcessMcpFrame(rxf);
       } else if (activeCanAIsBody()) {
-        // Standard 3/Y Body CAN: physical turn controls.
+        // Standard 3/Y Body CAN: scroll-wheel input for Nag Killer.
         if (nagTsl9Body39BSelected())
           (void)nagProcessTsl9Mcp(rxf);
-        if (partyId == UI_POWERTRAIN_ID && rxf.can_dlc == 8 && activeProfilePedalMapSupported())
-          handlePedalMap334OnCanA(rxf);
-        if (partyId == LEFTSTALK_ID && rxf.can_dlc >= 3 && activeTurnSignalVariant == TURN_SIGNAL_STALK)
-          handle249OnCanA(rxf.data, rxf.can_dlc);
-        if (partyId == VCLEFT_SWITCH_ID && rxf.can_dlc >= 8 && activeTurnSignalVariant == TURN_SIGNAL_STALKLESS)
-          handle3C2OnCanA(rxf);
+        if (partyId == LEFTSTALK_ID)
+          turnIntentObserve249(rxf.data, rxf.can_dlc);
         if (partyId == VCLEFT_SWITCH_ID && rxf.can_dlc >= 8 &&
             activeProfileTsl9InputOnBodyCanA()) {
           tsl9InputObserveCanA(rxf);
@@ -471,7 +382,6 @@ static void canTaskMcp(void* arg) {
     canTaskDiagnosticsEnterStagePure(canTaskMcpDiagnostics,
                                      CAN_TASK_STAGE_SERVICE,
                                      (uint32_t)millis());
-    continuousApService(ContApRoute::BodyA);
     tsl9InputServiceCanA();
 
     // ── STATUS CHECK / RECOVERY (1 Hz) ──
@@ -568,25 +478,16 @@ static void canTaskTwai(void* arg) {
     while (rxBudget < TWAI_RX_DRAIN_BUDGET && rxResult == ESP_OK) {
       rxBudget++;
       if (!f.extd && !f.rtr) canTxMarkFresh(CAN_TX_FRESH_VH);
-      if (activeCanBIsChassis() && !f.extd && !f.rtr && f.identifier == 0x331) {
-        tlsscRestoreBootHoldObserveReal(f.data_length_code, f.data);
-        doInjectTlsscRestore(f);
-      }
       canTaskDiagnosticsEnterStagePure(canTaskTwaiDiagnostics,
                                        CAN_TASK_STAGE_PROCESS,
                                        (uint32_t)millis());
-      // v3.6d2 R79 fast path: this is deliberately before millis(), RX-gap
-      // accounting, capture, and normal decoding. Preserve the existing d1
-      // fail-open/manual-latch authorization policy inside the fast function.
-      if (!f.extd && !f.rtr)
-        continuousApObserveStock(1, (uint16_t)f.identifier, f.data, f.data_length_code, countryRxEpoch, stockRxMs);
+      // 0x3FD mux1 fast path: the DMS clone is sent before RX-gap accounting,
+      // capture, and normal decoding to keep it close to the stock frame.
       bool mux1StockClaimed = false;
-      if (!f.extd && !f.rtr && f.identifier == 0x3FD && f.data_length_code >= 8) {
-        const uint8_t timingMux = readMuxID(f.data);
-        if (f.data_length_code == 8u && timingMux == 1u)
-          visionControlCacheStock(VISION_CONTROL_CHASSIS_PURE, f.data, countryRxEpoch, stockRxMs);
-        const uint32_t r79FrameNowMs = (uint32_t)millis();
-        mux1StockClaimed = r79ProcessStockFrame(f, timingMux, r79FrameNowMs);
+      if (!f.extd && !f.rtr && f.identifier == 0x3FD && f.data_length_code == 8u &&
+          readMuxID(f.data) == 1u) {
+        visionControlCacheStock(VISION_CONTROL_CHASSIS_PURE, f.data, countryRxEpoch, stockRxMs);
+        mux1StockClaimed = dmsTransmit(f);
       }
       // Keep the supervisor heartbeat alive even under sustained CAN B traffic.
       const uint32_t frameNow = (uint32_t)millis();
@@ -608,9 +509,6 @@ static void canTaskTwai(void* arg) {
         researchCaptureObserveVh((uint16_t)f.identifier, f.data_length_code, f.data);
         driverMonitorCaptureObserve(DRIVER_MONITOR_BUS_B, (uint16_t)f.identifier, f.data_length_code, f.data);
         switch (f.identifier) {
-        case UI_CHASSIS_CONTROL_ID:
-          uiAutoLaneChangeObserveAndInjectCanB(f);
-          break;
         case VCLEFT_SWITCH_ID:
           if (activeProfileTsl9InputSupported() &&
               !activeProfileTsl9InputOnBodyCanA() && f.data_length_code >= 8) {
@@ -618,12 +516,7 @@ static void canTaskTwai(void* arg) {
           }
           break;
         case VISUAL_DEBUG_ID:
-          if (activeCanBIsChassis() && f.data_length_code >= 8) {
-            visualBehaviorType = (uint8_t)readBitsLE(f.data, 56, 2);
-            visualDebugRxCount++;
-            visualDebugLastMs = frameNow;
-            if (activeProfileAdvancedEapSupported()) evaluateAutoBlinker();
-          }
+          if (activeCanBIsChassis()) turnIntentObserve24A(f.data, f.data_length_code, frameNow);
           break;
         case 280:
           if (activeCanBIsChassis() && f.data_length_code >= 7) handle280(f.data);
@@ -643,27 +536,20 @@ static void canTaskTwai(void* arg) {
           countryOverrideObserve238CanB(f, countryRxEpoch);
           break;
         case 0x7FF:
-          doInjectGtwTierRestore(f);
           countryOverrideObserve7ffCanB(f, countryRxEpoch);
           break;
 
         // 1016 (SPR) is read on CAN B.
         case DRIVER_ASSIST_ID:
-          // Always retain stock telemetry before applying the production/research overlay.
           handle1016(f.data, f.data_length_code);
-          lab3f8FrameRxMs = stockRxMs;
-          lab3f8FrameRxEpoch = countryRxEpoch;
-          injectDriverAssistControl(f);
           break;
         case 1021:
           if (f.data_length_code >= 8) {
             uint8_t mux = readMuxID(f.data);
             if (mux == 1) {
-              r79LabObserve3fdMux1(f.data, f.data_length_code);
-              const bool ulcCloneClaimed = injectUlcSnooze3fdMux1(f);
-              visionControlObserveStock(f, countryRxEpoch, mux1StockClaimed || ulcCloneClaimed, stockRxMs);
-            } else if (mux == 0) injectTLSSC(f);
-            else if (mux == 2) fsdLabEchoMux2(f, countryRxEpoch);
+              dmsObserveStock(f.data, f.data_length_code);
+              visionControlObserveStock(f, countryRxEpoch, mux1StockClaimed, stockRxMs);
+            }
           }
           break;
 
@@ -679,20 +565,13 @@ static void canTaskTwai(void* arg) {
       stockRxMs = (uint32_t)millis();
     }
 
-    // Refresh Summon evidence before R79 retry/periodic servicing. The 5 s
-    // V2.6 PARK fallback remains gate-compatible, but d1 queue priority uses
+    // Refresh Summon evidence before periodic servicing. Queue priority uses
     // fresh real gear rather than gateParked.
     canTaskDiagnosticsEnterStagePure(canTaskTwaiDiagnostics,
                                      CAN_TASK_STAGE_SERVICE,
                                      (uint32_t)millis());
     refreshSummonState();
-    driverWindowLabServiceTick();
     preheatRuntimeTick();
-    r79TransportTick();
-    tlsscRestoreBootHoldTick();
-    // R79 immediate/retry/periodic work always gets first access to the CAN-B
-    // TX queue. TSL9 input assistance is intentionally lower priority.
-    continuousApService(ContApRoute::ChassisB);
     tsl9InputServiceCanB();
     const uint32_t captureNow = (uint32_t)millis();
     researchCaptureTick(captureNow);
@@ -702,7 +581,6 @@ static void canTaskTwai(void* arg) {
       lastQueueStatusMs = queueNow;
       twaiReadQueueStatus();
     }
-    blinkATxTick();
 
     // Read alerts again after RX/tick work. BUS_OFF snapshot behavior is
     // preserved; d3 additionally consumes TX_IDLE/TX_SUCCESS for diagnostics.
@@ -778,7 +656,6 @@ static void canTaskTwai(void* arg) {
             canTwaiRestartOkCount++;
             canTwaiResetErrorAlertWindow();
             twaiReady = true;
-            if (tlsscRestoreBootHoldSupported()) tlsscRestoreBootHoldOnBusRecovery();
             T2CAN_SERIAL_PRINTLN("[CAN B] TWAI recovery complete -> restarted");
           } else {
             canTwaiRestartFailCount++;
@@ -1127,14 +1004,12 @@ static bool recoveryHardReinitialize(uint8_t reason, uint8_t diagReason) {
     return false;
   }
   bootCaptureHardFinish(bootCapHardIdx, true);
-  tlsscRestoreBootHoldOnBusRecovery();
   T2CAN_SERIAL_PRINTLN("[CAN SUP] hard CAN reinitialize complete");
   return true;
 }
 
 static void canRecoverySupervisorTick(uint32_t now) {
   canBusOffPersistenceService(now);
-  tlsscRestoreBootHoldPersistService();
 }
 
 static void canSupervisorTask(void* arg) {
@@ -1205,7 +1080,6 @@ static void canSupervisorTask(void* arg) {
             recoverySleeping = false;
             recoveryWakeAcquireStartMs = now;
             canRecoveryWakeCount++;
-            tlsscRestoreBootHoldOnBusRecovery();
             T2CAN_SERIAL_PRINTF("[CAN SUP] vehicle CAN wake #%lu -> acquire other bus\n",
                           (unsigned long)canRecoveryWakeCount);
           }

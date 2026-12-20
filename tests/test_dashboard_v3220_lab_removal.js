@@ -10,7 +10,7 @@ async function check(html,label){const browser=await launchBrowser();try{
  await page.evaluate(()=>{universalBootReady=false;labEnabled=true;document.body.classList.remove('setup-active');showPage('lab')});
  const lab=page.locator('.page[data-page="lab"]');
  for(const id of ['panelLabLaneGraph','panelLabParkedInjection','panelLabCanARx','panelLabUlcMonitor'])assert.equal(await page.locator('#'+id+', [data-panel="'+id+'"] ').count(),0,`removed panel/menu ${id}`);
- assert.equal(await page.locator('#labUlcBlind').count(),1,'blind spot injection remains available');
+ assert.equal(await page.locator('#labUlcBlind').count(),0,'ULC blind spot injection removed');
  assert.equal(await page.locator('.labToolsCard [data-panel="panelVisionControl"]').count(),0,'Visual Speed Control left LAB');
  assert.equal(await page.locator('main[data-page="settings"] [data-panel="panelVisionControl"]').count(),1,'Visual Speed Control is a production setting');
  for(const width of [320,390,430])for(const theme of ['light','dark']){

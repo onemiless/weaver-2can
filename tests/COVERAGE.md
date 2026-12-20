@@ -54,20 +54,9 @@ Python files decrease from **161 to 74**, including support modules. Test entryp
 | `test_v382_mobile_select_guard.py` | `test_dashboard_layout_contracts.py` | `DashboardLayoutContracts.test_mobile_select_guard` | 0 | 0 | 0 | 8 | 1 |
 | `test_v38_demo_layout_parity.py` | `test_dashboard_layout_contracts.py` | `DashboardLayoutContracts.test_demo_layout_parity` | 38 | 38 | 0 | 0 | 0 |
 | `test_v38_lab_reference_parity.py` | `test_dashboard_layout_contracts.py` | `DashboardLayoutContracts.test_lab_reference_parity` | 25 | 25 | 0 | 0 | 0 |
-| `test_v37_dashboard_contract.py` | `test_dashboard_layout_contracts.py` | `DashboardLayoutContracts.test_production_controls_and_fixed_status` | 0 | 0 | 0 | 12 | 6 |
+| `test_v37_dashboard_contract.py` | `test_dashboard_layout_contracts.py` | `DashboardLayoutContracts.test_production_controls_and_fixed_status` | 0 | 0 | 0 | 12 | 4 |
 | `test_v390_dashboard_contract.py` | `test_dashboard_layout_contracts.py` | `DashboardLayoutContracts.test_dashboard_owner_visibility` | 0 | 0 | 0 | 27 | 5 |
 | `test_browser_harness_contract.py` | `test_dashboard_layout_contracts.py` | `DashboardLayoutContracts.test_browser_harness` | 11 | 11 | 0 | 0 | 0 |
-| `test_blinker_tx_policy_static.py` | `test_blinker_contracts.py` | `BlinkerContracts.test_blinker_tx_policy` | 11 | 11 | 0 | 0 | 0 |
-| `test_blinker_tx_production_contract.py` | `test_blinker_contracts.py` | `BlinkerContracts.test_blinker_tx_production` | 24 | 24 | 0 | 0 | 0 |
-| `test_v37_auto_blinker_timers_static.py` | `test_blinker_contracts.py` | `BlinkerContracts.test_auto_blinker_timers` | 19 | 19 | 0 | 0 | 0 |
-| `test_v37_cancel_behavior_independent_static.py` | `test_blinker_contracts.py` | `BlinkerContracts.test_cancel_behavior_independent` | 7 | 7 | 0 | 0 | 0 |
-| `test_v36b3_features_static.py` | `test_blinker_contracts.py` | `BlinkerContracts.test_blinker_behavior_and_feature_controls` | 16 | 15 | 1 | 0 | 0 |
-| `test_ulc_single_sender_contract.py` | `test_ulc_contracts.py` | `UlcContracts.test_ulc_single_sender` | 4 | 4 | 0 | 0 | 0 |
-| `test_v36b10_autolc_static.py` | `test_ulc_contracts.py` | `UlcContracts.test_autolc` | 22 | 21 | 1 | 0 | 0 |
-| `test_v36b11_ulc_policy_static.py` | `test_ulc_contracts.py` | `UlcContracts.test_ulc_policy` | 13 | 13 | 0 | 0 | 0 |
-| `test_v36b17_ulc_stalk_confirm_timing_static.py` | `test_ulc_contracts.py` | `UlcContracts.test_ulc_stalk_confirm_timing` | 13 | 12 | 1 | 0 | 0 |
-| `test_v36c1_ulc_confirm_capture_static.py` | `test_ulc_contracts.py` | `UlcContracts.test_ulc_confirm_capture` | 15 | 14 | 1 | 0 | 0 |
-| `test_v36b22_autolc_bus_target_static.py` | `test_ulc_contracts.py` | `UlcContracts.test_autolc_bus_target` | 14 | 13 | 1 | 0 | 0 |
 | `test_mode_h_module_contract.py` | `test_mode_h_contracts.py` | `ModeHContracts.test_mode_h_module` | 12 | 12 | 0 | 0 | 0 |
 | `test_v313_nag_default_off.py` | `test_mode_h_contracts.py` | `ModeHContracts.test_nag_default_off` | 0 | 0 | 0 | 11 | 5 |
 | `test_v36b20_contract_static.py` | `test_mode_h_contracts.py` | `ModeHContracts.test_single_mode_h_tuning_and_retired_variants` | 18 | 17 | 1 | 0 | 0 |
@@ -83,53 +72,26 @@ Python files decrease from **161 to 74**, including support modules. Test entryp
 | `test_tsl9_scroll_assist_static.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_scroll_assist` | 0 | 0 | 0 | 22 | 3 |
 | `test_v36f1_scroll_burst_static.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_scroll_burst` | 17 | 16 | 1 | 0 | 0 |
 | `test_v37_ap_right_scroll_routes_static.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_ap_right_scroll_routes` | 0 | 0 | 0 | 11 | 5 |
-| `test_v390_tsl9_input_runtime_contract.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_input_runtime` | 0 | 0 | 0 | 30 | 5 |
+| `test_v390_tsl9_input_runtime_contract.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_input_runtime` | 0 | 0 | 0 | 30 | 4 |
 | `test_v390_tsl9_isa_runtime_contract.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_isa_runtime` | 1 | 1 | 0 | 16 | 3 |
 | `test_v390_tsl9_legacy_route_contract.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_legacy_route` | 0 | 0 | 0 | 13 | 3 |
 | `test_v392_nag_right_scroll_contract.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_nag_right_scroll` | 0 | 0 | 0 | 19 | 3 |
-| `test_r79_dashboard_static.py` | `test_r79_contracts.py` | `R79Contracts.test_r79_dashboard` | 8 | 8 | 0 | 0 | 0 |
-| `test_r79_mode2_runtime_static.py` | `test_r79_contracts.py` | `R79Contracts.test_r79_mode2_runtime` | 31 | 31 | 0 | 0 | 0 |
-| `test_r79_runtime_static.py` | `test_r79_contracts.py` | `R79Contracts.test_r79_runtime` | 29 | 29 | 0 | 0 | 0 |
-| `test_v36b12_static.py` | `test_r79_contracts.py` | `R79Contracts.test_fixed_ulc_route_and_driver_monitor` | 14 | 14 | 0 | 0 | 0 |
-| `test_v36d2_r79_fast_path_static.py` | `test_r79_contracts.py` | `R79Contracts.test_r79_fast_path` | 21 | 20 | 1 | 0 | 0 |
-| `test_v36d3_followup_static.py` | `test_r79_contracts.py` | `R79Contracts.test_r79_followup_and_can_read_budget` | 28 | 27 | 1 | 0 | 0 |
-| `test_v36d9a2_post_mux1_mode_static.py` | `test_r79_contracts.py` | `R79Contracts.test_post_mux1_mode` | 12 | 11 | 1 | 0 | 0 |
-| `test_v37_r79_fixed_runtime_static.py` | `test_r79_contracts.py` | `R79Contracts.test_r79_fixed_runtime` | 33 | 33 | 0 | 0 | 0 |
-| `test_v37_r79_retired_absent.py` | `test_r79_contracts.py` | `R79Contracts.test_r79_retired_absent` | 2 | 2 | 0 | 0 | 0 |
 | `test_v36b9_driver_monitor_static.py` | `test_driver_monitor_contracts.py` | `DriverMonitorContracts.test_driver_monitor` | 19 | 17 | 2 | 0 | 0 |
 | `test_v36b21_driver_monitor_all_profiles_static.py` | `test_driver_monitor_contracts.py` | `DriverMonitorContracts.test_driver_monitor_all_profiles` | 15 | 14 | 1 | 0 | 0 |
-| `test_v372_dms_nag_lab_static.py` | `test_driver_monitor_contracts.py` | `DriverMonitorContracts.test_dms_nag_lab` | 18 | 17 | 1 | 0 | 0 |
 | `test_v372_dms_nag_profiles_static.py` | `test_driver_monitor_contracts.py` | `DriverMonitorContracts.test_dms_nag_profiles` | 11 | 11 | 0 | 0 | 0 |
-| `test_v390_r79_dms_ownership_contract.py` | `test_driver_monitor_contracts.py` | `DriverMonitorContracts.test_r79_dms_ownership` | 1 | 1 | 0 | 19 | 4 |
-| `test_v3913_driver_window_runtime_contract.py` | `test_driver_monitor_contracts.py` | `DriverMonitorContracts.test_driver_window_runtime` | 32 | 32 | 0 | 0 | 0 |
-| `test_v36b4_pedalmap_static.py` | `test_drive_profile_contracts.py` | `DriveProfileContracts.test_pedalmap` | 13 | 12 | 1 | 0 | 0 |
-| `test_v36b7_drive_profile_static.py` | `test_drive_profile_contracts.py` | `DriveProfileContracts.test_drive_profile` | 25 | 23 | 2 | 0 | 0 |
-| `test_v36b19_ap_drive_dashboard_scope.py` | `test_drive_profile_contracts.py` | `DriveProfileContracts.test_ap_drive_dashboard_scope` | 6 | 6 | 0 | 0 | 0 |
-| `test_v36b8_features_static.py` | `test_drive_profile_contracts.py` | `DriveProfileContracts.test_drive_and_lane_feature_controls` | 30 | 28 | 2 | 0 | 0 |
-| `test_v392_ap_aggressiveness_removed_static.py` | `test_drive_profile_contracts.py` | `DriveProfileContracts.test_ap_aggressiveness_removed` | 6 | 4 | 2 | 0 | 0 |
 | `test_can_busoff_persistence_contract.py` | `test_diagnostics_contracts.py` | `DiagnosticsContracts.test_can_busoff_persistence` | 11 | 11 | 0 | 0 | 0 |
-| `test_can_usb_logger_contract.py` | `test_diagnostics_contracts.py` | `DiagnosticsContracts.test_can_usb_logger` | 6 | 6 | 0 | 0 | 0 |
 | `test_dashboard_diagnostics_visibility_static.py` | `test_diagnostics_contracts.py` | `DiagnosticsContracts.test_dashboard_diagnostics_visibility` | 10 | 10 | 0 | 0 | 0 |
 | `test_v36b6_diagnostics_static.py` | `test_diagnostics_contracts.py` | `DiagnosticsContracts.test_diagnostics` | 34 | 32 | 2 | 0 | 0 |
 | `test_v36d9a1_can_traffic_snapshot_static.py` | `test_diagnostics_contracts.py` | `DiagnosticsContracts.test_can_traffic_snapshot` | 5 | 4 | 1 | 0 | 0 |
 | `test_v3911_diagnostic_contract.py` | `test_diagnostics_contracts.py` | `DiagnosticsContracts.test_diagnostic` | 13 | 11 | 2 | 0 | 0 |
 | `test_v3211_twai_alert_diagnostics_static.py` | `test_diagnostics_contracts.py` | `DiagnosticsContracts.test_twai_alert_diagnostics` | 18 | 18 | 0 | 0 | 0 |
 | `test_v3914_research_capture_mode_contract.py` | `test_diagnostics_contracts.py` | `DiagnosticsContracts.test_research_capture_mode` | 12 | 11 | 1 | 0 | 0 |
-| `test_v37_schema3_migration_static.py` | `test_settings_nvs_contracts.py` | `SettingsNvsContracts.test_schema3_migration` | 0 | 0 | 0 | 18 | 5 |
-| `test_v390_nvs_keep_ble_reset_contract.py` | `test_settings_nvs_contracts.py` | `SettingsNvsContracts.test_nvs_keep_ble_reset` | 0 | 0 | 0 | 24 | 4 |
-| `test_feature_domain_contract.py` | `test_settings_nvs_contracts.py` | `SettingsNvsContracts.test_feature_domain` | 12 | 12 | 0 | 0 | 0 |
-| `test_promoted_feature_api_contract.py` | `test_settings_nvs_contracts.py` | `SettingsNvsContracts.test_promoted_feature_api` | 15 | 15 | 0 | 0 | 0 |
 | `test_v36c6_binary_size_static.py` | `test_web_serialization_contracts.py` | `WebSerializationContracts.test_binary_size` | 21 | 20 | 1 | 0 | 0 |
 | `test_v36c7_api_key_contract.py` | `test_web_serialization_contracts.py` | `WebSerializationContracts.test_api_key` | 5 | 5 | 0 | 0 | 0 |
 | `test_v36c7_json_writer_static.py` | `test_web_serialization_contracts.py` | `WebSerializationContracts.test_json_writer` | 11 | 10 | 1 | 0 | 0 |
 | `test_v36c7_snapshot_table_static.py` | `test_web_serialization_contracts.py` | `WebSerializationContracts.test_snapshot_table` | 4 | 4 | 0 | 0 | 0 |
-| `test_s3xy_stock_synced_stalk_static.py` | `test_ble_contracts.py` | `BleContracts.test_s3xy_stock_synced_stalk` | 13 | 13 | 0 | 0 | 0 |
-| `test_v36e2_s3xy_direct_blinker_static.py` | `test_ble_contracts.py` | `BleContracts.test_s3xy_direct_blinker` | 15 | 15 | 0 | 0 | 0 |
-| `test_v37_s3xy_action_ids_static.py` | `test_ble_contracts.py` | `BleContracts.test_s3xy_action_ids` | 4 | 4 | 0 | 0 | 0 |
-| `test_v36d9a6_s3xy_blinker_disabled_ui_static.py` | `test_ble_contracts.py` | `BleContracts.test_s3xy_blinker_disabled_ui` | 18 | 17 | 1 | 0 | 0 |
 | `test_country_override_runtime_contract.py` | `test_country_contracts.py` | `CountryContracts.test_country_override_runtime` | 60 | 60 | 0 | 0 | 0 |
 | `test_v38_ap_display_hold_static.py` | `test_ap_session_contracts.py` | `ApSessionContracts.test_ap_display_hold` | 16 | 16 | 0 | 0 | 0 |
-| `test_v36b14_static.py` | `test_ap_session_contracts.py` | `ApSessionContracts.test_fixed_confirm_free_route` | 9 | 8 | 1 | 0 | 0 |
 | `test_country_override_runtime_host.py` | `test_country_override_host.py` | `CountryOverrideHost.test_country_guarded_transport` | 0 | 0 | 0 | 0 | 0 |
 | `test_v315_country_map_runtime_host.py` | `test_country_override_host.py` | `CountryOverrideHost.test_independent_country_map_runtime` | 0 | 0 | 0 | 0 | 0 |
 | `test_country_override_nz_api_host.py` | `test_country_override_host.py` | `CountryOverrideHost.test_country_map_api_persistence` | 1 | 1 | 0 | 0 | 0 |
@@ -276,8 +238,6 @@ Every original assertion is retained in its named case, with helper/global names
 
 | Original file | Suite | Callable | Assertion sites |
 |---|---|---|---:|
-| test_ap_drive_profile_pure.cpp | test_powertrain_suite.cpp | case_ap_drive_profile_pure::run | 15 |
-| test_pedal_map_session.cpp | test_powertrain_suite.cpp | case_pedal_map_session::run | 20 |
 | test_blinker_tx_policy_pure.cpp | test_blinker_suite.cpp | case_blinker_tx_policy_pure::run | 35 |
 | test_stalk_frame_pure.cpp | test_blinker_suite.cpp | case_stalk_frame_pure::run | 8 |
 | test_v37_auto_blinker_timers_pure.cpp | test_blinker_suite.cpp | case_auto_blinker_timers_pure::run | 54 |

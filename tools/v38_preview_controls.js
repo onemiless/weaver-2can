@@ -5,8 +5,7 @@
   function navigate(values){
     const url=new URL(location.href);
     const next={...state,...values};
-    if(next.model===1)next.topology=1;
-    else if(next.topology===1)next.topology=2;
+    if(next.topology!==3)next.topology=2;
     next.turn=next.topology===3?0:next.model===4?(next.turn===2?2:1):1;
     url.searchParams.set('previewAp',next.ap);
     url.searchParams.set('previewModel',String(next.model));
@@ -28,11 +27,10 @@
   document.querySelectorAll('#t2PreviewControls [data-preview-model]').forEach(button=>{
     const model=Number(button.dataset.previewModel);
     button.setAttribute('aria-pressed',String(model===state.model));
-    button.onclick=()=>navigate({model,topology:model===1?1:2,turn:model===4?2:1});
+    button.onclick=()=>navigate({model,topology:2,turn:model===4?2:1});
   });
   document.querySelectorAll('#t2PreviewControls [data-preview-topology]').forEach(button=>{
     const topology=Number(button.dataset.previewTopology);
-    button.hidden=state.model===1?topology!==1:topology===1;
     button.setAttribute('aria-pressed',String(topology===state.topology));
     button.onclick=()=>navigate({topology,turn:state.model===4?2:1});
   });

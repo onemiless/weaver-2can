@@ -2,19 +2,6 @@ from pathlib import Path
 import re
 
 root = Path(__file__).resolve().parents[1]
-forward = (root / 't2can_forward.h').read_text(encoding='utf-8')
-
-# t2can_forward.h is included before vehicle_logic.h. The R79 type therefore
-# must be declared before the forward prototype that returns it by value.
-proto = 'static R79RuntimeStatus r79RuntimeStatusSnapshot(uint32_t now);'
-assert proto in forward, 'R79 runtime snapshot prototype missing'
-proto_pos = forward.index(proto)
-prior = forward[:proto_pos]
-assert re.search(r'\bstruct\s+R79RuntimeStatus\s*;', prior), (
-    'R79RuntimeStatus must be forward-declared before r79RuntimeStatusSnapshot prototype'
-)
-print('compile contract OK')
-
 
 # b14 Mode H reads ALC state from can_core.h, which is included before vehicle_logic.h.
 # Shared state must therefore be defined in t2can_core_state.h, not first declared later.

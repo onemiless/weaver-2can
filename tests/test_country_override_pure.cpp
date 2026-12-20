@@ -5,10 +5,9 @@
 static void modes_and_authorization_fail_closed() {
   for (unsigned mode = 0; mode <= 255; ++mode) {
     assert(countryOverrideModeValidPure(mode) == (mode <= 3));
-    for (unsigned gates = 0; gates < 4; ++gates) {
-      const bool expected = gates == 3 && (mode >= 1 && mode <= 3);
-      assert(countryOverrideGateOpenPure(mode, gates & 1, gates & 2) == expected);
-    }
+    // No R79 condition: active whenever a non-STOCK selection exists on a valid topology.
+    assert(countryOverrideGateOpenPure(mode, true) == (mode >= 1 && mode <= 3));
+    assert(!countryOverrideGateOpenPure(mode, false));
   }
 }
 

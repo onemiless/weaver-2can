@@ -6,7 +6,7 @@ const path = require('node:path');
 const zlib = require('node:zlib');
 const { launchBrowser } = require('./browser_test_runtime');
 const root = path.resolve(__dirname, '..');
-const output = process.env.DASHBOARD_COPY_SCREENSHOT_DIR || '/private/tmp/t2can-v3264-copy-browser';
+const output = process.env.DASHBOARD_COPY_SCREENSHOT_DIR || require('node:os').tmpdir()+'/t2can-v3264-copy-browser';
 const descriptions = [
   {
     "id": "setNagDesc",
@@ -28,71 +28,18 @@ const descriptions = [
     "text": "Request visual speed control off."
   },
   {
-    "id": "setBlinkDesc",
-    "assignments": 2,
-    "text": "Signal automatically for NOA lane changes."
-  },
-  {
     "id": "setSumDesc",
     "assignments": 2,
     "text": "View the current Summon session and status."
-  },
-  {
-    "panel": "panelR79",
-    "text": "Choose the R79 override mode and timing."
   },
   {
     "panel": "panelCountry",
     "text": "Change country and map signals."
   },
   {
-    "panel": "panelTlssc",
-    "text": "Request traffic-light and stop-sign control during AP."
-  },
-  {
-    "id": "setAlcDesc",
-    "assignments": 2,
-    "text": "Auto Blinker is inactive while Confirm-Free Lane Change is on."
-  },
-  {
-    "id": "pedalMapSettingsDesc",
-    "assignments": 1,
-    "text": "Change acceleration response for this drive."
-  },
-  {
-    "id": "apDriveProfileDesc",
-    "assignments": 1,
-    "text": "Use Chill acceleration and chosen regen during AP."
-  },
-  {
-    "id": "s3xyFeatureDesc",
-    "assignments": 1,
-    "text": "Use S3XY buttons for assigned vehicle actions."
-  },
-  {
     "id": "labMenuDesc",
     "assignments": 1,
     "text": "Show experimental controls and capture tools."
-  },
-  {
-    "panel": "panelLabR79ApControl",
-    "text": "Block or delay R79 during AP."
-  },
-  {
-    "panel": "panelLabR79",
-    "text": "View R79 send status."
-  },
-  {
-    "panel": "panelLabSummonHeartbeat",
-    "text": "Test Summon heartbeat signals."
-  },
-  {
-    "panel": "panelLabAutoLaneChange",
-    "text": "Test lane-change enable signals."
-  },
-  {
-    "panel": "panelLabDriverWindow",
-    "text": "Test window opening in Park."
   },
   {
     "panel": "panelLabCapture",
@@ -101,21 +48,6 @@ const descriptions = [
   {
     "panel": "panelLabDriverMonitor",
     "text": "Record driver-monitoring signals."
-  },
-  {
-    "id": "doorCancelDesc",
-    "assignments": 1,
-    "text": "Cancel a lane change with the front door-open button."
-  },
-  {
-    "id": "bannedCarDesc",
-    "assignments": 1,
-    "text": "Mark this vehicle as already banned or restricted."
-  },
-  {
-    "id": "tlsscRestoreDesc",
-    "assignments": 1,
-    "text": "Override 0x331 on Chassis CAN while enabled."
   }
 ];
 const report = { status: 'running', variants: {}, rendering: [], pageErrors: [], requests: [] };
@@ -137,7 +69,7 @@ async function navigate(page, target) {
 }
 async function refresh(page) {
   await page.evaluate(async () => {
-    await Promise.all([loadNag(), fetchBlink(), fetchSum(), fetchLab(), fetchPedalMap(), fetchDriverMonitoringControl(), fetchIsaSuppressionControl(), fetchCountryOverrideLab(), fetchVisionControlLab()]);
+    await Promise.all([loadNag(), fetchSum(), fetchDriverMonitoringControl(), fetchIsaSuppressionControl(), fetchCountryOverrideLab(), fetchVisionControlLab()]);
     forcePoll();
   });
 }
@@ -159,7 +91,8 @@ async function geometry(page, target) {
       const rr = row.getBoundingClientRect(), rs = getComputedStyle(row);
       if (!rr.width || !rr.height || rs.display === 'none') continue;
       const desc = row.querySelector('.listdesc');
-      if (!desc) continue;
+      // LAB tool rows intentionally clip one-line descriptions with an ellipsis.
+      if (!desc || getComputedStyle(desc).textOverflow === 'ellipsis') continue;
       const dr = desc.getBoundingClientRect(), range = document.createRange(); range.selectNodeContents(desc);
       const rects = [...range.getClientRects()].filter(r => r.width && r.height);
       const control = row.querySelector('.toggle, .rowRight, .value');
@@ -233,39 +166,29 @@ async function validate(browser, base, variant) {
     for (const ap of ['OFF','AUTOSTEER','NOA']) {
       await page.evaluate(value => window.__t2PreviewSetAp(value), ap); await refresh(page); await assertDescriptions(page);
     }
-    for (const [key,id] of [['s3xy','s3xyFeatureToggle'],['lab','labMenuToggle'],['doorCancel','doorCancelToggle'],['tlsscRestore','tlsscRestoreToggle'],['banned','bannedCarToggle'],['apDriveProfile','apDriveProfileToggle']]) {
+    for (const [key,id] of [['lab','labMenuToggle']]) {
       for (const value of [false,true]) {
         await page.locator('#'+id).evaluate((input,value) => { input.checked=value; input.dispatchEvent(new Event('change',{bubbles:true})); },value);
-        // Production enable flows require their existing confirmation dialogs.
-        if(value && key==='banned') await page.locator('#confirmBannedEnable').evaluate(button=>button.click());
-        if(value && key==='tlsscRestore') await page.evaluate(() => { const input=document.getElementById('restoreConfirmCheck'); input.checked=true; input.dispatchEvent(new Event('change')); document.getElementById('confirmRestoreEnable').click(); });
         await page.waitForFunction(({key,value}) => window.__t2PreviewState.features[key] === value, {key,value});
         await page.waitForFunction(({id,value}) => document.getElementById(id).checked === value, {id,value});
-        if (key === 'tlsscRestore') {
-          assert.equal(await page.evaluate(() => window.__t2PreviewState.features.banned),false,'Restore test must remain independent from Banned Car');
-          assert.equal(await page.locator('#tlsscRestoreRow').evaluate(row => row.classList.contains('show')),true,'Restore remains visible with Banned Car off');
-          assert.equal(await page.locator('#tlsscRestoreToggle').isDisabled(),false,'Restore remains editable with Banned Car off');
-        }
-        if (key === 'lab' || key === 's3xy') assert.equal(await page.evaluate(key=>key==='lab'?labEnabled:s3xyEnabled,key),value,'Production feature global must match saved setting');
-        if (key === 'lab' || key === 's3xy') assert.equal(await page.locator('#'+(key==='lab'?'labNavBtn':'devicesNavBtn')).evaluate(button=>button.classList.contains('hiddenByProfile')),!value,'Production applyFeatures must update navigation visibility');
+        assert.equal(await page.evaluate(() => labEnabled),value,'Production feature global must match saved setting');
         await refresh(page); await assertDescriptions(page);
       }
     }
     for (const width of [320,390,430]) for (const theme of ['light','dark']) {
       await page.setViewportSize({width,height:1100});
       await page.evaluate(mode => window.t2Theme.setMode(mode), theme); await page.waitForTimeout(650);
-      for (const target of ['settings','lab','panelNag','panelUlc']) {
+      for (const target of ['settings','lab','panelNag']) {
         await navigate(page,target);
         const issues = await geometry(page,target);
         assert.deepEqual(issues, [], variant+'/'+width+'/'+theme+'/'+target);
         const item = {variant,width,theme,target,issues};
         if (target === 'panelNag') {
           const metrics = await intervalMetrics(page); item.interval = metrics;
-          assert.equal(metrics.height,43,'Compact Interval field height');
+          assert(Math.abs(metrics.height-43)<=1,'Compact Interval field height '+metrics.height); // ±1 px for platform font metrics
           assert.equal(metrics.textAlign,'right'); assert(metrics.sameLine && !metrics.overlap,'Label/value must share one line without overlap');
           assert(metrics.inputWidth >= 60 && metrics.rightInset <= 14,'Right aligned usable input');
         }
-        if (target === 'panelUlc') assert.equal(await page.locator('#labUlcNoConfirmRow .settingToggleRow:first-child .listdesc').textContent(), 'Auto Blinker is inactive while Confirm-Free Lane Change is on.');
         report.rendering.push(item);
         await page.screenshot({path:path.join(output,variant+'-'+target+'-'+width+'-'+theme+'.png'),fullPage:false});
       }
@@ -275,7 +198,7 @@ async function validate(browser, base, variant) {
     await page.reload(); await page.waitForFunction(() => typeof universalBootReady !== 'undefined' && universalBootReady);
     await refresh(page); await assertDescriptions(page);
     assert.deepEqual(await page.evaluate(() => window.__t2DemoUnhandled),[],'All dashboard APIs handled by fixture');
-    report.variants[variant] = {fixedDescriptions:24,apStates:3,featureToggles:12,layoutScreens:24,validIntervalSaves:8,invalidIntervalEdits:8,reloadStable:true};
+    report.variants[variant] = {fixedDescriptions:9,apStates:3,featureToggles:2,layoutScreens:18,validIntervalSaves:8,invalidIntervalEdits:8,reloadStable:true};
   } finally { await page.close(); }
 }
 (async () => {
@@ -284,7 +207,7 @@ async function validate(browser, base, variant) {
   try {
     for (const html of [source,embedded]) {
       assert.doesNotMatch(html,/__t2Demo|__t2Preview|t2-demo-control|mock\.js|bridge\.js|Preview-only API simulator/,'Production must not contain demo fixture/bridge');
-      for (const title of ['Summon Status','Pedal Response','Lane Change','AP Accel / Regen','Country / Map','Data Refresh Interval','Reset Feature Settings','Factory Reset','Auto Speed Scroll']) assert(html.includes(title),title+' missing');
+      for (const title of ['Summon Status','Country / Map','Data Refresh Interval','Reset Feature Settings','Factory Reset','Auto Speed Scroll']) assert(html.includes(title),title+' missing');
     }
     const base='http://t2can-copy.test';
     // macOS single-process Chromium exits when its last context closes.
@@ -296,7 +219,7 @@ async function validate(browser, base, variant) {
     }
     assert.deepEqual(report.pageErrors,[]);
     report.status='passed';
-    process.stdout.write('v3.29.1 copy source/embedded: PASS (48 fixed descriptions, 48 mobile/theme screens, 16 valid saves, 16 invalid edits)\n');
+    process.stdout.write('v3.29.1 copy source/embedded: PASS (18 fixed descriptions, 36 mobile/theme screens, 16 valid saves, 16 invalid edits)\n');
   } catch(error) { report.status='failed'; report.failure=error.stack; process.stderr.write(error.stack+'\n'); process.exitCode=1; }
   finally {
     if(browser) await browser.close();

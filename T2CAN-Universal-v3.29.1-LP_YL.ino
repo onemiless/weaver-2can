@@ -23,7 +23,6 @@
 #include "dashboard_icon.h"
 #include "vehicle_profile.h"
 #include "summon_state_pure.h"
-#include "auto_blinker_pure.h"
 #include "preheat_pure.h"
 #include "runtime_gate_pure.h"
 #include "can_task_diagnostics_pure.h"
@@ -31,26 +30,19 @@
 #include "das_status_pure.h"
 #include "ap_display_hold_pure.h"
 #include "mode_h_pure.h"
-#include "pedal_map_session_pure.h"
-#include "ulc_compositor_pure.h"
-#include "feature_config_migration_pure.h"
 #include "can_busoff_persistence_pure.h"
-#include "auto_lane_change_enable_pure.h"
 #include "country_override_pure.h"
 #include "tsl9_input_scheduler_pure.h"
-#include "driver_window_lab_pure.h"
 #include "driver_monitor_capture_pure.h"
-#include "r79_fixed_policy_pure.h"
-#include "r79_dms_composition_pure.h"
+#include "driver_monitoring_pure.h"
+#include "turn_intent_pure.h"
 #include "tsl9_hands_on_0x399_pure.h"
 #include "fixed_point_pure.h"
 #include "text_format_arduino.h"
 #include "json_writer_arduino.h"
-#include "tlssc_restore_boot_hold_pure.h"
 
 #define FW_VERSION "v3.30.2-BLE331Z-C3-M2"
 
-#include "continuous_ap_fsm_pure.h"
 #include "t2can_core_state.h"
 #include "t2can_forward.h"
 #include "can_research_capture.h"
@@ -58,7 +50,6 @@
 #include "can_core.h"
 #include "can_busoff_persistence.h"
 #include "vehicle_logic.h"
-#include "continuous_ap_runtime.h"
 #include "preheat_runtime.h"
 #include "web_api.h"
 #include "can_runtime.h"
@@ -157,18 +148,11 @@ void setup() {
   // Load configs. Universal v3.x starts from a full fresh NVS on first Universal boot,
   // so only the Universal schema/default interpretation is required here.
   nvsSchemaRead();
-  (void)(featureConfigMigrateToSchema2() && featureConfigMigrateToSchema3());
   featureCfgLoad();
-  tlsscRestoreBootHoldLoadAndArmOnBoot();
-  continuousApControlLoad();
   nagCfgLoad();
-  summonCfgLoad();
-  ulcCfgLoadAndMigrate();
   retiredLabSpeedSettingsCleanup();
   visionControlCfgLoad();
-  autoLaneChangeLabCfgLoadAndMigrate();
   countryOverrideCfgLoad();
-  r79CfgLoad();
   preheatMenuLoad();
   nvsSchemaFinalize();
   canBusOffPersistenceLoad();
@@ -183,19 +167,7 @@ void setup() {
   T2CAN_SERIAL_PRINTF("Nag mode=%u id=0x%03X torqueCount=%u enabled=%u\n",
     nagCfg.mode, nagCfg.targetId, nagCfg.torqueCount, nagCfg.enabled);
   T2CAN_SERIAL_PRINTLN("Summon Monitor=ALWAYS_ON (state/capture/priority only)");
-  T2CAN_SERIAL_PRINTF("TLSSC enabled=%s highwayGate=%s (0x3FD mux0 bit38/39)\n",
-                tlsscEnabled ? "true" : "false",
-                tlsscHighwayGateEnabled ? "true" : "false");
-  T2CAN_SERIAL_PRINTF("LAB enabled=%s ULC alcOff=%u blind=%u ulcOff=%u confirmTiming=%u legacyGate=AUTOSTEER policyGate=AP_ACTIVE\n",
-                labMenuEnabled ? "ON" : "OFF",
-                (unsigned)lab3f8AlcMode, (unsigned)lab3f8UlcBlindMode,
-                (unsigned)lab3f8UlcOffHighwayMode, (unsigned)ulcNoConfirmTimingMode);
-  T2CAN_SERIAL_PRINTF("R79 mode=%u bit19=0 bit47=%s bit18Mode=%u mode1WaitMode=%u mode1DelayMs=%u mode2Reinject=%u mode2DelayMs=%u policy=DEFAULT_ON_MANUAL_DR_SUSPEND\n",
-                (unsigned)r79TransportMode, r79Hw3Active() ? "STOCK" : "1",
-                (unsigned)r79Bit18Policy,
-                (unsigned)r79Mode1TxWaitMode, (unsigned)r79Mode1DelayMs,
-                r79Mode2ReinjectEnabled ? 1u : 0u,
-                (unsigned)r79Mode2DelayMs);
+  T2CAN_SERIAL_PRINTF("LAB enabled=%s\n", labMenuEnabled ? "ON" : "OFF");
 
   // Board power-on is treated as the wake signal for RX.
   // Existing per-feature validity gates still control every injection/TX path.

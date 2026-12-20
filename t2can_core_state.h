@@ -86,33 +86,7 @@ static inline RoadContext238Pure decodeRoadContext238Pure(const uint8_t *data, u
   return r;
 }
 
-struct TlsscHighwayHysteresisPure {
-  uint8_t positiveCount;
-  uint8_t negativeCount;
-  bool confirmed;
-};
 
-static inline bool tlsscHighwayUpdatePure(TlsscHighwayHysteresisPure &state,
-                                          bool trustedMapContext,
-                                          bool controlledAccess) {
-  if (!trustedMapContext) {
-    state.positiveCount = 0;
-    state.negativeCount = 0;
-    state.confirmed = false;
-    return false;
-  }
-
-  if (controlledAccess) {
-    state.negativeCount = 0;
-    if (state.positiveCount < 2) state.positiveCount++;
-    if (state.positiveCount >= 2) state.confirmed = true;
-  } else {
-    state.positiveCount = 0;
-    if (state.negativeCount < 2) state.negativeCount++;
-    if (state.negativeCount >= 2) state.confirmed = false;
-  }
-  return state.confirmed;
-}
 // END HOST-TESTABLE LOGIC
 
 static unsigned long bootTime = 0;
@@ -138,8 +112,6 @@ static volatile bool dasAutoLaneChangeStateValid = false;
 // v3.3 top-level feature switches loaded before CAN runtime starts.
 // Legacy schema field: experimental controls have no master enable gate.
 static volatile bool labMenuEnabled = true;  // LAB defaults on; NVS value still wins once saved.
-static volatile bool bannedCar = false;
-static volatile bool tlsscRestoreEnabled = false;
 static portMUX_TYPE driverMonitoringControlMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool driverMonitoringDisableEnabled = false;
 static portMUX_TYPE isaSuppressionControlMux = portMUX_INITIALIZER_UNLOCKED;
@@ -170,7 +142,6 @@ static inline uint32_t canRxTotal() {
   return __atomic_load_n(&canARxCount, __ATOMIC_RELAXED) +
          __atomic_load_n(&canBRxCount, __ATOMIC_RELAXED);
 }
-
 
 
 // Web server instance is shared by the web API module and a few feature status helpers.

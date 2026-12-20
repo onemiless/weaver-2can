@@ -22,7 +22,7 @@ async function check(html,label){
     });
     await page.goto('http://v323.test/',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
-    await page.getByRole('button',{name:'Settings'}).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     assert.equal(await page.locator('#driverMonitoringRow').count(),1,'standalone Settings row missing');
     assert.equal(await page.locator('#panelNag #nagDmsToggle').count(),0,'Nag panel still owns Driver Monitoring');
     assert.equal(await page.locator('#driverMonitoringToggle').isDisabled(),false,'DMS must work when Nag is unsupported');
@@ -33,7 +33,7 @@ async function check(html,label){
     assert.equal(requests.some(item=>item.startsWith('GET /api/nag/config')),false,'standalone DMS must not require Nag config');
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
-    await page.getByRole('button',{name:'Settings'}).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     assert.equal(await page.locator('#driverMonitoringToggle').isChecked(),true,'saved standalone selection must reload');
     await page.evaluate(()=>{document.querySelector('#selectSheet')?.classList.remove('show');document.querySelector('#selectSheetBack')?.classList.remove('show');document.activeElement?.blur();});
     for(const width of[320,390,430])for(const theme of['light','dark']){

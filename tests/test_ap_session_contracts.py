@@ -4,7 +4,6 @@ Each method has its own locals and helper definitions. See COVERAGE.md
 for the former file mapping and retained assertion counts.
 """
 import unittest
-from contract_test_support import run_contract_cases
 
 
 class ApSessionContracts(unittest.TestCase):
@@ -28,7 +27,7 @@ class ApSessionContracts(unittest.TestCase):
         assert "apDisplayBeginHardInitPure(apDisplayHold" in RUNTIME
 
         home_fast_start = API.index("static String homeFastSnapshotToJson() {")
-        home_fast_end = API.index("static String homeSlowSnapshotToJson() {", home_fast_start)
+        home_fast_end = API.index("\n}\n", home_fast_start)
         home_fast = API[home_fast_start:home_fast_end]
         assert 'jw.boolean("dasStateValid", dasValid);' in home_fast
         assert 'jw.u32("dasState", dasState4);' in home_fast
@@ -37,9 +36,9 @@ class ApSessionContracts(unittest.TestCase):
         assert 'jw.boolean("canReinitializing", canReinitializing);' in home_fast
 
         render_start = DASH.index("function renderHomeFast(s){")
-        render_end = DASH.index("function renderHomeSlow(s){", render_start)
+        render_end = DASH.index("\n}\n", render_start)
         render = DASH[render_start:render_end]
-        assert "renderApPresentation(b.displayState??b.dasState,b.displayStateValid??b.dasStateValid)" in render
+        assert "renderApPresentation(ap.displayState,ap.displayStateValid)" in render
         assert "nagActive=!!n.apActive" in render
 
         # Keep the explicitly approved LAB mockup: left-aligned driving state and three
@@ -52,29 +51,6 @@ class ApSessionContracts(unittest.TestCase):
 
         print("PASS v3.8 Hard Init AP display hold and approved LAB contract")
 
-    def test_fixed_confirm_free_route(self):
-        """Retained from test_v36b14_static.py."""
-        from pathlib import Path
-        ROOT=Path(__file__).resolve().parents[1]
-        ino=next(ROOT.glob('*.ino')).read_text()
-        core=(ROOT/'can_core.h').read_text().replace('#include "mode_h_runtime.h"', (ROOT / "mode_h_runtime.h").read_text())
-        runtime=(ROOT/'can_runtime.h').read_text()
-        logic=(ROOT/'vehicle_logic.h').read_text()
-        api=(ROOT/'web_api.h').read_text()
-        dash=(ROOT/'dashboard_source.html').read_text()
-        ulc=(ROOT/'ulc_compositor_pure.h').read_text()
-        # Confirm-Free is fixed to the production CAN-B 0x3F8 compositor.
-        assert 'ulcNoConfirmBusSelectablePure' not in ulc
-        assert 'static void lab3f8ObserveCanB' in logic
-        assert 'static void injectDriverAssistControl' in logic
-        assert 'stalkConfirmRoute' in api
-        assert 'stalkConfirmBusSelectable' not in api
-        assert 'ulcNoConfirmEffectiveTargetBus()' not in api
-
-        # Mode H engine contract is covered by the current b19 regression; the retired alternate engine is intentionally absent.
-        assert not (ROOT/'nag_human_pure.h').exists()
-        assert 'Mode H' in dash and 'Mode H · Rev.' not in dash
-        print('fixed-route ULC contract passed')
 
 
 if __name__ == "__main__":

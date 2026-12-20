@@ -21,8 +21,7 @@ assert "function nagTsl9RouteInfo()" in DASH
 assert "Body CAN A · 0x39B" in DASH
 assert "id=\"tsl9Window\"" in DASH
 
-# Android/mobile LAB regression: unknown gear is compact and columns cannot overlap.
-assert "?'N/A':gearRaw" in DASH
+# Android/mobile LAB regression: gear column stays compact and cannot overlap.
 assert ".labGear{flex:0 0 54px" in DASH
 assert "text-overflow:ellipsis" in DASH
 

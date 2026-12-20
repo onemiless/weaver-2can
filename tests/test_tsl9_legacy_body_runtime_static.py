@@ -2,7 +2,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 PROFILE = (ROOT / "vehicle_profile.h").read_text(encoding="utf-8")
-CORE = (ROOT / "can_core.h").read_text(encoding="utf-8")
+CORE = (ROOT / "can_core.h").read_text(encoding="utf-8").replace('#include "mode_h_runtime.h"', (ROOT / "mode_h_runtime.h").read_text())
 RUNTIME = (ROOT / "can_runtime.h").read_text(encoding="utf-8")
 DASH = (ROOT / "dashboard_source.html").read_text(encoding="utf-8")
 
@@ -18,15 +18,16 @@ assert "vehicleProfileCanAIsBody" in selectable
 mcp_start = CORE.index("static bool nagProcessTsl9Mcp(")
 mcp_end = CORE.index("static bool nagProcessTsl9Twai399(", mcp_start)
 mcp = CORE[mcp_start:mcp_end]
+mcp += CORE[CORE.index("struct NagTsl9TransformConfig {"):CORE.index("static bool nagProcessTsl9Mcp(")].replace("config.enabled", "enabled").replace("config.method", "method")
 assert "nagTsl9Body39BSelected()" in mcp
 assert "0x39Bu" in mcp
-assert "0x399u" in mcp
 assert "tsl9ApplyDasTransformForCanIdPure" in mcp
 assert "canTxMcpSend" in mcp
 
 twai_start = CORE.index("static bool nagProcessTsl9Twai399(")
 twai_end = CORE.index("// ── Nag process frame from MCP2515", twai_start)
 twai = CORE[twai_start:twai_end]
+twai += CORE[CORE.index("struct NagTsl9TransformConfig {"):CORE.index("static bool nagProcessTsl9Mcp(")].replace("config.enabled", "enabled").replace("config.method", "method")
 assert "nagTsl9Chassis399Selected()" in twai
 assert "tsl9ApplyDasTransformForCanIdPure" in twai
 assert "0x399u" in twai
@@ -37,7 +38,7 @@ body = RUNTIME[body_start:body_end]
 assert "nagTsl9Body39BSelected()" in body
 assert "nagProcessTsl9Mcp(rxf)" in body
 
-case_399 = RUNTIME[RUNTIME.index("case 921:"):RUNTIME.index("case 0x331:")]
+case_399 = RUNTIME[RUNTIME.index("case 921:"):RUNTIME.index("case 0x238:")]
 assert "handle921(f.data, f.data_length_code)" in case_399
 assert "nagProcessTsl9Twai399(f)" in case_399
 

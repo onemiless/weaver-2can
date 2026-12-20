@@ -5,7 +5,7 @@
 #include "../vehicle_profile.h"
 #include <assert.h>
 #include <stdint.h>
-#include "../r79_dms_composition_pure.h"
+#include "../driver_monitoring_pure.h"
 
 // Coverage origin: test_v36b21_driver_monitor_all_profiles_pure.cpp
 namespace case_driver_monitor_all_profiles_pure {
@@ -47,10 +47,10 @@ int run() {
 }
 } // namespace case_dms_nag_profiles_pure
 
-// Coverage origin: test_v390_r79_dms_composition_pure.cpp
-namespace case_r79_dms_composition_pure {
+// Coverage origin: test_v390_r79_dms_composition_pure.cpp (now driver_monitoring_pure.h)
+namespace case_dms_overlay_pure {
 int run() {
-  static_assert(R79_DMS_ENABLE_CABIN_CAMERA_BIT_PURE == 43u,
+  static_assert(DMS_ENABLE_CABIN_CAMERA_BIT_PURE == 43u,
                 "production DMS policy owns bit43");
   assert(driverMonitoringDisablePolicyActivePure(true, true, true, true));
   assert(!driverMonitoringDisablePolicyActivePure(false, true, true, true));
@@ -59,31 +59,29 @@ int run() {
   assert(!driverMonitoringDisablePolicyActivePure(true, true, true, false));
 
   uint8_t mux1[8] = {1u, 0u, 0u, 0u, 0u, 0x08u, 0u, 0u};
-  assert(r79DmsApplyFinalOverlayPure(mux1, true));
+  assert(driverMonitoringApplyOverlayPure(mux1, true));
   assert((mux1[5] & 0x08u) == 0u);
-  assert(!r79DmsApplyFinalOverlayPure(mux1, true));
+  assert(!driverMonitoringApplyOverlayPure(mux1, true));
   uint8_t mux2[8] = {2u, 0u, 0u, 0u, 0u, 0x08u, 0u, 0u};
-  assert(!r79DmsApplyFinalOverlayPure(mux2, true));
+  assert(!driverMonitoringApplyOverlayPure(mux2, true));
   assert((mux2[5] & 0x08u) != 0u);
-
-  assert(r79DmsStockDispositionPure(true, true, true, false) ==
-         R79_DMS_STOCK_R79_OWNED_PURE);
-  assert(r79DmsStockDispositionPure(true, true, false, false) ==
-         R79_DMS_STOCK_DMS_ONLY_PURE);
-  assert(r79DmsStockDispositionPure(true, true, false, true) ==
-         R79_DMS_STOCK_NONE_PURE);
-  assert(r79DmsStockDispositionPure(true, false, false, false) ==
-         R79_DMS_STOCK_NONE_PURE);
-  assert(r79DmsStockDispositionPure(false, true, false, false) ==
-         R79_DMS_STOCK_NONE_PURE);
+  // Inactive policy (disabled / unsupported / AP inactive) leaves mux1 untouched.
+  uint8_t idle[8] = {1u, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+  assert(!driverMonitoringApplyOverlayPure(idle, false));
+  for (int i = 1; i < 8; ++i) assert(idle[i] == 0xFFu);
+  // Only bit43 is cleared; other bits survive.
+  uint8_t full[8] = {1u, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+  assert(driverMonitoringApplyOverlayPure(full, true));
+  assert(full[5] == 0xF7u && full[4] == 0xFFu && full[6] == 0xFFu);
+  assert(!driverMonitoringApplyOverlayPure(nullptr, true));
   return 0;
   return 0;
 }
-} // namespace case_r79_dms_composition_pure
+} // namespace case_dms_overlay_pure
 
 int main() {
   if (case_driver_monitor_all_profiles_pure::run()) return 1;
   if (case_dms_nag_profiles_pure::run()) return 1;
-  if (case_r79_dms_composition_pure::run()) return 1;
+  if (case_dms_overlay_pure::run()) return 1;
   return 0;
 }

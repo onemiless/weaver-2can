@@ -36,13 +36,14 @@ async function check(html, label) {
     });
     const load = () => page.goto('http://profile-recovery.test/', { waitUntil: 'domcontentloaded' });
     async function ready() {
-      await page.locator('[data-vehicle="MODEL_YL"]').click({ timeout: 12000 });
+      await page.locator('[data-vehicle="MODEL_Y_JUNIPER"]').click({ timeout: 12000 });
+      await page.locator('[data-topology="BODY_CHASSIS"]').click();
       await page.waitForFunction(() => !document.querySelector('#saveProfileBtn').disabled && document.querySelector('#setupError').getBoundingClientRect().height === 0, null, { timeout: 12000 });
       assert.equal(await page.locator('#setupTitle').innerText(), 'Select your vehicle.');
     }
     const errorVisible = () => page.waitForFunction(() => { const e = document.querySelector('#setupError'); return e && e.getBoundingClientRect().height > 0 && e.textContent.trim(); });
     async function choose(profile, topology, turn) {
-      const keys = { 1: 'MODEL_YL', 2: 'MODEL_Y_JUNIPER', 3: 'MODEL_Y_LEGACY', 4: 'MODEL_3_HIGHLAND', 5: 'MODEL_3_LEGACY' };
+      const keys = { 2: 'MODEL_Y_JUNIPER', 3: 'MODEL_Y_LEGACY', 4: 'MODEL_3_HIGHLAND', 5: 'MODEL_3_LEGACY' };
       await page.locator(`[data-vehicle="${keys[profile]}"]`).click();
       if (topology !== 1) await page.locator(`[data-topology="${topology === 2 ? 'BODY_CHASSIS' : 'PARTY_CHASSIS'}"]`).click();
       if (profile === 4 && topology === 2) await page.locator(`[data-turn="${turn === 2 ? 'STALKLESS' : 'STALK'}"]`).click();
@@ -82,7 +83,8 @@ async function check(html, label) {
 
     mode = 'nvsError'; await load(); await errorVisible();
     assert.match(await page.locator('#setupError').innerText(), /NVS|storage/i);
-    await page.locator('[data-vehicle="MODEL_YL"]').click();
+    await page.locator('[data-vehicle="MODEL_Y_JUNIPER"]').click();
+    await page.locator('[data-topology="BODY_CHASSIS"]').click();
     assert.equal(await page.locator('#saveProfileBtn').isDisabled(), true, `${label}: NVS unavailable must prevent selection save`);
     assert.equal(await page.locator('#setupFactoryResetBtn').isVisible(), true);
     await page.locator('#setupFactoryResetBtn').click();
@@ -120,19 +122,19 @@ async function check(html, label) {
     // Reload clears the ambiguous outcome before deliberate new selections.
     postMode = 'failure'; await load(); await ready();
     let combinations = 0;
-    for (const profile of [1, 2, 3, 4, 5]) for (const topology of profile === 1 ? [1] : [2, 3]) for (const turn of profile === 4 && topology === 2 ? [1, 2] : [topology === 3 ? 0 : 1]) {
+    for (const profile of [2, 3, 4, 5]) for (const topology of [2, 3]) for (const turn of profile === 4 && topology === 2 ? [1, 2] : [topology === 3 ? 0 : 1]) {
       await choose(profile, topology, turn); await confirm(); await errorVisible();
       assert.equal(posts.at(-1), `?profile=${profile}&topology=${topology}&turn=${turn}`); combinations++;
     }
-    assert.equal(combinations, 10);
-    postMode = 'success'; await choose(1, 1, 1); await confirm();
+    assert.equal(combinations, 9);
+    postMode = 'success'; await choose(2, 2, 1); await confirm();
     await page.waitForURL(/resume=/, { timeout: 10000 });
     await page.waitForFunction(() => universalBootReady, null, { timeout: 5000 });
     assert.equal(await page.locator('#vehicleSetup').isVisible(), false);
 
     // Leaving and reopening profile change must retain the way to resolve an uncertain save.
     postMode = 'networkLoss';
-    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await page.locator('#bottomNav [data-page="settings"]').click();
     await page.locator('#changeProfileBtn').click();
     await choose(3, 2, 1); await confirm(); await errorVisible();
     await page.locator('#cancelProfileChangeBtn').click();
@@ -145,7 +147,7 @@ async function check(html, label) {
     await page.waitForFunction(() => !document.body.classList.contains('setup-active'));
     assert.equal(posts.length, beforeReopenCheck, `${label}: reopened status check must not repeat save`);
     assert.deepEqual(errors, [], `${label}: unexpected JavaScript errors`);
-    console.log(`PASS ${label}: boot recovery, timeout, NVS error, save failure/retry, duplicate guard, ambiguous response and 10 selections`);
+    console.log(`PASS ${label}: boot recovery, timeout, NVS error, save failure/retry, duplicate guard, ambiguous response and 9 selections`);
   } finally { await browser.close(); }
 }
 

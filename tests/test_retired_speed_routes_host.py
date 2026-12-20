@@ -40,8 +40,9 @@ code += r'''
  assert(server.request("/api/lab/vision-control/update",HTTP_POST)==200);
  assert(server.request("/api/vision-control/stats",HTTP_GET)==200);
  assert(server.request("/api/vision-control/update",HTTP_POST)==200);
- assert(server.request("/api/ulc/stats",HTTP_GET)==200);
- assert(server.request("/api/ulc/update",HTTP_POST)==200);
+ // ULC was removed: its routes must stay unregistered.
+ assert(server.request("/api/ulc/stats",HTTP_GET)==404);
+ assert(server.request("/api/ulc/update",HTTP_POST)==404);
 }
 '''
 with tempfile.TemporaryDirectory() as temp:
@@ -51,4 +52,4 @@ with tempfile.TemporaryDirectory() as temp:
     subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++17', '-Wall', '-Wextra', '-Werror',
                     str(source), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
-print('PASS retired speed/LAB/timing routes return 404; Visual Speed Control production/compatibility and ULC registrations preserved')
+print('PASS retired speed/LAB/timing routes return 404; Visual Speed Control production/compatibility registrations preserved; ULC routes removed')

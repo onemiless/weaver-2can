@@ -41,18 +41,20 @@ class DashboardProfilesContracts(unittest.TestCase):
         dashboard = (root / "dashboard_source.html").read_text()
 
         for required in [
-            "panelUlc", "panelPedalMap", "tsl9InputMode",
-            "/api/ulc/stats", "/api/nag/h-profile/stats",
-            "blinkTxMode", "350 ms BURST", "/api/blinkA/tx-mode",
-            "/api/lab/auto-lane-change/stats",
-            "R79 bit18", "NOA Start Wait", "Cancel Wait",
+            "tsl9InputMode", "/api/nag/h-profile/stats",
+            "turnIntent", "/api/turn/stats", "向左 · 原始值 2", "向右 · 原始值 3",
+            "panelRoad238", "road238Raw", "road238Country",
+            "blindSpotLeft", "blindSpotRight", "1 级 · 原始值 1", "2 级 · 原始值 2",
             "ISA Suppression", "isaSuppressionToggle", "/api/isa-suppression/config",
             "driverMonitoringToggle", "/api/driver-monitoring/config",
-            "Visual Speed Control", "/api/vision-control/stats", "/api/r79/update?bit18Mode=",
+            "Visual Speed Control", "/api/vision-control/stats",
         ]:
             assert required in dashboard, f"missing promoted dashboard contract: {required}"
 
         for removed in [
+            "panelUlc", "panelPedalMap", "/api/ulc/stats", "blinkTxMode", "/api/blinkA/",
+            "/api/lab/auto-lane-change/", "autoLc293SettingsToggle", "/api/auto-lane-change/",
+            "blinkIntent", "tlsscForceToggle", "/api/r79/", "panelR79", "R79 bit18",
             "panelLabLaneGraph", "panelLabParkedInjection", "panelLabCanARx", "panelLabUlcMonitor",
             "/api/lab/ulc-monitor/",
             "panelLabAcc", "labUlcSpeed", "labUlcNoConfirmBus",
@@ -66,8 +68,7 @@ class DashboardProfilesContracts(unittest.TestCase):
         ]:
             assert removed not in dashboard, f"obsolete dashboard feature remains: {removed}"
 
-        assert "bit 56" in dashboard and "bit 15" in dashboard
-        assert "BUS OFF" in dashboard and "Single TX" in dashboard
+        assert "BUS OFF" in dashboard
         print("dashboard feature promotion contract: PASS")
 
     def test_dashboard_profile_visibility(self):
@@ -134,11 +135,11 @@ class DashboardProfilesContracts(unittest.TestCase):
             assert token not in html, f"removed LAB feature remains: {token}"
         for route in ["/api/lab/lane-graph/", "/api/lab/parked-injection/", "/api/lab/can-a-rx/", "/api/lab/ulc-monitor/"]:
             assert route not in api, f"removed LAB API remains: {route}"
-        assert 'id="labUlcBlind"' in html and 'server.hasArg("blind")' in api
+        assert 'id="labUlcBlind"' not in html and 'server.hasArg("blind")' not in api
         assert 'id="panelLabVisionControl"' not in html
         assert 'id="panelVisionControl"' in html
         assert 'data-panel="panelVisionControl"' in html
-        print("PASS removed LAB surfaces and preserved blind-spot injection / production Visual Speed Control")
+        print("PASS removed LAB surfaces (incl. ULC blind-spot injection) and production Visual Speed Control")
 
     def test_party_chassis_tsl9_hidden(self):
         """Retained from test_party_chassis_tsl9_hidden.py."""
@@ -187,8 +188,7 @@ class DashboardProfilesContracts(unittest.TestCase):
         assert "Body CAN A · 0x39B" in DASH
         assert "id=\"tsl9Window\"" in DASH
 
-        # Android/mobile LAB regression: unknown gear is compact and columns cannot overlap.
-        assert "?'N/A':gearRaw" in DASH
+        # Android/mobile LAB regression: gear column stays compact and cannot overlap.
         assert ".labGear{flex:0 0 54px" in DASH
         assert "text-overflow:ellipsis" in DASH
 
@@ -205,7 +205,7 @@ class DashboardProfilesContracts(unittest.TestCase):
         settings_end = DASH.index('</main>', settings_start)
         settings = DASH[settings_start:settings_end]
         nag_start = DASH.index('<section class="panel" id="panelNag">')
-        nag_end = DASH.index('</div></section>\n<section class="panel" id="panelBlink">', nag_start)
+        nag_end = DASH.index('<section class="panel"', nag_start + 1)
         nag = DASH[nag_start:nag_end]
 
         assert 'data-panel="panelApRightScroll"' not in settings

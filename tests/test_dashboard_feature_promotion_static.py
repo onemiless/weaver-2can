@@ -5,22 +5,20 @@ root = Path(__file__).resolve().parents[1]
 dashboard = (root / "dashboard_source.html").read_text()
 
 for required in [
-    "panelUlc", "panelPedalMap", "tsl9InputMode",
-    "/api/ulc/stats", "/api/nag/h-profile/stats",
-    "blinkTxMode", "350 ms BURST", "/api/blinkA/tx-mode",
-    "/api/lab/auto-lane-change/stats",
-    "autoLc293SettingsToggle", "/api/auto-lane-change/update?bus=2&",
-    "blinkIntent", "向左 · 原始值 2", "向右 · 原始值 3",
-    "tlsscForceToggle", "panelRoad238", "road238Raw", "road238Country",
+    "tsl9InputMode", "/api/nag/h-profile/stats",
+    "turnIntent", "/api/turn/stats", "向左 · 原始值 2", "向右 · 原始值 3",
+    "panelRoad238", "road238Raw", "road238Country",
     "blindSpotLeft", "blindSpotRight", "1 级 · 原始值 1", "2 级 · 原始值 2",
-    "R79 bit18", "NOA Start Wait", "Cancel Wait",
     "ISA Suppression", "isaSuppressionToggle", "/api/isa-suppression/config",
     "driverMonitoringToggle", "/api/driver-monitoring/config",
-    "Visual Speed Control", "/api/vision-control/stats", "/api/r79/update?bit18Mode=",
+    "Visual Speed Control", "/api/vision-control/stats",
 ]:
     assert required in dashboard, f"missing promoted dashboard contract: {required}"
 
 for removed in [
+    "panelUlc", "panelPedalMap", "/api/ulc/stats", "blinkTxMode", "/api/blinkA/",
+    "/api/lab/auto-lane-change/", "autoLc293SettingsToggle", "/api/auto-lane-change/",
+    "blinkIntent", "tlsscForceToggle", "/api/r79/", "panelR79", "R79 bit18",
     "panelLabLaneGraph", "panelLabParkedInjection", "panelLabCanARx", "panelLabUlcMonitor",
     "/api/lab/ulc-monitor/",
     "panelLabAcc", "labUlcSpeed", "labUlcNoConfirmBus",
@@ -34,6 +32,5 @@ for removed in [
 ]:
     assert removed not in dashboard, f"obsolete dashboard feature remains: {removed}"
 
-assert "bit 56" in dashboard and "bit 15" in dashboard
-assert "BUS OFF" in dashboard and "Single TX" in dashboard
+assert "BUS OFF" in dashboard
 print("dashboard feature promotion contract: PASS")

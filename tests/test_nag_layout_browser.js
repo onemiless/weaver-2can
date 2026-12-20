@@ -17,7 +17,8 @@ async function main() {
       await page.setViewportSize({ width, height: 844 });
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
-      await page.goto(pathToFileURL(preview).href, { waitUntil: 'domcontentloaded' });
+      // Party + Chassis keeps Torque (Mode A/B/C/H) available in the preview mock.
+      await page.goto(pathToFileURL(preview).href + '?previewModel=2&previewTopology=3', { waitUntil: 'domcontentloaded' });
       await page.locator('.navbtn[data-page="settings"]').click();
       await page.locator('#nagSettingsRow').click();
       await page.waitForFunction(() => document.querySelector('#modeH')?.classList.contains('primary'));

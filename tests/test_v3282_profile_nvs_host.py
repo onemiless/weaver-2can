@@ -129,9 +129,9 @@ class ProfileNvsHostTest(unittest.TestCase):
         d=Path(cls.scratch.name)
         (d/"nvs.h").write_text("#pragma once\n")
         # Extract just the profile decision branch, retaining production statements.
-        ino=(ROOT/(ROOT.name+".ino")).read_text()
-        start=ino.index("      Preferences profileProbe;") if "      Preferences profileProbe;" in ino else ino.index("      CheckedPreferences profileProbe;")
-        end=ino.index("\n    }\n  }",start)
+        ino=next(ROOT.glob("*.ino")).read_text()
+        start=ino.index("    CheckedPreferences profileProbe;")
+        end=ino.index("\n  }\n",start)
         source=PREAMBLE+"void productionProfileBootProbe(){\n"+ino[start:end]+"\n}\n"+FOOTER+BODY
         (d/"probe.cpp").write_text(source)
         cls.exe=d/"probe"

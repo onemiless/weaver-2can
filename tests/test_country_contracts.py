@@ -26,8 +26,7 @@ class CountryContracts(unittest.TestCase):
 
         gate = logic.split("static bool countryOverrideGateOpen()", 1)[1].split("\n}", 1)[0]
         assert "countryOverrideRouteAllowedPure" in gate
-        assert "r79RuntimeStatusSnapshot" in gate
-        assert "R79_TX_STATE_ACTIVE" in gate
+        assert "r79" not in gate.lower()  # Country/Map no longer gated on R79
         assert "countryOverrideGateOpenPure" in gate
         assert "labMenuEnabled" not in gate
         lab_setter = logic.split("static bool countryOverrideSetLabEnabledWithBarrier", 1)[1].split("\n}", 1)[0]
@@ -58,19 +57,9 @@ class CountryContracts(unittest.TestCase):
         assert handler_a.index("canTxCancellationGenerationSnapshot") < handler_a.index("countryOverrideGateOpen()")
         assert handler_a.index("canTxCancellationGenerationSnapshot") < handler_a.index("countryOverrideModeSnapshot")
         assert handler_a.index("countryOverrideGateOpen()") < handler_a.index("canTxMcpSendTaggedGuarded")
-        assert "countryOverrideUpdateR79AuthorizationLocked" in logic
-        assert "countryOverrideAuthorizationBarrierLock" in logic
-        assert "countryOverrideAuthorizationBarrierUnlock" in logic
-        assert "refreshSummonDerivedStateLocked(now);" not in logic
-        for function_name in ("refreshSummonState", "handle280", "handle390", "handle1016"):
-            body = logic.split(f"static void {function_name}(", 1)[1].split("\n}", 1)[0]
-            assert "countryOverrideAuthorizationBarrierLock" in body, function_name
-            assert body.index("countryOverrideAuthorizationBarrierLock") < body.index("portENTER_CRITICAL(&stateMux)")
-            assert "countryOverrideAuthorizationBarrierUnlock" in body, function_name
-        handle921 = logic.split("static void handle921(", 1)[1].split("\n}", 1)[0]
-        assert "countryOverrideAuthorizationBarrierLock" in handle921
-        assert handle921.index("countryOverrideAuthorizationBarrierLock") < handle921.index("portENTER_CRITICAL(&stateMux)")
-        assert "countryOverrideAuthorizationBarrierUnlock" in handle921
+        assert "countryOverrideUpdateR79AuthorizationLocked" not in logic
+        assert "countryOverrideAuthorizationBarrier" not in logic
+
 
         party = runtime.split("const uint16_t partyId", 1)[1].split("if (activeCanAIsParty())", 1)[0]
         assert "partyId == 0x7FF" in party
