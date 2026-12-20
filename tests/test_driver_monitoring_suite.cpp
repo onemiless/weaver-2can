@@ -28,7 +28,6 @@ int run() {
 namespace case_dms_nag_profiles_pure {
 int run() {
   // YL fixed Party+VH route.
-  assert(vehicleProfileDmsNagSupported(VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
 
   const uint8_t standardProfiles[] = {
       VEHICLE_MODEL_Y_JUNIPER,
@@ -43,8 +42,6 @@ int run() {
 
   // Invalid/non-routed combinations stay blocked.
   assert(!vehicleProfileDmsNagSupported(VEHICLE_PROFILE_NONE, VEHICLE_TOPOLOGY_NONE));
-  assert(!vehicleProfileDmsNagSupported(VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS));
-  assert(!vehicleProfileDmsNagSupported(VEHICLE_MODEL_Y_JUNIPER, VEHICLE_TOPOLOGY_YL_PARTY_VH));
   return 0;
   return 0;
 }

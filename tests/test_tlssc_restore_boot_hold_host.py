@@ -66,10 +66,6 @@ static volatile uint8_t canTxFreshMaskFast = 0u;
 static uint32_t canTxEpochSnapshot() {{ return canTxBarrierState.epoch; }}
 
 static bool canTxAdministrativeHold = false;
-static bool g_usb_passive = false;
-static bool canUsbPassive() {{ return g_usb_passive; }}
-static bool g_is_model_s = false;
-static bool activeProfileIsModelS2017() {{ return g_is_model_s; }}
 static bool g_restore_supported = true;
 static bool activeProfileTlsscRestoreSupported() {{ return g_restore_supported; }}
 static bool g_canb_chassis = true;
@@ -108,7 +104,6 @@ static esp_err_t twai_transmit(const twai_message_t *m, int) {{
   return ESP_OK;
 }}
 static void canBTraceRecordTx(const twai_message_t *, esp_err_t) {{}}
-static void chCanBridgeObserveTx(uint32_t, uint8_t, uint8_t, const uint8_t *, int) {{}}
 
 {BOOT_HOLD_BLOCK}
 
@@ -164,8 +159,8 @@ int main() {{
   tlsscRestoreBootHoldSyncEnabled(false);
   tlsscRestoreBootHoldPersistService();
 
-  // 5. Non-24-Model-Y (Model S 2017) must not be supported or armed on CAN B recovery.
-  g_is_model_s = true;
+  // 5. A profile without restore support must not be supported or armed on CAN B recovery.
+  g_restore_supported = false;
   assert(!tlsscRestoreBootHoldSupported());
   const uint32_t prevWindows = tlsscRestoreBootHold.holdWindowCount;
   tlsscRestoreBootHoldOnBusRecovery();

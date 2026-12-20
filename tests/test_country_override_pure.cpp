@@ -15,7 +15,6 @@ static void modes_and_authorization_fail_closed() {
 static void only_supported_route_local_buses_are_allowed() {
   struct Route { uint8_t profile, topology; bool a238, b238, a7ff, b7ff; };
   const Route routes[] = {
-    {1, 1, false, true, true, true},
     {2, 2, true, true, true, true}, {2, 3, false, true, true, true},
     {3, 2, true, true, true, true}, {3, 3, false, true, true, true},
     {4, 2, true, true, true, true}, {4, 3, false, true, true, true},
@@ -32,8 +31,7 @@ static void only_supported_route_local_buses_are_allowed() {
   }
   for (uint8_t profile = 0; profile <= 6; ++profile) {
     for (uint8_t topology = 0; topology <= 4; ++topology) {
-      const bool valid = profile == 1 ? topology == 1 :
-          (profile >= 2 && profile <= 5 && (topology == 2 || topology == 3)) || (profile == 6 && topology == 1);
+      const bool valid = profile >= 2 && profile <= 5 && (topology == 2 || topology == 3);
       if (valid) continue;
       for (uint8_t bus = 0; bus < 2; ++bus) {
         assert(!countryOverrideRouteAllowedPure(profile, topology, bus, 0x238));

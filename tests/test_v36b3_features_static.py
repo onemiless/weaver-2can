@@ -3,7 +3,6 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[1]
 logic = (root / 'vehicle_logic.h').read_text(encoding='utf-8')
 api = (root / 'web_api.h').read_text(encoding='utf-8')
-ble = (root / 's3xy_ble.h').read_text(encoding='utf-8')
 html = (root / 'dashboard_source.html').read_text(encoding='utf-8')
 ino_files = list(root.glob('*.ino'))
 assert len(ino_files) == 1
@@ -17,12 +16,6 @@ for symbol in ('tlsscInjectedActive', 'tlsscClearPending', 'setTlsscEnabled', 't
 assert 'setBit(out.data, 38, false)' in logic
 assert 'setBit(out.data, 39, false)' in logic
 assert 'tlsscBlockInNoa' in api and 'tlsscBlockInNoa' in html
-
-# S3XY must expose TLSSC and Auto Blinker toggle actions.
-for token in ('S3XY_ACTION_TLSSC_TOGGLE', 'S3XY_ACTION_AUTO_BLINKER_TOGGLE'):
-    assert token in ble, f'missing S3XY action {token}'
-for code in ('tlssc_toggle', 'auto_blinker_toggle'):
-    assert code in ble, f'missing S3XY action code {code}'  # dashboard S3XY UI retired
 
 # AP Pedal / Regen Profile still forces CHILL on 0x334. Regen target/topology support is
 # covered by the newer v3.6b7 contract.

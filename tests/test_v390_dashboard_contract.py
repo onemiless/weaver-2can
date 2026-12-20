@@ -45,15 +45,11 @@ class V390DashboardContract(unittest.TestCase):
         self.assertIn('id="driverMonitoringRow"', settings)
         self.assertIn("/api/driver-monitoring/config", DASH)
 
-    def test_ble_preserving_nvs_reset_is_exposed(self):
-        self.assertIn('id="resetNvsKeepBleBtn"', DASH)
-        self.assertIn('id="resetNvsKeepBleWarningModal"', DASH)
-        self.assertIn("/api/system/reset-nvs-keep-ble", DASH)
-        self.assertIn(
-            'server.on("/api/system/reset-nvs-keep-ble", HTTP_POST, '
-            "httpResetNvsPreserveS3xyBle);",
-            API,
-        )
+    def test_ble_preserving_nvs_reset_is_removed(self):
+        self.assertNotIn('id="resetNvsKeepBleBtn"', DASH)
+        self.assertNotIn('id="resetNvsKeepBleWarningModal"', DASH)
+        self.assertNotIn("/api/system/reset-nvs-keep-ble", DASH)
+        self.assertNotIn("/api/system/reset-nvs-keep-ble", API)
 
 
 if __name__ == "__main__":

@@ -11,7 +11,6 @@ firmware = logic + runtime + api + forward
 all_source = firmware + "".join(
     path.read_text()
     for path in (
-        root / "s3xy_ble.h",
         root / "fixed_point_pure.h",
         root / "fixed_point_arduino.h",
         root / "feature_config_migration_pure.h",
@@ -158,7 +157,7 @@ for retired in (
     assert retired not in all_source, f"dead helper remains: {retired}"
 
 assert "stalkFramePreparePure" in logic
-assert logic.count("stalkFramePreparePure") == 2
+assert logic.count("stalkFramePreparePure") == 1  # sole CAN A stalk sender
 assert api.count("canTxTraceRawHex") == 3
 assert "writeProfileCapabilityJson" in api
 assert api.count("writeNagHumanV1ConfigJson") == 2  # definition + sole Mode H engine

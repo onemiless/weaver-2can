@@ -104,7 +104,7 @@ struct Server {
 code += logic[logic.index('struct R79CfgSnapshot {'):logic.index('static R79CfgSnapshot r79CfgRuntimeSnapshot()')]
 for name in ('featureNvsU16', 'r79CfgPersistCandidate', 'r79Hw3Active', 'r79CfgLoad', 'r79Hw3Apply'):
     code += function(logic, name)
-code += function(api, 'resetFirmwareSettingsPreserveProfileAndBle')
+code += function(api, 'resetFirmwareSettingsPreserveProfile')
 code += function(api, 'httpR79Update')
 code += r'''
 void reset() {
@@ -141,7 +141,7 @@ int main() {
  }
  assert(r79Hw3Apply(false));assert(!r79Hw3Active());r79CfgLoad();assert(!r79Hw3Enabled);
  reset();assert(r79Hw3Apply(true));nvs["v3profile/profile"]=3;nvs["s3xy/token"]=99;
- assert(resetFirmwareSettingsPreserveProfileAndBle());assert(nvs.count("r79/hw3")==0);
+ assert(resetFirmwareSettingsPreserveProfile());assert(nvs.count("r79/hw3")==0);
  assert(nvs["v3profile/profile"]==3&&nvs["s3xy/token"]==99);r79CfgLoad();assert(!r79Hw3Enabled);
  // Strict endpoint scalar syntax. Invalid/mixed requests never commit or write.
  reset();

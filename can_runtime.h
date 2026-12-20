@@ -133,8 +133,6 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
   visualBehaviorType = 0;
   visualDebugLastMs = 0;
   seen249 = false;
-  modelS238Valid = false;
-  modelS238LastMs = 0;
   realDlc = 0;
   cksumSelfTest = false;
   memset(realRaw249, 0, sizeof(realRaw249));
@@ -144,10 +142,6 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
   ulcSnoozePending = false;
   ulcSnoozeExpireMs = 0;
   portEXIT_CRITICAL(&ulcSnoozeMux);
-
-  portENTER_CRITICAL(&s3xyMux);
-  s3xyClearPendingActionsLocked(S3XY_PENDING_CAN_RECOVERY);
-  portEXIT_CRITICAL(&s3xyMux);
 
   portENTER_CRITICAL(&pedalMapMux);
   pedalMapStockValid = false;
@@ -172,9 +166,8 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
     uiAutoLaneChangeStockBMs = 0;
     portEXIT_CRITICAL(&autoLc293Mux);
   }
-  if ((invalidatedBusMask & (activeProfileIsModelS2017() ? SUMMON_BUS_A : SUMMON_BUS_B)) != 0) {
+  if ((invalidatedBusMask & SUMMON_BUS_B) != 0) {
     portENTER_CRITICAL(&lab3f8Mux);
-    if (activeProfileIsModelS2017()) lab3f8CanBValid = false;
     uiDriverAssistLastRxMs = 0;
     uiUlcBlindSpotConfig = 0;
     uiAlcOffHighwayEnable = false;
@@ -342,7 +335,7 @@ static bool mcpInitChecked() {
                                    ? Can_A.setBitrate(CAN_500KBPS, MCP_CLOCK)
                                    : resetErr;
   const MCP2515::ERROR modeErr = (rateErr == MCP2515::ERROR_OK)
-                                   ? (canUsbPassive() ? Can_A.setListenOnlyMode() : Can_A.setNormalMode())
+                                   ? Can_A.setNormalMode()
                                    : rateErr;
   const bool ok = resetErr == MCP2515::ERROR_OK &&
                   rateErr == MCP2515::ERROR_OK &&
@@ -377,78 +370,7 @@ static void canTwaiHandleAlerts() {
     canBTraceFreezeBusOff(alertNow);
     if (twai_get_status_info(&alertSt) == ESP_OK) {
       recordTwaiBusOffSnapshot(alertSt, alertNow);
-      chCanBridgeObserveBusOff((uint8_t)alertSt.state, (uint16_t)alertSt.tx_error_counter,
-                               (uint16_t)alertSt.rx_error_counter,
-                               (uint16_t)(canTwaiBusOffCount + 1U));
-    } else {
-      chCanBridgeObserveBusOff(0xFF, 0xFFFF, 0xFFFF,
-                               (uint16_t)(canTwaiBusOffCount + 1U));
     }
-  }
-}
-
-struct ChCanBus1Frame {
-  struct can_frame frame;
-  uint32_t epoch;
-};
-
-static constexpr uint8_t CH_CAN_BUS1_QUEUE_LENGTH = 32;
-static constexpr uint8_t CH_CAN_BUS1_DRAIN_BUDGET = 2;
-static constexpr uint8_t CH_CAN_BUS1_MCP_FAULTS =
-    MCP2515::EFLG_TXBO | MCP2515::EFLG_TXEP | MCP2515::EFLG_RXEP;
-static QueueHandle_t chCanBus1Queue = nullptr;
-// Only the MCP task mutates the breaker, including after controller recovery.
-static ChCanBus1TxBreaker chCanBus1Breaker;
-
-static void chCanBus1Init() {
-  if (activeVehicleTopology != VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS) return;
-  chCanBus1Queue = xQueueCreate(CH_CAN_BUS1_QUEUE_LENGTH, sizeof(ChCanBus1Frame));
-  if (!chCanBus1Queue) T2CAN_SERIAL_PRINTLN("CH CAN wired bridge queue allocation failed");
-}
-
-static bool chCanBus1RuntimeEligible() {
-  return mcpReady && twaiReady && chCanBus1Eligible(
-      activeVehicleTopology, canUsbPassive(),
-      canMaintenanceActive() || canTasksStopping || canTaskMcpQuiesced || canTaskTwaiQuiesced,
-      canTxAdministrativeHold);
-}
-
-static void chCanBus1Enqueue(const twai_message_t &source, uint8_t flags, uint32_t epoch) {
-  uint32_t mappedId;
-  if (!chCanBus1RemapId(source.identifier, flags, source.data_length_code, mappedId) ||
-      !epoch || !chCanBus1Queue || !chCanBus1RuntimeEligible()) return;
-  ChCanBus1Frame item = {};
-  item.epoch = epoch;
-  item.frame.can_id = mappedId;
-  item.frame.can_dlc = source.data_length_code;
-  // C3 restores the source ID for checksum verification.
-  memcpy(item.frame.data, source.data, sizeof(item.frame.data));
-  xQueueSend(chCanBus1Queue, &item, 0);
-}
-
-static void chCanBus1Drain(uint32_t now) {
-  if (!chCanBus1Queue) return;
-  if (!chCanBus1RuntimeEligible() || !chCanBus1Breaker.allows(now)) {
-    xQueueReset(chCanBus1Queue);
-    return;
-  }
-  for (uint8_t i = 0; i < CH_CAN_BUS1_DRAIN_BUDGET; ++i) {
-    if (uxQueueMessagesWaiting(chCanBus1Queue) == 0) return;
-    if (Can_A.getErrorFlags() & CH_CAN_BUS1_MCP_FAULTS) {
-      chCanBus1Breaker.record(now, false, true);
-      xQueueReset(chCanBus1Queue);
-      return;
-    }
-    // READ STATUS TXREQ bits. Defer without dropping while any TX buffer is active.
-    static constexpr uint8_t MCP_TX_PENDING_MASK = (1u << 2) | (1u << 4) | (1u << 6);
-    if (Can_A.getStatus() & MCP_TX_PENDING_MASK) return;
-    ChCanBus1Frame item;
-    if (xQueueReceive(chCanBus1Queue, &item, 0) != pdTRUE) return;
-    MCP2515::ERROR err = MCP2515::ERROR_FAIL;
-    if (!canTxMcpSendTagged(&item.frame, item.epoch, CAN_TX_TRACE_SOURCE_CH_CAN_BRIDGE,
-                            err, nullptr)) return;
-    chCanBus1Breaker.record(now, err == MCP2515::ERROR_OK);
-    if (err != MCP2515::ERROR_OK) return;
   }
 }
 
@@ -488,10 +410,6 @@ static void canTaskMcp(void* arg) {
              processed + batch < MCP_RX_BUDGET &&
              Can_A.readMessage(&prefetched[batch]) == MCP2515::ERROR_OK) {
         prefetchedRxMs[batch] = (uint32_t)millis();
-        const struct can_frame &raw = prefetched[batch];
-        canUsbObserve(0, raw.can_id & ((raw.can_id & 0x80000000UL) ? 0x1FFFFFFFUL : 0x7FFUL),
-            ((raw.can_id & 0x80000000UL) ? 1 : 0) | ((raw.can_id & 0x40000000UL) ? 2 : 0),
-            raw.can_dlc, raw.data);
         batch++;
       }
       if (batch == 0) break;
@@ -507,75 +425,28 @@ static void canTaskMcp(void* arg) {
       mcpRxCount++;
       canRxObserve(CAN_RX_BUS_PARTY, frameNow);
       if ((rxf.can_id & 0xC0000000UL) == 0) preheatRuntimeIngestCanA(rxf);
-      if (canUsbPassive()) continue;
-      // All downstream Model YL decoders and TX decisions expect standard
+      // All downstream decoders and TX decisions expect standard
       // 11-bit DATA frames. Aggregate telemetry still counts rejected frames.
       if ((rxf.can_id & 0xC0000000UL) != 0) continue;
       const uint16_t partyId = (uint16_t)(rxf.can_id & 0x7FF);
-      if (!activeProfileIsModelS2017()) continuousApObserveStock(0, partyId, rxf.data, rxf.can_dlc, countryRxEpoch, prefetchedRxMs[bi]);
-      if (activeProfileIsModelS2017() && partyId == 0x045u && rxf.can_dlc == 8u)
-        tsl9ModelSObserveRightStock(0u, rxf.data, rxf.can_dlc);
+      continuousApObserveStock(0, partyId, rxf.data, rxf.can_dlc, countryRxEpoch, prefetchedRxMs[bi]);
       canTxMarkFresh(CAN_TX_FRESH_PARTY); // physical CAN A fresh in this recovery epoch
       bootCaptureObservePartyFrame(partyId, rxf.can_dlc, rxf.data);
       researchCaptureObserveParty(partyId, rxf.can_dlc, rxf.data);
       driverMonitorCaptureObserve(DRIVER_MONITOR_BUS_A, partyId, rxf.can_dlc, rxf.data);
-      if (partyId == (activeProfileIsModelS2017() ? 0x218u : UI_CHASSIS_CONTROL_ID) && rxf.can_dlc >= 8)
+      if (partyId == UI_CHASSIS_CONTROL_ID && rxf.can_dlc >= 8)
         uiAutoLaneChangeObserveAndInjectCanA(rxf);
-      if (activeProfileIsModelS2017() && partyId == 0x331u && rxf.can_dlc == 8u) {
-        twai_message_t stock = {}; // Payload container; Restore TX uses CAN A.
-        stock.identifier = 0x331u;
-        stock.data_length_code = 8u;
-        memcpy(stock.data, rxf.data, 8u);
-        doInjectTlsscRestore(stock);
-      }
       if (partyId == 0x7FF && rxf.can_dlc == 8)
         countryOverrideObserve7ffCanA(rxf, countryRxEpoch);
       if (partyId == 0x238 && rxf.can_dlc == 8)
         countryOverrideObserve238CanA(rxf, countryRxEpoch);
-      if (activeProfileIsModelS2017() && partyId == 0x3E8u && rxf.can_dlc == 8u) {
-        twai_message_t stock = {}; // Payload container only; TX remains on CAN A.
-        stock.identifier = 0x3E8u;
-        stock.data_length_code = 8u;
-        memcpy(stock.data, rxf.data, 8u);
-        handle1016(stock.data, 8u);
-        lab3f8FrameRxMs = prefetchedRxMs[bi];
-        lab3f8FrameRxEpoch = countryRxEpoch;
-        injectDriverAssistControl(stock);
-      }
-      if (activeProfileIsModelS2017() && partyId == 0x045u && rxf.can_dlc == 8u)
-        handle249OnCanA(rxf.data, rxf.can_dlc);
-      if (activeProfileIsModelS2017() && partyId == 0x3EEu && rxf.can_dlc == 8u) {
-        // Reuse payload policies; all 3EE transmit helpers select physical CAN A.
-        twai_message_t stock = {};
-        stock.identifier = partyId;
-        stock.data_length_code = 8u;
-        memcpy(stock.data, rxf.data, 8u);
-        const uint8_t mux = readMuxID(stock.data);
-        if (mux == 1u)
-          visionControlCacheStock(VISION_CONTROL_CHASSIS_PURE, stock.data, countryRxEpoch, prefetchedRxMs[bi]);
-        const bool claimed = r79ProcessStockFrame(stock, mux, frameNow);
-        if (mux == 1u) {
-          r79LabObserve3fdMux1(stock.data, 8u);
-          const bool ulcClaimed = injectUlcSnooze3fdMux1(stock);
-          visionControlObserveStock(stock, countryRxEpoch, claimed || ulcClaimed, prefetchedRxMs[bi]);
-        } else if (mux == 0u) injectTLSSC(stock);
-      }
-      if (!activeProfileIsModelS2017() && partyId == 0x3FD && rxf.can_dlc == 8)
+      if (partyId == 0x3FD && rxf.can_dlc == 8)
         visionControlObserveBody(rxf, countryRxEpoch, prefetchedRxMs[bi]);
       if (activeCanAIsParty()) {
-        // Party CAN on CAN A: Nag Killer is topology-gated. Keep YL-only
-        // DAS/Summon/visual-debug behavior explicitly model-gated so selecting
-        // Party + Chassis on Standard 3/Y cannot accidentally enable YL paths.
+        // Party CAN on CAN A: Nag Killer is topology-gated.
         nagProcessMcpFrame(rxf);
-        if (activeProfileUsesYlTopology() && partyId == (activeProfileIsModelS2017() ? 0x249u : VISUAL_DEBUG_ID) && rxf.can_dlc >= 8) {
-          visualBehaviorType = (uint8_t)readBitsLE(rxf.data, 56, 2);
-          visualDebugRxCount++;
-          visualDebugLastMs = frameNow;
-          evaluateAutoBlinker();
-        }
       } else if (activeCanAIsBody()) {
-        // Standard 3/Y Body CAN: physical turn controls and front-interior
-        // door-open switch used by the optional lane-change cancel action.
+        // Standard 3/Y Body CAN: physical turn controls.
         if (nagTsl9Body39BSelected())
           (void)nagProcessTsl9Mcp(rxf);
         if (partyId == UI_POWERTRAIN_ID && rxf.can_dlc == 8 && activeProfilePedalMapSupported())
@@ -588,8 +459,6 @@ static void canTaskMcp(void* arg) {
             activeProfileTsl9InputOnBodyCanA()) {
           tsl9InputObserveCanA(rxf);
         }
-        if (partyId == DOOR_SWITCH_ID && rxf.can_dlc >= 4)
-          handle102LaneChangeCancel(rxf.data, rxf.can_dlc);
       }
       }
       canTaskDiagnosticsEnterStagePure(canTaskMcpDiagnostics,
@@ -602,9 +471,6 @@ static void canTaskMcp(void* arg) {
     canTaskDiagnosticsEnterStagePure(canTaskMcpDiagnostics,
                                      CAN_TASK_STAGE_SERVICE,
                                      (uint32_t)millis());
-    if (activeProfileIsModelS2017()) {
-      r79TransportTick();
-    }
     continuousApService(ContApRoute::BodyA);
     tsl9InputServiceCanA();
 
@@ -620,7 +486,6 @@ static void canTaskMcp(void* arg) {
       uint8_t eflg = Can_A.getErrorFlags();
       mcpLastErrorFlags = eflg;
       mcpLastErrorFlagsMs = (uint32_t)now;
-      if (eflg & CH_CAN_BUS1_MCP_FAULTS) chCanBus1Breaker.record((uint32_t)now, false, true);
 
       // 1) RX overflow: MUST be cleared, otherwise the controller stops
       //    receiving in this buffer and the Nag Killer appears frozen.
@@ -656,7 +521,6 @@ static void canTaskMcp(void* arg) {
       }
     }
 
-    chCanBus1Drain((uint32_t)now);
     canTaskDiagnosticsEnterStagePure(canTaskMcpDiagnostics,
                                      CAN_TASK_STAGE_DELAY,
                                      (uint32_t)millis());
@@ -703,12 +567,8 @@ static void canTaskTwai(void* arg) {
     uint32_t stockRxMs = (uint32_t)millis();
     while (rxBudget < TWAI_RX_DRAIN_BUDGET && rxResult == ESP_OK) {
       rxBudget++;
-      const uint8_t flags = (f.extd ? 1 : 0) | (f.rtr ? 2 : 0);
-      canUsbObserve(1, f.identifier, flags, f.data_length_code, f.data);
-      chCanBridgeObserve(f.identifier, flags, f.data_length_code, f.data);
-      chCanBus1Enqueue(f, flags, countryRxEpoch);
-      if (!canUsbPassive() && !f.extd && !f.rtr) canTxMarkFresh(CAN_TX_FRESH_VH);
-      if (!canUsbPassive() && activeCanBIsChassis() && !f.extd && !f.rtr && f.identifier == 0x331) {
+      if (!f.extd && !f.rtr) canTxMarkFresh(CAN_TX_FRESH_VH);
+      if (activeCanBIsChassis() && !f.extd && !f.rtr && f.identifier == 0x331) {
         tlsscRestoreBootHoldObserveReal(f.data_length_code, f.data);
         doInjectTlsscRestore(f);
       }
@@ -718,10 +578,10 @@ static void canTaskTwai(void* arg) {
       // v3.6d2 R79 fast path: this is deliberately before millis(), RX-gap
       // accounting, capture, and normal decoding. Preserve the existing d1
       // fail-open/manual-latch authorization policy inside the fast function.
-      if (!activeProfileIsModelS2017() && !canUsbPassive() && !f.extd && !f.rtr)
+      if (!f.extd && !f.rtr)
         continuousApObserveStock(1, (uint16_t)f.identifier, f.data, f.data_length_code, countryRxEpoch, stockRxMs);
       bool mux1StockClaimed = false;
-      if (!activeProfileIsModelS2017() && !canUsbPassive() && !f.extd && !f.rtr && f.identifier == 0x3FD && f.data_length_code >= 8) {
+      if (!f.extd && !f.rtr && f.identifier == 0x3FD && f.data_length_code >= 8) {
         const uint8_t timingMux = readMuxID(f.data);
         if (f.data_length_code == 8u && timingMux == 1u)
           visionControlCacheStock(VISION_CONTROL_CHASSIS_PURE, f.data, countryRxEpoch, stockRxMs);
@@ -742,7 +602,7 @@ static void canTaskTwai(void* arg) {
       canRxObserve(CAN_RX_BUS_VH, frameNow);
       if (!f.extd && !f.rtr) preheatRuntimeIngestCanB(f);
       // Only standard 11-bit DATA frames may reach Tesla decoders or TX paths.
-      if (!canUsbPassive() && !f.extd && !f.rtr) {
+      if (!f.extd && !f.rtr) {
         canTxMarkFresh(CAN_TX_FRESH_VH);
         bootCaptureObserveVhFrame(f.identifier, f.data_length_code);
         researchCaptureObserveVh((uint16_t)f.identifier, f.data_length_code, f.data);
@@ -751,27 +611,11 @@ static void canTaskTwai(void* arg) {
         case UI_CHASSIS_CONTROL_ID:
           uiAutoLaneChangeObserveAndInjectCanB(f);
           break;
-        case UI_POWERTRAIN_ID:
-          // Model Y L carries the pedal-map frame on VH / CAN B. Standard 3/Y
-          // Body+Chassis uses the CAN-A Body copy instead and must ignore any
-          // numeric 0x334 that happens to exist on Chassis CAN.
-          if (activeProfileUsesYlTopology() && activeProfilePedalMapSupported()) handlePedalMap334OnCanB(f);
-          break;
-        case LEFTSTALK_ID:
-          if (activeProfileIsYl() && activeTurnSignalVariant == TURN_SIGNAL_STALK && f.data_length_code >= 3)
-            handle249OnCanB(f.data, f.data_length_code);
-          break;
         case VCLEFT_SWITCH_ID:
-          if (activeProfileIsYl() && f.data_length_code >= 8)
-            handleDriverWindowLab3C2CanB(f);
           if (activeProfileTsl9InputSupported() &&
               !activeProfileTsl9InputOnBodyCanA() && f.data_length_code >= 8) {
             tsl9InputObserveCanB(f);
           }
-          break;
-        case DOOR_SWITCH_ID:
-          if (activeProfileUsesYlTopology() && f.data_length_code >= 4)
-            handle102LaneChangeCancel(f.data, f.data_length_code);
           break;
         case VISUAL_DEBUG_ID:
           if (activeCanBIsChassis() && f.data_length_code >= 8) {
@@ -793,31 +637,18 @@ static void canTaskTwai(void* arg) {
             handle921(f.data, f.data_length_code);
           }
           break;
-        case 0x04F:
-          gpsObserve04f(f.data, f.data_length_code);
-          break;
-        case 0x2F8:
-          gpsObserve2f8(f.data, f.data_length_code);
-          break;
-        // Model YL/public-DBC reference: UI_driverAssistMapData road context.
+        // Public-DBC reference: UI_driverAssistMapData road context.
         case 0x238:
-          if (activeProfileIsModelS2017() && f.data_length_code == 8u)
-            tsl9ModelSObserveRightStock(1u, f.data, f.data_length_code);
-          if (activeProfileIsModelS2017() && activeTurnSignalVariant == TURN_SIGNAL_STALK)
-            handleModelS238OnCanB(f.data, f.data_length_code);
           if (f.data_length_code >= 5) handleRoadContext238(f.data, f.data_length_code);
           countryOverrideObserve238CanB(f, countryRxEpoch);
           break;
         case 0x7FF:
-#if defined(CH_CAN_BRIDGE_TLSSC_DIAGNOSTIC)
           doInjectGtwTierRestore(f);
-#endif
           countryOverrideObserve7ffCanB(f, countryRxEpoch);
           break;
 
-        // 1016 (SPR) is read on CAN B for both models.
+        // 1016 (SPR) is read on CAN B.
         case DRIVER_ASSIST_ID:
-          if (activeProfileIsModelS2017()) break;
           // Always retain stock telemetry before applying the production/research overlay.
           handle1016(f.data, f.data_length_code);
           lab3f8FrameRxMs = stockRxMs;
@@ -825,7 +656,7 @@ static void canTaskTwai(void* arg) {
           injectDriverAssistControl(f);
           break;
         case 1021:
-          if (!activeProfileIsModelS2017() && f.data_length_code >= 8) {
+          if (f.data_length_code >= 8) {
             uint8_t mux = readMuxID(f.data);
             if (mux == 1) {
               r79LabObserve3fdMux1(f.data, f.data_length_code);
@@ -857,10 +688,8 @@ static void canTaskTwai(void* arg) {
     refreshSummonState();
     driverWindowLabServiceTick();
     preheatRuntimeTick();
-    if (!activeProfileIsModelS2017()) {
-      r79TransportTick();
-      tlsscRestoreBootHoldTick();
-    }
+    r79TransportTick();
+    tlsscRestoreBootHoldTick();
     // R79 immediate/retry/periodic work always gets first access to the CAN-B
     // TX queue. TSL9 input assistance is intentionally lower priority.
     continuousApService(ContApRoute::ChassisB);
@@ -1062,7 +891,7 @@ static bool recoveryMcpColdInit() {
 static bool recoveryTwaiInstallFresh() {
   twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(
       (gpio_num_t)CAN_TX, (gpio_num_t)CAN_RX,
-      canUsbPassive() ? TWAI_MODE_LISTEN_ONLY : TWAI_MODE_NORMAL);
+      TWAI_MODE_NORMAL);
   g.rx_queue_len = 256;
   g.tx_queue_len = TWAI_TX_QUEUE_LEN;
   twai_timing_config_t t = TWAI_TIMING_CONFIG_500KBITS();
@@ -1087,7 +916,6 @@ static bool recoveryTwaiInstallFresh() {
   twai_reconfigure_alerts(alerts, NULL);
   canTwaiResetErrorAlertWindow();
   twaiReady = true;
-  __atomic_fetch_add(&canUsbControllerEpoch, 1U, __ATOMIC_RELAXED);
   return true;
 }
 
@@ -1309,81 +1137,12 @@ static void canRecoverySupervisorTick(uint32_t now) {
   tlsscRestoreBootHoldPersistService();
 }
 
-// Hardware mode changes have one owner: the CAN supervisor. USB waits for the
-// acknowledgement and starts a capture only after both controllers are ready.
-static void canUsbModeService() {
-  if (!__atomic_exchange_n(&canUsbModePending, false, __ATOMIC_ACQ_REL)) return;
-  bool ok = false;
-  if (!canMaintenanceActive() && !canSubsystemBusy) {
-    canSubsystemBusy = true;
-    canTasksStopping = true;
-    const uint32_t started = (uint32_t)millis();
-    while ((!canTaskMcpQuiesced || !canTaskTwaiQuiesced) &&
-           (uint32_t)((uint32_t)millis() - started) < 1000U)
-      vTaskDelay(pdMS_TO_TICKS(5));
-    // Never delete a task that may still own SPI or touch the TWAI driver.
-    if (canTaskMcpQuiesced && canTaskTwaiQuiesced) {
-      if (canTaskMcpHandle) vTaskDelete(canTaskMcpHandle);
-      if (canTaskTwaiHandle) vTaskDelete(canTaskTwaiHandle);
-      canTaskMcpHandle = canTaskTwaiHandle = nullptr;
-      invalidateCanTxStateForFullRecovery();
-      const bool aOk = recoveryMcpColdInit();
-      const bool bOk = recoveryTwaiFullReinit();
-      canTasksStopping = false;
-      canTaskMcpQuiesced = canTaskTwaiQuiesced = false;
-      lastCanAFrameMs = lastCanBFrameMs = 0;
-      canInitTime = (uint32_t)millis();
-      ok = aOk && bOk && recoveryStartCanTasks();
-      // Leaving PASSIVE is persisted only after the hardware transition succeeds.
-      if (ok && !canUsbPassive()) ok = canUsbSaveMode(false);
-    }
-    canSubsystemBusy = false;
-  }
-  if (ok && canTxBarrierMutex && xSemaphoreTake(canTxBarrierMutex, pdMS_TO_TICKS(500)) == pdTRUE) {
-    __atomic_store_n(&canUsbTransitionHeld, false, __ATOMIC_RELEASE);
-    canTxAdministrativeHold = canTxAdministrativeRequested ||
-                              canMaintenanceActive() || canUsbTxHeld();
-    xSemaphoreGive(canTxBarrierMutex);
-  } else ok = false;
-  __atomic_store_n(&canUsbModeResult, ok, __ATOMIC_RELEASE);
-  __atomic_store_n(&canUsbModeFinished, true, __ATOMIC_RELEASE);
-}
-
-static bool canUsbRequestMode(bool passive) {
-  if (canMaintenanceActive() || !mcpReady || !twaiReady || !canSupervisorHandle ||
-      !canTaskMcpHandle || !canTaskTwaiHandle ||
-      __atomic_load_n(&canUsbModePending, __ATOMIC_ACQUIRE)) return false;
-  if (passive == canUsbPassive() &&
-      !__atomic_load_n(&canUsbTransitionHeld, __ATOMIC_ACQUIRE)) return true;
-  if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, pdMS_TO_TICKS(500)) != pdTRUE)
-    return false;
-  __atomic_store_n(&canUsbTransitionHeld, true, __ATOMIC_RELEASE);
-  canTxAdministrativeHold = true;
-  xSemaphoreGive(canTxBarrierMutex);
-  if (passive && !canUsbSaveMode(true)) return false;
-  __atomic_store_n(&canUsbPassiveMode, passive, __ATOMIC_RELEASE);
-  __atomic_store_n(&canUsbModeFinished, false, __ATOMIC_RELEASE);
-  __atomic_store_n(&canUsbModeResult, false, __ATOMIC_RELEASE);
-  __atomic_store_n(&canUsbModePending, true, __ATOMIC_RELEASE);
-  const uint32_t start = (uint32_t)millis();
-  while (!__atomic_load_n(&canUsbModeFinished, __ATOMIC_ACQUIRE) &&
-         (uint32_t)((uint32_t)millis() - start) < 5000U)
-    vTaskDelay(pdMS_TO_TICKS(10));
-  return __atomic_load_n(&canUsbModeFinished, __ATOMIC_ACQUIRE) &&
-         __atomic_load_n(&canUsbModeResult, __ATOMIC_ACQUIRE);
-}
-
 static void canSupervisorTask(void* arg) {
   T2CAN_SERIAL_PRINTLN("[CAN SUP] recovery-only supervisor started");
   for (;;) {
     uint32_t now = (uint32_t)millis();
     if (canMaintenanceActive()) {
       __atomic_store_n(&canMaintenanceSupervisorParked, true, __ATOMIC_RELEASE);
-      vTaskDelay(pdMS_TO_TICKS(20));
-      continue;
-    }
-    canUsbModeService();
-    if (__atomic_load_n(&canUsbTransitionHeld, __ATOMIC_ACQUIRE)) {
       vTaskDelay(pdMS_TO_TICKS(20));
       continue;
     }
@@ -1417,11 +1176,7 @@ static void canSupervisorTask(void* arg) {
       bool bothFresh = aFresh && bFresh;
       bool anyFresh = aFresh || bFresh;
 
-      if (canUsbPassive()) {
-        // A single connected bus or sleeping vehicle is normal in survey mode.
-        recoveryOneBusStaleStartMs = 0;
-        recoveryWakeAcquireStartMs = 0;
-      } else if (bothFresh) {
+      if (bothFresh) {
         if (!recoveryEverBothActive || recoverySleeping || recoveryWakeAcquireStartMs != 0) {
           T2CAN_SERIAL_PRINTLN("[CAN SUP] CAN A+B active");
         }

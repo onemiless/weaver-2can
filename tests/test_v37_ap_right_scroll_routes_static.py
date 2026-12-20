@@ -13,7 +13,7 @@ class Tsl9InputRoutesContract(unittest.TestCase):
 
     def test_can_b_dispatch_observes_stock_template(self):
         text = (ROOT / "can_runtime.h").read_text()
-        block = text[text.index("case VCLEFT_SWITCH_ID:"):text.index("case DOOR_SWITCH_ID:")]
+        block = text[text.index("case VCLEFT_SWITCH_ID:"):text.index("case VISUAL_DEBUG_ID:", text.index("case VCLEFT_SWITCH_ID:"))]
         self.assertIn("activeProfileTsl9InputSupported()", block)
         self.assertIn("tsl9InputObserveCanB(f)", block)
 

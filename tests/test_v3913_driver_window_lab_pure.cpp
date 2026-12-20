@@ -20,12 +20,10 @@ static DriverWindowArmContextPure readyContext() {
 }
 
 static void yl_party_vh_is_the_only_supported_profile() {
-  assert(driverWindowLabProfileSupportedPure(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
-  assert(!driverWindowLabProfileSupportedPure(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS));
-  assert(!driverWindowLabProfileSupportedPure(
-      VEHICLE_MODEL_Y_JUNIPER, VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS));
+  // The only supported route was the retired Model Y L profile.
+  for (uint8_t model = 0; model <= 6; ++model)
+    for (uint8_t topology = 0; topology <= 4; ++topology)
+      assert(!driverWindowLabProfileSupportedPure(model, topology));
 }
 
 static void auto_down_replaces_only_byte6_switch_field() {

@@ -135,12 +135,11 @@ static Preferences prefs;
 static portMUX_TYPE stateMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint8_t dasAutoLaneChangeState = 0xFF;
 static volatile bool dasAutoLaneChangeStateValid = false;
-// v3.3 top-level feature switches loaded before CAN/BLE runtime starts.
+// v3.3 top-level feature switches loaded before CAN runtime starts.
 // Legacy schema field: experimental controls have no master enable gate.
 static volatile bool labMenuEnabled = true;  // LAB defaults on; NVS value still wins once saved.
 static volatile bool bannedCar = false;
 static volatile bool tlsscRestoreEnabled = false;
-static volatile bool doorOpenCancelEnabled = false;
 static portMUX_TYPE driverMonitoringControlMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool driverMonitoringDisableEnabled = false;
 static portMUX_TYPE isaSuppressionControlMux = portMUX_INITIALIZER_UNLOCKED;

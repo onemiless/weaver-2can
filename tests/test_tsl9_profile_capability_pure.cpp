@@ -4,10 +4,6 @@
 #include "../vehicle_profile.h"
 
 int main() {
-  assert(vehicleProfileNagTorqueSupported(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
-  assert(vehicleProfileNagTsl9Supported(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
 
   const uint8_t standardProfiles[] = {
       VEHICLE_MODEL_Y_JUNIPER,

@@ -11,6 +11,4 @@ int main() {
     assert(!vehicleProfileTsl9InputOnBodyCanA(
         id, VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS));
   }
-  assert(!vehicleProfileTsl9InputOnBodyCanA(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
 }

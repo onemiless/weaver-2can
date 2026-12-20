@@ -18,7 +18,6 @@ int main() {
   assert(apDriveRegenNamePure(10)[0] == 'R');
   assert(apDriveRegenNamePure(1)[0] == 'M');
 
-  assert(vehicleProfileApDriveProfileSupported(VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
   for (uint8_t model : {uint8_t(VEHICLE_MODEL_Y_JUNIPER), uint8_t(VEHICLE_MODEL_Y_LEGACY),
                         uint8_t(VEHICLE_MODEL_3_HIGHLAND), uint8_t(VEHICLE_MODEL_3_LEGACY)}) {
     assert(vehicleProfileApDriveProfileSupported(model, VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS));

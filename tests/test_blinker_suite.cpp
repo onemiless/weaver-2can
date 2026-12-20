@@ -36,14 +36,12 @@ int run() {
   assert(replacement.transmit && replacement.dir == 2);
   assert(replacement.source == BLINKER_TX_SOURCE_S3XY_PURE);
 
-  assert(blinkerTxDefaultModePure(true) == BLINKER_TX_MODE_SINGLE_PURE);
-  assert(blinkerTxDefaultModePure(false) == BLINKER_TX_MODE_LEGACY_PURE);
-  assert(blinkerTxStoredModePure(BLINKER_TX_MODE_SINGLE_PURE, false) ==
+  assert(blinkerTxDefaultModePure() == BLINKER_TX_MODE_LEGACY_PURE);
+  assert(blinkerTxStoredModePure(BLINKER_TX_MODE_SINGLE_PURE) ==
          BLINKER_TX_MODE_SINGLE_PURE);
-  assert(blinkerTxStoredModePure(BLINKER_TX_MODE_LEGACY_PURE, true) ==
+  assert(blinkerTxStoredModePure(BLINKER_TX_MODE_LEGACY_PURE) ==
          BLINKER_TX_MODE_LEGACY_PURE);
-  assert(blinkerTxStoredModePure(2, true) == BLINKER_TX_MODE_SINGLE_PURE);
-  assert(blinkerTxStoredModePure(2, false) == BLINKER_TX_MODE_LEGACY_PURE);
+  assert(blinkerTxStoredModePure(2) == BLINKER_TX_MODE_LEGACY_PURE);
 
   const BlinkerTxModeTransitionPure toSingle = blinkerTxModeTransitionPure(
       BLINKER_TX_MODE_LEGACY_PURE, BLINKER_TX_MODE_SINGLE_PURE);

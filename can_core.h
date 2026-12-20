@@ -60,7 +60,7 @@ static void bootCaptureObservePartyFrame(uint16_t id, uint8_t dlc, const uint8_t
   if (id == 0x399 && dlc >= 1)
     bootCaptureMarkOnce(&bootCapFirst399Ms);
 
-  if (id == (activeProfileIsModelS2017() ? 0x249u : 0x24Au) && dlc >= 8)
+  if (id == 0x24Au && dlc >= 8)
     bootCaptureMarkOnce(&bootCapFirstParty24AMs);
 
   if (id == 0x370 && dlc >= 4 &&
@@ -161,7 +161,6 @@ static volatile uint32_t canAMcpBusOffCount = 0;
 static volatile uint8_t canTxFreshMaskFast = 0;
 
 static void mcpRxOverflowObserve(uint32_t now, uint8_t flags) {
-  __atomic_fetch_add(&canUsbMcpOverflowTotal, 1U, __ATOMIC_RELAXED);
   portENTER_CRITICAL(&mcpRxOverflowMux);
   mcpRxOverflowCount++;
   mcpRxOverflowLastMs = now;
@@ -219,8 +218,7 @@ enum CanTxTraceSource : uint8_t {
   CAN_TX_TRACE_SOURCE_R79 = 6,
   CAN_TX_TRACE_SOURCE_R79_REINJECT = 7,
   CAN_TX_TRACE_SOURCE_DMS = 8,
-  CAN_TX_TRACE_SOURCE_DISPLAY = 9,
-  CAN_TX_TRACE_SOURCE_CH_CAN_BRIDGE = 10
+  CAN_TX_TRACE_SOURCE_DISPLAY = 9
 };
 
 static constexpr uint8_t CAN_B_TX_TRACE_CAPACITY = 64;
@@ -365,12 +363,12 @@ static bool canMaintenanceActive() {
 static void setCanTxAdministrativeHold(bool hold) {
   if (!canTxBarrierMutex) {
     canTxAdministrativeRequested = hold;
-    canTxAdministrativeHold = hold || canMaintenanceActive() || canUsbTxHeld();
+    canTxAdministrativeHold = hold || canMaintenanceActive();
     return;
   }
   if (xSemaphoreTake(canTxBarrierMutex, portMAX_DELAY) == pdTRUE) {
     canTxAdministrativeRequested = hold;
-    canTxAdministrativeHold = hold || canMaintenanceActive() || canUsbTxHeld();
+    canTxAdministrativeHold = hold || canMaintenanceActive();
     xSemaphoreGive(canTxBarrierMutex);
   }
 }
@@ -892,7 +890,7 @@ static bool nagTsl9Body39BSelected() {
 }
 
 static bool nagTsl9Chassis399Selected() {
-  return !activeProfileUsesYlTopology() && activeCanBIsChassis() &&
+  return activeCanBIsChassis() &&
       activeProfileNagTsl9Supported() && !nagTsl9Body39BSelected();
 }
 
@@ -1561,30 +1559,9 @@ static void nagObserveHandsOnState(uint8_t ho, uint32_t now) {
   portEXIT_CRITICAL(&nagCtxMux);
 }
 
-static void nagUpdateApState(const uint8_t* data, uint8_t dlc) {
-  if (dlc < 8) return;
-  uint8_t apb, apsh, apmask, hob, hosh, homask;
-  portENTER_CRITICAL(&nagCfgMux);
-  apb = nagCfg.apStateByte; apsh = nagCfg.apStateShift; apmask = nagCfg.apStateMask;
-  hob = nagCfg.handsOnByte; hosh = nagCfg.handsOnShift; homask = nagCfg.handsOnMask;
-  portEXIT_CRITICAL(&nagCfgMux);
-  uint8_t ap = 0xFFu;
-  uint8_t ho = 0xFFu;
-  if (!dasStatus399SelectorDecodePure(
-          data, dlc, apb, apsh, apmask, hob, hosh, homask, ap, ho)) return;
-  unsigned long now = millis();
-  portENTER_CRITICAL(&nagCtxMux);
-  nagCtx.apState = ap;
-  nagCtx.lastApStateMs = now;
-  portEXIT_CRITICAL(&nagCtxMux);
-  nagObserveHandsOnState(ho, (uint32_t)now);
-}
-
 static void nagUpdateVehicleSpeed(const uint8_t* data, uint8_t dlc) {
   uint16_t raw = 0;
-  const bool valid = activeProfileIsModelS2017()
-      ? nagDecodeModelSSpeedRawPure(data, dlc, raw)
-      : nagDecodePartySpeedRawPure(data, dlc, raw);
+  const bool valid = nagDecodePartySpeedRawPure(data, dlc, raw);
   const unsigned long now = millis();
   const bool locked = canTxBarrierMutex &&
       xSemaphoreTake(canTxBarrierMutex, portMAX_DELAY) == pdTRUE;
@@ -1614,7 +1591,6 @@ static void nagUpdateSteering(const uint8_t* data, uint8_t dlc) {
 }
 
 // ── Forward declarations : summon status handlers (defined in CAN B section) ──
-// On Model YL these are also called from CAN A (MCP2515).
 static void handle280(const uint8_t *data);
 static void handle390(const uint8_t *data);
 static void handle921(const uint8_t *data, uint8_t dlc);
@@ -1651,8 +1627,7 @@ static void nagTsl9RecordTx(bool ok, uint32_t nowMs, uint8_t injectedHo,
   }
 }
 
-// Model Y L uses DAS_status 0x399 on Party CAN A. Legacy Model 3/Y uses the
-// gateway-translated DAS_status 0x39B on Body CAN A.
+// Legacy Model 3/Y uses the gateway-translated DAS_status 0x39B on Body CAN A.
 struct NagTsl9TransformConfig {
   bool enabled;
   uint8_t method;
@@ -1707,13 +1682,11 @@ static Tsl9DasTransformResultPure nagTsl9TransformStock(
 }
 
 static bool nagProcessTsl9Mcp(const struct can_frame& rxf) {
-  const bool yl399Route = activeProfileUsesYlTopology();
-  const bool legacyBody39BRoute = nagTsl9Body39BSelected();
   const bool handsOnRoute = activeProfileNagTsl9Supported() &&
-      (yl399Route || legacyBody39BRoute);
-  const bool isaRoute = yl399Route && activeProfileIsaSuppressionSupported();
-  if (!handsOnRoute && !isaRoute) return false;
-  const uint16_t expectedId = legacyBody39BRoute ? 0x39Bu : 0x399u;
+      nagTsl9Body39BSelected();
+  const bool isaRoute = false;
+  if (!handsOnRoute) return false;
+  const uint16_t expectedId = 0x39Bu;
   if ((rxf.can_id & 0xC0000000UL) != 0 ||
       (rxf.can_id & 0x7FFu) != expectedId || rxf.can_dlc < 8u) return false;
 
@@ -1787,23 +1760,8 @@ static void nagProcessMcpFrame(const struct can_frame& rxf) {
 
   (void)nagProcessTsl9Mcp(rxf);
 
-  const bool ylProfile = activeProfileUsesYlTopology();
-  // Model Y L reads DAS/Summon status on CAN A / Party. Standard 3/Y
-  // receives the corresponding status from Chassis CAN B regardless of whether
-  // CAN A is configured as Body or Party, so only YL runs these handlers here.
-  if (ylProfile) {
-    switch (id) {
-      case 280:
-        if (activeProfileIsModelS2017() ? dlc == 6u : dlc >= 7u)
-          handle280(rxf.data);
-        break;
-      case 390: if (dlc >= 8) handle390(rxf.data); break;
-      case 921:
-        if (dlc >= 6) handle921(rxf.data, dlc);
-        break;
-      default: break;
-    }
-  }
+  // Standard 3/Y receives DAS/Summon status from Chassis CAN B regardless of
+  // whether CAN A is configured as Body or Party.
 
   // The steering-torque method requires CAN A to be Party. TSL9 on standard
   // Body+Chassis is handled independently on Chassis CAN B above.
@@ -1814,14 +1772,12 @@ static void nagProcessMcpFrame(const struct can_frame& rxf) {
 
   // Most Party frames are unrelated to NAG. Reject them before touching
   // nagCfgMux; only speed/context/target frames enter the NAG processing path.
-  const uint16_t speedId = activeProfileIsModelS2017() ? 0x118u : NAG_SPEED_ID;
+  const uint16_t speedId = NAG_SPEED_ID;
   if (id != speedId && id != targetId && id != apStateId && id != steeringId) return;
 
   if (id == speedId) nagUpdateVehicleSpeed(rxf.data, dlc);
-  // YL's proven Party layout exposes the legacy 0x399 context used by these
-  // diagnostics. Standard Party+Chassis authorizes NAG from Chassis CAN B
-  // 0x399 instead; do not misparse a Party frame with the same numeric ID.
-  if (ylProfile && id == apStateId) nagUpdateApState(rxf.data, dlc);
+  // Standard Party+Chassis authorizes NAG from Chassis CAN B 0x399; do not
+  // misparse a Party frame with the same numeric ID.
   if (id == steeringId) nagUpdateSteering(rxf.data, dlc);
 
   uint8_t methodNow;
@@ -1939,8 +1895,7 @@ static void nagProcessMcpFrame(const struct can_frame& rxf) {
   ModeHBaseStepResultPure humanDecision = {};
   bool modeHStopCarrier = false;
   if (modeNow == MODE_H) {
-    const uint16_t motionSpeedRaw = activeProfileIsModelS2017()
-        ? nagModelSSpeedForMotionGatePure(speedRaw) : speedRaw;
+    const uint16_t motionSpeedRaw = speedRaw;
     humanDecision = nagHumanRuntimeStep(nowMs, tRaw, true, speedValid, speedFresh, motionSpeedRaw,
                                         visualWarningEpoch, visualWarningEnterMs, visualWarningActive);
     if (!humanDecision.tx) {

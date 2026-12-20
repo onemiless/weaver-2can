@@ -25,7 +25,6 @@ code = r'''
 #include <vector>
 #include <map>
 #include <initializer_list>
-#include "nvs_keep_ble_reset_pure.h"
 struct String : std::string { using std::string::string; String(const std::string&s):std::string(s){}; };
 #include "text_format_arduino.h"
 struct Server {
@@ -53,7 +52,7 @@ struct Preferences {
 };
 '''
 for name in ('httpVisionControlStats', 'httpVisionControlUpdate',
-             'resetFirmwareSettingsPreserveProfileAndBle', 'resetNvsKeepBleClearApplicationNamespaces'):
+             'resetFirmwareSettingsPreserveProfile'):
     code += function(name)
 code += r'''
 void request(std::initializer_list<std::pair<String,String>>fields,int want) {
@@ -75,13 +74,10 @@ int main() {
  supported=false;request({{"disabled","1"}},409);request({{"bus","0"}},409);assert(writes==before+1);supported=true;
  bodySupported=false;request({{"bus","1"}},409);assert(writes==before+1);bodySupported=true;
  disabled=true;bus=1;saveOk=false;request({{"disabled","0"},{"bus","0"}},503);assert(disabled&&bus==1);saveOk=true;
- // Both explicit reset actions must remove the new namespace while preserving BLE.
- for(bool keepBle:{false,true}) {
-   stored={{"labv3fd",true},{"s3xy",true},{"s3xyreg",true},{"v3profile",true},{"wifiap",true}};
-   assert(keepBle?resetNvsKeepBleClearApplicationNamespaces():resetFirmwareSettingsPreserveProfileAndBle());
-   assert(!stored["labv3fd"]&&stored["s3xy"]&&stored["s3xyreg"]);
-   assert(stored["v3profile"]!=keepBle&&stored["wifiap"]!=keepBle);
- }
+ // The settings reset must remove the new namespace while preserving profile and Wi-Fi.
+ stored={{"labv3fd",true},{"v3profile",true},{"wifiap",true}};
+ assert(resetFirmwareSettingsPreserveProfile());
+ assert(!stored["labv3fd"]&&stored["v3profile"]&&stored["wifiap"]);
 }
 '''
 with tempfile.TemporaryDirectory() as temp:

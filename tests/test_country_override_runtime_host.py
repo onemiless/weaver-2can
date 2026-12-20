@@ -74,7 +74,7 @@ bool canTxAdministrativeHold=false, mcpReady=true, twaiReady=true;
 bool labMenuEnabled=true, r79Active=true, admission=true, summonHeartbeatOverrideEnabled=false;
 int lab3f8Mux=0;
 volatile uint32_t lab3f8Generation=1;
-uint8_t activeVehicleProfile=1, activeVehicleTopology=1;
+uint8_t activeVehicleProfile=2, activeVehicleTopology=3;
 uint32_t mcpTxOk=0, mcpTxFail=0;
 uint8_t mcpTxFailConsecutive=0;
 uint32_t millis() { return 100; }
@@ -128,7 +128,8 @@ int main() {
   const uint8_t carConfig[8]={1,0xAA,'R','F',4,5,6,7};
   for (uint8_t profile=1; profile<=5; ++profile) {
     for (uint8_t topology=1; topology<=3; ++topology) {
-      bool valid=profile==1 ? topology==1 : topology!=1;
+      // Profile 1 and topology 1 belonged to the retired Model Y L.
+      bool valid=profile!=1 && topology!=1;
       for (int message=0; message<2; ++message) {
         for (int bus=0; bus<2; ++bus) {
           const uint32_t id=message ? 0x7FF : 0x238;

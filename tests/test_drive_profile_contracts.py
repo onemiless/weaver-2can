@@ -16,19 +16,15 @@ class DriveProfileContracts(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         logic = (root / 'vehicle_logic.h').read_text(encoding='utf-8')
         api = (root / 'web_api.h').read_text(encoding='utf-8')
-        ble = (root / 's3xy_ble.h').read_text(encoding='utf-8')
         html = (root / 'dashboard_source.html').read_text(encoding='utf-8')
         ino_files = list(root.glob('*.ino'))
         ino = ino_files[0].read_text(encoding='utf-8')
 
 
         # Volatile session control must expose direct STOCK/CHILL/SPORT/PERFORMANCE
-        # selection, plus a dedicated S3XY Performance action.
+        # selection.
         for token in ('PEDAL_MAP_RAW_STOCK', 'requestPedalMapMode', 'pedalMapClearSessionOnParkTransition'):
             assert token in logic, f'missing runtime session symbol {token}'
-        assert 'S3XY_ACTION_PERFORMANCE_MODE' in ble
-        assert 'performance_mode' in ble  # S3XY action UI retired from dashboard
-        assert 'Acceleration Mode Toggle' in ble
 
         # LAB direct selection + dedicated Performance button.
         for token in ('Pedal Response', 'pedalMapSelect', 'pedalMapPerformance'):
@@ -53,7 +49,7 @@ class DriveProfileContracts(unittest.TestCase):
 
         # AP Pedal / Regen Profile may temporarily own the outgoing 0x334, but it must not
         # destroy a manual drive-session target; Performance resumes when AP exits.
-        obs = logic[logic.index('static bool pedalMapObserveAndPrepare'):logic.index('// Model Y L: 0x334', logic.index('static bool pedalMapObserveAndPrepare'))]
+        obs = logic[logic.index('static bool pedalMapObserveAndPrepare'):logic.index('static void handlePedalMap334OnCanA')]
         assert 'pedalMapSessionClearPure' not in obs, 'AP ownership must not erase manual PedalMap session'
 
         print('v3.6b4 PedalMap session contract OK')
@@ -159,9 +155,9 @@ class DriveProfileContracts(unittest.TestCase):
         assert 'pedalMapTransmitImmediateFromCache' in logic
         assert 'pedalMapImmediateTxOk' in logic and 'pedalMapImmediateTxFail' in logic
         assert 'pedalMapFollowTxOk' in logic and 'pedalMapFollowTxFail' in logic
-        req = logic[logic.index('static bool requestPedalMapMode'):logic.index('static void requestPedalMapToggleFromButton')]
+        req = logic[logic.index('static bool requestPedalMapMode'):logic.index('static void pedalMapClearSessionOnParkTransition')]
         assert req.count('pedalMapTransmitImmediateFromCache') >= 2  # STOCK release + active target
-        observe = logic[logic.index('static bool pedalMapObserveAndPrepare'):logic.index('static void handlePedalMap334OnCanB')]
+        observe = logic[logic.index('static bool pedalMapObserveAndPrepare'):logic.index('static void handlePedalMap334OnCanA')]
         assert 'memcpy(pedalMapStockData, srcData, 8)' in observe
 
         # Production UI_ulcStalkConfirm control. The user setting is persistent in the
@@ -186,9 +182,8 @@ class DriveProfileContracts(unittest.TestCase):
 
 
         # Defensive race guards also block the final physical fake-stalk TX paths.
-        for fn, end in [('static void sendStalkFrameCanB', 'static void handle249OnCanA'),
-                        ('static void sendStalkFrameCanA', 'static void handle3C2OnCanA'),
-                        ('static void handle3C2OnCanA', 'static void handle102LaneChangeCancel')]:
+        for fn, end in [('static void sendStalkFrameCanA', 'static void handle3C2OnCanA'),
+                        ('static void handle3C2OnCanA', 'static portMUX_TYPE tsl9InputMux')]:
             block = logic[logic.index(fn):logic.index(end, logic.index(fn))]
             assert 'ulcNoConfirmEnabledSnapshot()' in block, fn
 
@@ -207,7 +202,7 @@ class DriveProfileContracts(unittest.TestCase):
         assert 'httpRequireLab()' not in api_fn
 
         # Turning the LAB master OFF must not alter the production selection.
-        feature_lab = api[api.index('static void httpFeatureLab()'):api.index('static void httpFeatureDoorCancel()')]
+        feature_lab = api[api.index('static void httpFeatureLab()'):api.index('static String summonHeartbeatOverrideStatsToJson()')]
         assert 'ulcNoConfirmEnabled = false' not in feature_lab
         snap = logic[logic.index('static bool ulcNoConfirmEnabledSnapshot()'):logic.index('static bool ulcNoConfirmGateOpen() {')]
         assert 'labMenuEnabled' not in snap and 'activeProfileUlcNoConfirmSupported()' in snap

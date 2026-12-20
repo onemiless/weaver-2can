@@ -1,6 +1,5 @@
 #include "tesla_can_fields_pure.h"
 #include "vision_speed_control_pure.h"
-#include "gps_pure.h"
 #pragma once
 
 static bool r79DmsApplyFinal(uint8_t *data);
@@ -164,33 +163,18 @@ static bool r79Hw3Active() {
 }
 
 
-// The twai_message_t here is a payload container; Model S sends it on MCP CAN A.
 static bool autopilotControlTransportReady() {
-  return activeProfileIsModelS2017() ? mcpReady : twaiReady;
+  return twaiReady;
 }
 static bool autopilotControlAdmissionOpen() {
-  return activeProfileIsModelS2017() ? mcpReady : twaiNonSummonAdmissionOpen();
+  return twaiNonSummonAdmissionOpen();
 }
 // Caller holds canTxBarrierMutex. Never re-enter the barrier through a send wrapper.
 static esp_err_t autopilotControlTransmitLocked(const twai_message_t *msg, uint16_t waitMs) {
-  if (!activeProfileIsModelS2017()) return twai_transmit(msg, pdMS_TO_TICKS(waitMs));
-  if (!msg || msg->identifier != 0x3EEu || msg->data_length_code != 8u || msg->extd || msg->rtr ||
-      canTxAdministrativeHold || !mcpReady ||
-      !canTxBarrierAllowsMaskedPure(canTxBarrierState, canTxBarrierState.epoch, CAN_TX_FRESH_PARTY))
-    return ESP_ERR_INVALID_STATE;
-  struct can_frame out = {};
-  out.can_id = 0x3EEu;
-  out.can_dlc = 8u;
-  memcpy(out.data, msg->data, 8u);
-  const MCP2515::ERROR result = Can_A.sendMessage(&out);
-  const bool ok = result == MCP2515::ERROR_OK;
-  canATraceRecordTx(&out, ok ? MCP_TX_OK : MCP_TX_SEND_ERROR, result, CAN_TX_TRACE_SOURCE_DEFAULT);
-  if (ok) { ++mcpTxOk; mcpTxFailConsecutive = 0; }
-  else { ++mcpTxFail; if (mcpTxFailConsecutive < 255u) ++mcpTxFailConsecutive; }
-  return ok ? ESP_OK : ESP_FAIL;
+  return twai_transmit(msg, pdMS_TO_TICKS(waitMs));
 }
 
-// Profile autopilot-control clones: CAN B normally, CAN A on Model S 2017.
+// Profile autopilot-control clones on CAN B.
 // The display-only/DMS/ULC stock clones use the ordinary epoch/freshness and
 // non-Summon admission rules. They never apply the R79 bit18/19/47 transform.
 static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
@@ -208,7 +192,7 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
   esp_err_t err = ESP_ERR_INVALID_STATE;
   if (!canTxAdministrativeHold && autopilotControlTransportReady() &&
       vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology) &&
-      canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, activeProfileIsModelS2017() ? CAN_TX_FRESH_PARTY : requiredFreshMask) &&
+      canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, requiredFreshMask) &&
       autopilotControlAdmissionOpen()) {
     const bool displayGenerationValid = displayGeneration ==
         __atomic_load_n(&r79ApGateGeneration, __ATOMIC_ACQUIRE);
@@ -217,7 +201,7 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
     const bool dmsChanged = r79DmsApplyFinal(out.data);
     if ((!requireDms || dmsChanged) && (!requireVisionChange || (displayGenerationValid && visionChanged))) {
       err = autopilotControlTransmitLocked(&out, 0);
-      if (!activeProfileIsModelS2017()) canBTraceRecordTx(&out, err);
+      canBTraceRecordTx(&out, err);
 
       visionControlRecordTx(visionChanged, VISION_CONTROL_CHASSIS_PURE, err == ESP_OK);
     }
@@ -482,13 +466,8 @@ static volatile uint32_t sumRx390    = 0;
 static volatile uint32_t sumRx921    = 0;
 static volatile uint32_t sumRx1016   = 0;
 // ═══════════════════════════════════════════════════════════════
-// ADVANCED EAP — MODEL YL SPLIT-BUS ROUTING
-//   CAN A / MCP2515 / Party CAN : RX DAS_visualDebug.behaviorType (0x24A, DLC 8)
-//   CAN B / TWAI / VH CAN      : RX/TX SCCM_turnIndicatorStalkStatus (0x249, DLC 4)
-//   CAN B / TWAI / VH CAN      : RX-only UI_driverAssistControl (0x3F8) for SPR / passive telemetry
-//
-// Model YL also carries numeric ID 0x24A on VH CAN with DLC 4. That is a
-// different bus-local frame and MUST NOT be used as DAS_visualDebug.
+// ADVANCED EAP — CAN IDS
+//   0x249 SCCM_leftStalk, 0x24A DAS_visualDebug, 0x3F8 UI_driverAssistControl
 // ═══════════════════════════════════════════════════════════════
 
 #define LEFTSTALK_ID      0x249
@@ -497,7 +476,6 @@ static volatile uint32_t sumRx1016   = 0;
 #define UI_CHASSIS_CONTROL_ID 0x293
 #define UI_POWERTRAIN_ID   0x334
 #define VCLEFT_SWITCH_ID   0x3C2
-#define DOOR_SWITCH_ID     0x102
 #define VCLEFT_SWITCH_MUX1 1
 #define VCLEFT_SWITCH_SNA  0
 #define VCLEFT_SWITCH_OFF  1
@@ -728,7 +706,7 @@ static void handleDriverWindowLab3C2CanB(const twai_message_t &incoming) {
 #define STALK_UP_1    2
 #define STALK_UP_2    4
 #define STALK_DOWN_2  8
-#define STALK_DOWN_1  6  // Model YL stock capture: left soft stalk
+#define STALK_DOWN_1  6  // left soft stalk
 
 #define BLINKA_TX_PERIOD_MS         20
 #define BLINKA_PULSE_MS             350
@@ -746,15 +724,9 @@ static volatile uint8_t realTurn = 0;
 static volatile uint8_t realCksum = 0;
 static volatile bool cksumSelfTest = true;
 static volatile bool seen249 = false;
-// Model S Auto Blinker uses its own CAN-B template; S3XY keeps CAN A.
-static bool modelS238Valid = false;
-static uint8_t modelS238Stock[8] = {};
-static uint8_t modelS238Counter = 0;
-static uint32_t modelS238LastMs = 0;
 static volatile uint8_t blinkACounter = 0;
 static volatile uint8_t realDlc = 0;
 static uint8_t realRaw249[8] = {0};
-static volatile bool doorButtonPressed = false;
 
 
 // 0x238 UI_driverAssistMapData road-context telemetry (VH/Chassis CAN).
@@ -799,7 +771,6 @@ static volatile uint32_t blinkerTxBlockedCount = 0;
 static volatile uint8_t blinkerTxLastDir = 0;
 static volatile uint8_t blinkerTxLastSource = BLINKER_TX_SOURCE_NONE_PURE;
 static volatile uint8_t blinkerTxLastResult = 0;  // 0=NONE, 1=PENDING, 2=OK, 3=FAIL, 4=BLOCKED
-static volatile uint32_t s3xyBlinkerEventToken = 0;
 static volatile uint32_t autoBlinkerSessionToken = 0;
 static volatile uint8_t autoPendingDir = 0;
 static volatile uint32_t blinkADelayMs = BLINKA_AUTO_DELAY_DEFAULT_MS;
@@ -928,21 +899,12 @@ static uint8_t autoBlinkerCurrentRequestDir(
   return 0;
 }
 
-// Manual NOA-cancel context gate shared by S3XY and the driver-door button.
-// The cancel path intentionally does NOT inspect DAS_behaviorType. A fresh
-// 0x24A frame is retained only as a fail-closed CAN-context freshness check.
-static constexpr uint32_t ULC_REQUEST_FRESH_MS = 2000;
-
-static void ulcSnoozeSetResult(const char *text, uint8_t dir, bool accepted) {
-  portENTER_CRITICAL(&ulcSnoozeMux);
-  ulcSnoozeLastActionMs = (uint32_t)millis();
-  ulcSnoozeLastDir = dir;
-  strncpy(ulcSnoozeLastResult, text ? text : "unknown", sizeof(ulcSnoozeLastResult) - 1);
-  ulcSnoozeLastResult[sizeof(ulcSnoozeLastResult) - 1] = '\0';
-  if (accepted) ulcSnoozeAccepted++;
-  else          ulcSnoozeBlocked++;
-  portEXIT_CRITICAL(&ulcSnoozeMux);
-}
+// UI_ulcSnooze request state. Shared by the 0x3FD mux1 ULC clone and CAN reset.
+static portMUX_TYPE ulcSnoozeMux = portMUX_INITIALIZER_UNLOCKED;
+static volatile bool ulcSnoozePending = false;
+static volatile uint32_t ulcSnoozeExpireMs = 0;
+static volatile uint32_t ulcSnoozeTxOk = 0;
+static volatile uint32_t ulcSnoozeTxFail = 0;
 
 static bool ulcSnoozeRequestActive(uint32_t now) {
   bool pending;
@@ -964,88 +926,6 @@ static void ulcSnoozeFinishRequest() {
   ulcSnoozePending = false;
   ulcSnoozeExpireMs = 0;
   portEXIT_CRITICAL(&ulcSnoozeMux);
-}
-
-static constexpr uint8_t AUTO_BLINKER_CANCEL_SOURCE_S3XY = 1u;
-static constexpr uint8_t AUTO_BLINKER_CANCEL_SOURCE_DOOR = 2u;
-
-static AutoBlinkerCancelActionPure handleAutoBlinkerCancelToggle(
-    uint8_t source, bool edgeTriggered) {
-  if (!edgeTriggered) return AUTO_BLINKER_CANCEL_REJECTED_PURE;
-  const uint32_t now = (uint32_t)millis();
-  const bool noaOpen = autoBlinkerNOAGateOpen(now);
-  uint32_t visualLast;
-  uint8_t pauseSeconds;
-  portENTER_CRITICAL(&blinkAMux);
-  visualLast = visualDebugLastMs;
-  pauseSeconds = blinkACancelPauseSeconds;
-  portEXIT_CRITICAL(&blinkAMux);
-  const uint32_t visualAge = visualLast == 0
-      ? UINT32_MAX : (uint32_t)(now - visualLast);
-
-  // Hotfix: manual cancel must not depend on DAS_behaviorType. At the first
-  // Tesla lane-change notification the planner can still report IN_LANE, so
-  // requiring LEFT/RIGHT here drops a legitimate user cancel. Keep the
-  // existing NOA and 0x24A freshness gates, but treat behaviorType as irrelevant.
-  const bool eligible = noaOpen && visualLast != 0 &&
-      visualAge <= ULC_REQUEST_FRESH_MS;
-
-  AutoBlinkerCancelActionPure action;
-  portENTER_CRITICAL(&blinkAMux);
-  action = autoBlinkerCancelTogglePure(
-      autoBlinkerCancelPauseState, now, eligible, pauseSeconds);
-  if (action == AUTO_BLINKER_CANCEL_RELEASE_PAUSE_PURE) {
-    lastReqDir = 0;
-    autoRequestLastSeenMs = 0;
-  } else if (action == AUTO_BLINKER_CANCEL_START_PAUSE_PURE) {
-    autoBlinkerClearPendingLocked();
-    blinkerTxClearPendingSourceLocked(BLINKER_TX_SOURCE_AUTO_PURE);
-    oneShotTurn = STALK_IDLE;
-    oneShotDirect = false;
-    oneShotSource = BLINKER_TX_SOURCE_NONE_PURE;
-    oneShotUntil = 0;
-    oneShotReleaseAt = 0;
-    activeTurn = STALK_IDLE;
-    // Do not synthesize or retain a planner direction from the manual cancel.
-    lastReqDir = 0;
-    autoRequestLastSeenMs = 0;
-  }
-  portEXIT_CRITICAL(&blinkAMux);
-
-  if (action == AUTO_BLINKER_CANCEL_RELEASE_PAUSE_PURE) {
-    // Do not send another UI_ulcSnooze when the same cancel control is used
-    // to resume Auto Blinker.
-    ulcSnoozeFinishRequest();
-    ulcSnoozeSetResult("RESUMED: Auto Blinker", 0, true);
-    if (source == AUTO_BLINKER_CANCEL_SOURCE_S3XY)
-      s3xyLogPush(S3XY_LOG_INFO, "button action -> Auto Blinker resumed");
-    return action;
-  }
-  if (action == AUTO_BLINKER_CANCEL_REJECTED_PURE) {
-    const char *result = !noaOpen ? "BLOCKED: NOA state invalid"
-        : (activeProfileIsModelS2017() ? "BLOCKED: 0x249 stale" : "BLOCKED: 0x24A stale");
-    ulcSnoozeSetResult(result, 0, false);
-    if (source == AUTO_BLINKER_CANCEL_SOURCE_S3XY)
-      s3xyLogPush(S3XY_LOG_INFO, result);
-    return action;
-  }
-
-  portENTER_CRITICAL(&ulcSnoozeMux);
-  ulcSnoozePending = true;
-  ulcSnoozeExpireMs = now + ULC_SNOOZE_REQUEST_TIMEOUT_MS;
-  portEXIT_CRITICAL(&ulcSnoozeMux);
-
-  const bool door = source == AUTO_BLINKER_CANCEL_SOURCE_DOOR;
-  ulcSnoozeSetResult(door ? "ARMED: door cancel" : "ARMED: cancel", 0, true);
-  if (source == AUTO_BLINKER_CANCEL_SOURCE_S3XY)
-    s3xyLogPush(S3XY_LOG_INFO,
-        "button action -> ULC snooze + Auto Blinker pause");
-  return action;
-}
-
-static void handleS3xySingleAction() {
-  (void)handleAutoBlinkerCancelToggle(
-      AUTO_BLINKER_CANCEL_SOURCE_S3XY, true);
 }
 
 // 0x3F8 UI_driverAssistControl stock telemetry + controlled LAB overlay.
@@ -1111,7 +991,7 @@ static volatile uint32_t lab3f8Generation = 1u;
 static uint32_t lab3f8FrameRxMs = 0u, lab3f8FrameRxEpoch = 0u;
 
 // 0x293 UI_chassisControl research. Observe both physical CAN buses because
-// Tesla routes/mirrors this frame differently across YL and Standard 3/Y.
+// Tesla routes/mirrors this frame differently across topologies.
 // When enabled, each stock frame is overlaid back onto the same bus only while
 // AP is active. The original frame is never blocked.
 static portMUX_TYPE autoLc293Mux = portMUX_INITIALIZER_UNLOCKED;
@@ -1230,7 +1110,7 @@ static bool countryOverrideSetLabEnabledWithBarrier(bool enabled, bool persist) 
 }
 
 static bool summonHeartbeatOverrideSupported() {
-  return !activeProfileIsModelS2017() && vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology);
+  return vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology);
 }
 
 static bool summonHeartbeatOverrideApply(bool enabled, uint8_t value) {
@@ -1295,7 +1175,7 @@ static bool fsdLabApBlocked() {
   return pause && active;
 }
 static bool fsdLabSupported() {
-  return !activeProfileIsModelS2017() && activeCanBIsChassis();
+  return activeCanBIsChassis();
 }
 static bool fsdLabSetPauseOnAp(bool enabled) {
   if (!canTxBarrierMutex ||
@@ -1358,29 +1238,6 @@ static bool fsdLabApply(uint8_t index, bool enabled, uint8_t value) {
     portENTER_CRITICAL(&fsdLabMux);
     fsdLabSignals[index].enabled = enabled;
     fsdLabSignals[index].value = value;
-    portEXIT_CRITICAL(&fsdLabMux);
-  }
-  xSemaphoreGive(canTxBarrierMutex);
-  return allowed;
-}
-// Legacy FSD Toggle retains its two-signal behavior; visualisation only toggles MUX0.
-static bool fsdLabToggleFromButton(bool visualisationOnly = false) {
-  if (!canTxBarrierMutex ||
-      xSemaphoreTake(canTxBarrierMutex, portMAX_DELAY) != pdTRUE) return false;
-  portENTER_CRITICAL(&fsdLabMux);
-  const bool enabled = !(fsdLabSignals[0].enabled ||
-      (!visualisationOnly && fsdLabSignals[1].enabled));
-  portEXIT_CRITICAL(&fsdLabMux);
-  const bool allowed = (!enabled || (fsdLabSupported() && labMenuEnabled)) &&
-      fsdLabPersistVisualisation(enabled, 1u);
-  if (allowed) {
-    portENTER_CRITICAL(&fsdLabMux);
-    fsdLabSignals[0].enabled = enabled;
-    fsdLabSignals[0].value = 1u;
-    if (!visualisationOnly) {
-      fsdLabSignals[1].enabled = enabled;
-      if (enabled) fsdLabSignals[1].value = 1u; // Normal
-    }
     portEXIT_CRITICAL(&fsdLabMux);
   }
   xSemaphoreGive(canTxBarrierMutex);
@@ -1573,19 +1430,6 @@ static bool r79ApDasFreshLocked(uint32_t now) {
       (uint32_t)(now - lastDASStatusMillis) <= R79_AP_DAS_FRESH_MS;
 }
 
-// stateMux is held. Model S must never inherit the YL unknown-state permission.
-// A fresh P/N is allowed; D/R requires fresh AP, or an explicit manual override.
-static bool r79ModelSStateAuthorizedLocked(uint32_t now) {
-  if (!activeProfileIsModelS2017()) return true;
-  uint8_t gear = TESLA_GEAR_INVALID;
-  if (!r79FreshGearRawLocked(now, gear)) return false;
-  if (gear == TESLA_GEAR_P || gear == TESLA_GEAR_N) return true;
-  if (!r79ApDasFreshLocked(now)) return false;
-  return dasStateApActivePure(true, dasAutopilotState4) ||
-      (r79ApGateConfig.allowManualDriving &&
-       dasStateManualPure(true, dasAutopilotState4));
-}
-
 static R79ApGateDecisionPure r79ApGateDecisionLocked(uint32_t now) {
   return r79ApGateDecisionPure(
       r79ApGateConfig, r79ApGateSession, now, r79ApDasFreshLocked(now),
@@ -1628,8 +1472,7 @@ static void updateR79ManualSuppressionLocked(
   const bool manualState = dasStateManualPure(dasValid, dasAutopilotState4);
   if (apActive || gateSummoning || (gearValid && gearRaw == TESLA_GEAR_P))
     r79PostApOffHold = false;
-  const bool remoteStartupEvidence = !activeProfileIsModelS2017() &&
-      r79RemoteStartupEvidenceLocked(now);
+  const bool remoteStartupEvidence = r79RemoteStartupEvidenceLocked(now);
   r79ApGateObserveLocked(now);
   r79ManualSuppressionUpdatePure(
       r79ManualSuppression,
@@ -1638,8 +1481,7 @@ static void updateR79ManualSuppressionLocked(
       gateSummoning, remoteStartupEvidence);
   const bool authorizationOpen = r79TxDecisionPure(
       apActive, gateSummoning, r79ManualSuppression,
-      r79ApGateConfig.allowManualDriving).txEnabled &&
-      r79ModelSStateAuthorizedLocked(now) && !r79PostApOffHold;
+      r79ApGateConfig.allowManualDriving).txEnabled && !r79PostApOffHold;
   countryOverrideUpdateR79AuthorizationLocked(
       authorizationOpen, txBarrierAlreadyHeld);
 }
@@ -1692,12 +1534,11 @@ static R79RuntimeStatus r79RuntimeStatusSnapshot(uint32_t now) {
   out.manualLatchActive = manual.active;
   out.postApOffHold = r79PostApOffHold;
   out.apGate = r79ApGateDecisionLocked(now);
-  const bool modelStateAllowed = r79ModelSStateAuthorizedLocked(now);
   apActive = dasStateApActivePure(out.dasValid, out.dasState4);
   portEXIT_CRITICAL(&stateMux);
 
   out.decision = r79TxDecisionPure(apActive, out.summonSessionActive, manual, allowManualDriving);
-  out.decision.txEnabled = out.decision.txEnabled && modelStateAllowed && !out.postApOffHold;
+  out.decision.txEnabled = out.decision.txEnabled && !out.postApOffHold;
 
   if (canTxAdministrativeHold) out.state = R79_TX_STATE_ADMIN_HOLD;
   else if (!autopilotControlTransportReady()) out.state = R79_TX_STATE_CAN_OFFLINE;
@@ -1760,9 +1601,9 @@ static bool twaiNonSummonAdmissionOpen() {
   return false;
 }
 
-// 0x334 UI_powertrainControl overlay shared by LAB/S3XY PedalMap and AP Drive
-// Profile. YL routes 0x334 on VH/CAN B; Standard Model 3/Y Body+Chassis routes
-// the Body 0x334 copy on CAN A. Party+Chassis has no supported 0x334 path.
+// 0x334 UI_powertrainControl overlay shared by LAB PedalMap and AP Drive
+// Profile. Standard Model 3/Y Body+Chassis routes the Body 0x334 copy on CAN A.
+// Party+Chassis has no supported 0x334 path.
 static portMUX_TYPE pedalMapMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile bool pedalMapStockValid = false;
 static volatile uint8_t pedalMapStockRaw = 0xFF;
@@ -1846,18 +1687,7 @@ static bool pedalMapTransmitImmediateFromCache(uint8_t targetRaw) {
   const uint32_t txEpoch = canTxEpochSnapshot();
 
   bool ok = false;
-  if (activeProfileUsesYlTopology()) {
-    if (!twaiNonSummonAdmissionOpen()) {
-      portENTER_CRITICAL(&pedalMapMux); pedalMapBlocked++; portEXIT_CRITICAL(&pedalMapMux);
-      return false;
-    }
-    twai_message_t out = {};
-    out.identifier = UI_POWERTRAIN_ID;
-    out.data_length_code = 8;
-    out.flags = 0;
-    memcpy(out.data, stockData, sizeof(stockData));
-    ok = canTxTwaiTransmit(&out, txEpoch) == ESP_OK;
-  } else if (activeCanAIsBody()) {
+  if (activeCanAIsBody()) {
     struct can_frame out = {};
     out.can_id = UI_POWERTRAIN_ID;
     out.can_dlc = 8;
@@ -1880,7 +1710,7 @@ static bool pedalMapTransmitImmediateFromCache(uint8_t targetRaw) {
   return ok;
 }
 
-static bool requestPedalMapMode(uint8_t targetRaw, const char *sourceLabel) {
+static bool requestPedalMapMode(uint8_t targetRaw) {
   if (!pedalMapRawSelectablePure(targetRaw)) return false;
 
   // STOCK is always an immediate volatile-session release. It deliberately
@@ -1891,17 +1721,13 @@ static bool requestPedalMapMode(uint8_t targetRaw, const char *sourceLabel) {
     wasActive = pedalMapSession.active;
     pedalMapSessionClearPure(pedalMapSession);
     portEXIT_CRITICAL(&pedalMapMux);
-    if (wasActive) {
-      String m = String(sourceLabel ? sourceLabel : "PedalMap") + " target: STOCK";
-      s3xyLogPush(S3XY_LOG_INFO, m.c_str());
-    }
+    (void)wasActive;
     (void)pedalMapTransmitImmediateFromCache(PEDAL_MAP_RAW_STOCK);
     return true;
   }
 
   if (!activeProfilePedalMapSupported()) {
     portENTER_CRITICAL(&pedalMapMux); pedalMapBlocked++; portEXIT_CRITICAL(&pedalMapMux);
-    s3xyLogPush(S3XY_LOG_INFO, "Acceleration mode unavailable for current vehicle profile");
     return false;
   }
 
@@ -1917,7 +1743,6 @@ static bool requestPedalMapMode(uint8_t targetRaw, const char *sourceLabel) {
   if (!valid || stock > PEDAL_MAP_RAW_PERFORMANCE || age > PEDAL_MAP_STOCK_FRESH_MS ||
       !manualDrivingGateOpen(now) || summonLoadSheddingActive()) {
     portENTER_CRITICAL(&pedalMapMux); pedalMapBlocked++; portEXIT_CRITICAL(&pedalMapMux);
-    s3xyLogPush(S3XY_LOG_INFO, "Acceleration mode blocked: 0x334 stale/AP/Summon");
     return false;
   }
   if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) {
@@ -1938,29 +1763,7 @@ static bool requestPedalMapMode(uint8_t targetRaw, const char *sourceLabel) {
   if (!accepted) return false;
 
   (void)pedalMapTransmitImmediateFromCache(targetRaw);
-  String m = String(sourceLabel ? sourceLabel : "PedalMap") + " target: " + pedalMapName(targetRaw);
-  s3xyLogPush(S3XY_LOG_INFO, m.c_str());
   return true;
-}
-
-static void requestPedalMapToggleFromButton() {
-  bool valid; uint8_t stock; PedalMapSessionPure session;
-  portENTER_CRITICAL(&pedalMapMux);
-  valid = pedalMapStockValid;
-  stock = pedalMapStockRaw;
-  session = pedalMapSession;
-  portEXIT_CRITICAL(&pedalMapMux);
-  if (!valid) {
-    portENTER_CRITICAL(&pedalMapMux); pedalMapBlocked++; portEXIT_CRITICAL(&pedalMapMux);
-    s3xyLogPush(S3XY_LOG_INFO, "Acceleration toggle blocked: no 0x334 stock frame");
-    return;
-  }
-  const uint8_t next = pedalMapToggleTargetPure(session, stock); // CHILL <-> SPORT; PERFORMANCE -> CHILL
-  requestPedalMapMode(next, "Acceleration toggle");
-}
-
-static void requestPedalMapPerformanceFromButton() {
-  requestPedalMapMode(PEDAL_MAP_RAW_PERFORMANCE, "Performance mode");
 }
 
 static void pedalMapClearSessionOnParkTransition(int previousGearState, int currentGearState) {
@@ -1970,7 +1773,7 @@ static void pedalMapClearSessionOnParkTransition(int previousGearState, int curr
   wasActive = pedalMapSession.active;
   pedalMapSessionOnGearTransitionPure(pedalMapSession, previousGearState, currentGearState);
   portEXIT_CRITICAL(&pedalMapMux);
-  if (wasActive) s3xyLogPush(S3XY_LOG_INFO, "PedalMap session cleared: entered PARK -> STOCK");
+  (void)wasActive;
 }
 
 static bool pedalMapObserveAndPrepare(const uint8_t *srcData, uint8_t dlc, uint8_t outData[8],
@@ -2039,29 +1842,6 @@ static bool pedalMapObserveAndPrepare(const uint8_t *srcData, uint8_t dlc, uint8
   outData[7]=0;
   outData[7]=ui334Checksum(outData);
   return true;
-}
-
-// Model Y L: 0x334 is on VH / CAN B (TWAI).
-static void handlePedalMap334OnCanB(const twai_message_t &src) {
-  if (src.extd || src.rtr || src.data_length_code != 8) return;
-  uint8_t outData[8] = {};
-  uint32_t txEpoch = 0;
-  bool apDriveProfileTx = false;
-  if (!pedalMapObserveAndPrepare(src.data, src.data_length_code, outData, txEpoch, true, apDriveProfileTx)) return;
-  twai_message_t out=src;
-  memcpy(out.data,outData,8);
-  const esp_err_t err=canTxTwaiTransmit(&out,txEpoch);
-  portENTER_CRITICAL(&pedalMapMux);
-  if(err==ESP_OK) {
-    pedalMapTxOk++;
-    pedalMapFollowTxOk++;
-    if (apDriveProfileTx) apDriveProfileTxOk++;
-  } else {
-    pedalMapTxFail++;
-    pedalMapFollowTxFail++;
-    if (apDriveProfileTx) apDriveProfileTxFail++;
-  }
-  portEXIT_CRITICAL(&pedalMapMux);
 }
 
 // Standard Model 3/Y Body+Chassis: 0x334 is on Body / CAN A (MCP2515).
@@ -2160,7 +1940,7 @@ static inline void writeBitsLE(uint8_t *data, int startBit, int len, uint32_t va
 }
 
 
-// SCCM_leftStalk (0x249) checksum model shared by YL and Standard 3/Y stalk vehicles.
+// SCCM_leftStalk (0x249) checksum model for Standard 3/Y stalk vehicles.
 static inline uint8_t leftStalkChecksum(const uint8_t frame[4], uint8_t counter) { return leftStalkChecksumPure(frame, counter); }
 
 static inline uint8_t dirToTurn(uint8_t dir, bool fullDetent = false) {
@@ -2246,8 +2026,6 @@ static bool requestBlinkerTx(uint8_t dir, uint8_t source,
 static BlinkerTxConsumeResultPure observe249AndTakeBlinkerRequest(
     const uint8_t *data, uint8_t dlc) {
   BlinkerTxConsumeResultPure consumed = {};
-  if (activeProfileIsModelS2017() &&
-      (dlc != 8u || modelS2017StalkCrc(data) != data[7])) return consumed;
   const uint8_t safeDlc = dlc > 8 ? 8 : dlc;
   portENTER_CRITICAL(&blinkAMux);
   realDlc = safeDlc;
@@ -2258,16 +2036,14 @@ static BlinkerTxConsumeResultPure observe249AndTakeBlinkerRequest(
 
   if (dlc < 3) return consumed;
 
-  const bool modelS = activeProfileIsModelS2017();
-  const uint8_t cnt = modelS ? (data[6] >> 4) : (data[1] & 0x0F);
-  const uint8_t rawTurn = modelS ? (data[2] & 3u) : (data[2] & 0x0F);
-  const uint8_t turn = modelS && rawTurn == 1u ? STALK_DOWN_1 : rawTurn;
-  const uint8_t ck = modelS ? data[7] : data[0];
+  const uint8_t cnt = data[1] & 0x0F;
+  const uint8_t turn = data[2] & 0x0F;
+  const uint8_t ck = data[0];
 
-  // The validated Model YL checksum requires all four stock bytes.
-  // A short/non-YL frame is still counted/observed, but cannot pass self-test.
+  // The validated checksum requires all four stock bytes. A short frame is
+  // still counted/observed, but cannot pass self-test.
   const bool checksumComparable = dlc >= 4;
-  const uint8_t predicted = checksumComparable ? (modelS ? modelS2017StalkCrc(data) : leftStalkChecksum(data, cnt)) : 0;
+  const uint8_t predicted = checksumComparable ? leftStalkChecksum(data, cnt) : 0;
   const uint32_t now = (uint32_t)millis();
 
   portENTER_CRITICAL(&blinkAMux);
@@ -2280,11 +2056,6 @@ static BlinkerTxConsumeResultPure observe249AndTakeBlinkerRequest(
   if (activeTurn == STALK_IDLE) blinkACounter = cnt;
   const uint8_t pendingDir = blinkerTxRequestState.pendingDir;
   const uint8_t pendingSource = blinkerTxRequestState.pendingSource;
-  // Model S CAN-A stock must not consume an Auto Blinker request for CAN B.
-  if (modelS && pendingSource == BLINKER_TX_SOURCE_AUTO_PURE) {
-    portEXIT_CRITICAL(&blinkAMux);
-    return consumed;
-  }
   consumed = blinkerTxConsumeStockPure(
       blinkerTxRequestState, now, turn == STALK_IDLE,
       BLINKA_S3XY_STOCK_TIMEOUT_MS);
@@ -2294,17 +2065,6 @@ static BlinkerTxConsumeResultPure observe249AndTakeBlinkerRequest(
   }
   portEXIT_CRITICAL(&blinkAMux);
   return consumed;
-}
-
-// Read the real 0x249 frame on CAN B and send one stock-synchronized overlay
-// only when a fresh shared request was consumed above.
-static void handle249OnCanB(const uint8_t *data, uint8_t dlc) {
-  const BlinkerTxConsumeResultPure request =
-      observe249AndTakeBlinkerRequest(data, dlc);
-  if (request.transmit) {
-    sendStalkFrameCanB(dirToTurn(request.dir, request.fullDetent), canTxEpochSnapshot(),
-                       request.source == BLINKER_TX_SOURCE_S3XY_PURE);
-  }
 }
 
 static uint8_t stalkFrameSource(bool directUser) {
@@ -2352,95 +2112,6 @@ static void stalkFrameRecordResult(uint8_t turn, bool directUser,
   portEXIT_CRITICAL(&blinkAMux);
 }
 
-// Send SCCM_turnIndicatorStalkStatus on CAN B.
-//
-// Do not fabricate a 0x249 payload from zeros. The newest real
-// Model YL stock frame is used as the template so byte1 upper bits, byte2
-// upper bits and byte3 remain exactly as the vehicle produced them.
-// Only the rolling counter and requested turn nibble are changed, then the
-// validated full-payload CRC is recalculated.
-static void sendStalkFrameCanB(uint8_t turn, uint32_t txEpoch, bool directUser) {
-  if (!directUser && ulcNoConfirmEnabledSnapshot()) return;
-  if (activeProfileIsModelS2017()) {
-    if (directUser) return; // S3XY requests retain their CAN-A route.
-    twai_message_t out = {};
-    uint8_t stock[8] = {}, counter;
-    const uint32_t now = (uint32_t)millis();
-    portENTER_CRITICAL(&blinkAMux);
-    const bool valid = modelS238Valid &&
-        (uint32_t)(now - modelS238LastMs) <= BLINKA_S3XY_STOCK_TIMEOUT_MS;
-    memcpy(stock, modelS238Stock, sizeof(stock));
-    counter = (modelS238Counter + 1u) & 0x0Fu;
-    modelS238Counter = counter;
-    portEXIT_CRITICAL(&blinkAMux);
-    if (!valid || !modelS2017StalkPrepare(stock, 8u, counter, turnToDir(turn), out.data)) {
-      stalkFrameRecordBlocked(turn, false);
-      return;
-    }
-    out.identifier = 0x238u; // Model S CAN-B stock and injection use the same ID.
-    out.data_length_code = 8u;
-    esp_err_t err = ESP_ERR_TIMEOUT;
-    if (twaiNonSummonAdmissionOpen())
-      err = canTxTwaiTransmitTagged(&out, txEpoch, CAN_TX_TRACE_SOURCE_AUTO_BLINKER);
-    stalkFrameRecordResult(turn, false, err == ESP_OK, false);
-    return;
-  }
-  uint8_t cnt;
-  uint8_t stockTemplate[4] = {0};
-  const bool haveStockTemplate = stalkFrameSnapshot(cnt, stockTemplate);
-
-  // Do not inject a guessed SCCM frame before a real Model YL 0x249 template
-  // has been observed on the bus.
-  if (!haveStockTemplate) {
-    stalkFrameRecordBlocked(turn, directUser);
-    return;
-  }
-
-  twai_message_t out = {};
-  out.identifier = LEFTSTALK_ID;
-  out.data_length_code = 4;
-  out.flags = 0;
-  (void)stalkFramePreparePure(stockTemplate, sizeof(stockTemplate), cnt,
-                              turn, out.data);
-
-  // Auto Blinker is lower priority than Summon. Never block CAN B RX.
-  esp_err_t err = ESP_ERR_TIMEOUT;
-  const uint8_t traceSource = directUser
-      ? CAN_TX_TRACE_SOURCE_S3XY_BUTTON
-      : CAN_TX_TRACE_SOURCE_AUTO_BLINKER;
-  if (twaiNonSummonAdmissionOpen())
-    err = canTxTwaiTransmitTagged(&out, txEpoch, traceSource);
-  stalkFrameRecordResult(turn, directUser, err == ESP_OK, false);
-}
-
-// Only validated Model S CAN-B stock may trigger the Auto Blinker overlay.
-static void handleModelS238OnCanB(const uint8_t *data, uint8_t dlc) {
-  if (dlc != 8u || modelS2017StalkCrc(data) != data[7]) return;
-  const uint32_t now = (uint32_t)millis();
-  BlinkerTxConsumeResultPure request = {};
-  portENTER_CRITICAL(&blinkAMux);
-  memcpy(modelS238Stock, data, 8u);
-  modelS238Valid = true;
-  modelS238LastMs = now;
-  if (activeTurn == STALK_IDLE) modelS238Counter = data[6] >> 4;
-  if (blinkerTxRequestState.pendingSource == BLINKER_TX_SOURCE_AUTO_PURE) {
-    const uint8_t dir = blinkerTxRequestState.pendingDir;
-    request = blinkerTxConsumeStockPure(blinkerTxRequestState, now,
-        (data[2] & 3u) == 0u, BLINKA_S3XY_STOCK_TIMEOUT_MS);
-    if (dir && !request.transmit) {
-      blinkerTxBlockedCount++;
-      blinkerTxRecordLocked(dir, BLINKER_TX_SOURCE_AUTO_PURE, 4);
-    }
-  }
-  portEXIT_CRITICAL(&blinkAMux);
-  if (request.transmit) {
-    const uint32_t epoch = canTxEpochSnapshot();
-    const uint8_t turn = dirToTurn(request.dir, request.fullDetent);
-    sendStalkFrameCanA(turn, epoch, false);
-    sendStalkFrameCanB(turn, epoch, false);
-  }
-}
-
 static void handle249OnCanA(const uint8_t *data, uint8_t dlc) {
   const BlinkerTxConsumeResultPure request =
       observe249AndTakeBlinkerRequest(data, dlc);
@@ -2453,33 +2124,16 @@ static void handle249OnCanA(const uint8_t *data, uint8_t dlc) {
 static void sendStalkFrameCanA(uint8_t turn, uint32_t txEpoch, bool directUser) {
   if (!directUser && ulcNoConfirmEnabledSnapshot()) return;
   struct can_frame out = {};
-  if (activeProfileIsModelS2017()) {
-    uint8_t stock[8] = {}, counter = 0;
-    bool valid;
-    portENTER_CRITICAL(&blinkAMux);
-    valid = seen249 && realDlc == 8u && cksumSelfTest;
-    if (valid) memcpy(stock, realRaw249, 8u);
-    counter = (blinkACounter + 1u) & 0x0Fu;
-    blinkACounter = counter;
-    portEXIT_CRITICAL(&blinkAMux);
-    if (!valid || !modelS2017StalkPrepare(stock, 8u, counter, turnToDir(turn), out.data)) {
-      stalkFrameRecordBlocked(turn, directUser);
-      return;
-    }
-    out.can_id = 0x045u;
-    out.can_dlc = 8u;
-  } else {
-    uint8_t cnt;
-    uint8_t stockTemplate[4] = {0};
-    if (!stalkFrameSnapshot(cnt, stockTemplate)) {
-      stalkFrameRecordBlocked(turn, directUser);
-      return;
-    }
-    out.can_id = LEFTSTALK_ID;
-    out.can_dlc = 4;
-    (void)stalkFramePreparePure(stockTemplate, sizeof(stockTemplate), cnt,
-                                turn, out.data);
+  uint8_t cnt;
+  uint8_t stockTemplate[4] = {0};
+  if (!stalkFrameSnapshot(cnt, stockTemplate)) {
+    stalkFrameRecordBlocked(turn, directUser);
+    return;
   }
+  out.can_id = LEFTSTALK_ID;
+  out.can_dlc = 4;
+  (void)stalkFramePreparePure(stockTemplate, sizeof(stockTemplate), cnt,
+                              turn, out.data);
   MCP2515::ERROR mcpErr = MCP2515::ERROR_FAIL;
   const uint8_t traceSource = directUser
       ? CAN_TX_TRACE_SOURCE_S3XY_BUTTON
@@ -2571,36 +2225,9 @@ static volatile uint32_t tsl9InputTxOk = 0;
 static volatile uint32_t tsl9InputTxFail = 0;
 static uint32_t tsl9InputPartialTxFail = 0; // guarded by tsl9InputMux
 static volatile uint32_t tsl9InputCleanupTx = 0;
-struct ModelSRightScrollStock {
-  bool valid = false;
-  uint8_t data[8] = {};
-  uint8_t counter = 0;
-  uint32_t rxMs = 0;
-};
-// Protected by tsl9InputMux. Only the CAN-B task advances the TSL9 scheduler.
-static ModelSRightScrollStock modelSRightScrollStock[2];
-static bool modelSRightScrollFreshLocked(uint8_t bus, uint32_t now) {
-  return modelSRightScrollStock[bus].valid &&
-      (uint32_t)(now - modelSRightScrollStock[bus].rxMs) <= BLINKA_S3XY_STOCK_TIMEOUT_MS;
-}
-static void tsl9ModelSObserveRightStock(uint8_t bus, const uint8_t *data, uint8_t dlc) {
-  if (!activeProfileIsModelS2017() || bus > 1u || !data || dlc != 8u ||
-      modelSRightScrollCrc(data) != data[7]) return;
-  const uint32_t now = (uint32_t)millis();
-  portENTER_CRITICAL(&tsl9InputMux);
-  auto &stock = modelSRightScrollStock[bus];
-  memcpy(stock.data, data, 8u);
-  stock.counter = data[6] >> 4;
-  stock.rxMs = now;
-  stock.valid = true;
-  portEXIT_CRITICAL(&tsl9InputMux);
-}
-
 static void tsl9InputHardResetAfterQuiesce(bool resetCounters) {
   portENTER_CRITICAL(&tsl9InputMux);
   tsl9InputScheduler = {};
-  modelSRightScrollStock[0] = {};
-  modelSRightScrollStock[1] = {};
   tsl9InputCanATemplate = {};
   tsl9InputCanBTemplate = {};
   tsl9InputCanATemplateValid = false;
@@ -2622,7 +2249,6 @@ static void tsl9InputRequestCancel(Tsl9InputFailurePure reason,
   portENTER_CRITICAL(&tsl9InputMux);
   (void)tsl9InputScheduler.forceCancel(reason, (uint32_t)millis());
   if (invalidateTemplates) {
-    modelSRightScrollStock[0].valid = modelSRightScrollStock[1].valid = false;
     tsl9InputCanATemplateValid = false;
     tsl9InputCanBTemplateValid = false;
     tsl9InputCanATemplateMs = 0u;
@@ -2662,16 +2288,6 @@ static void tsl9InputObserveCanA(const struct can_frame &incoming) {
       tsl9InputMuxPure(incoming.data) != TSL9_INPUT_MUX1_PURE) return;
   tsl9InputObserveRoute(incoming, tsl9InputCanATemplate,
       tsl9InputCanATemplateValid, tsl9InputCanATemplateMs);
-}
-
-// Keep the existing CAN B task as the sole scheduler owner; only these
-// complete Model S/X TSL9 commands are transmitted through CAN A and CAN B.
-static bool tsl9ModelSFixedFramesSelected() {
-  if (!activeProfileIsModelS2017()) return false;
-  portENTER_CRITICAL(&nagCfgMux);
-  const bool selected = nagMethodSanitizePure(nagCfg.method) == NAG_METHOD_TSL9_PURE;
-  portEXIT_CRITICAL(&nagCfgMux);
-  return selected;
 }
 
 static void tsl9InputObserveCanB(const twai_message_t &incoming) {
@@ -2740,10 +2356,6 @@ static Tsl9InputInputsPure tsl9InputInputsSnapshot(uint32_t now,
              ? TSL9_INPUT_PATTERN_PAIR_PURE
              : TSL9_INPUT_PATTERN_FOUR_STEP_PURE)
       : TSL9_INPUT_PATTERN_FOUR_STEP_PURE;
-  if (activeProfileIsModelS2017() && tsl9Selected) {
-    in.sequencePattern = TSL9_INPUT_PATTERN_PAIR_PURE;
-    in.txAllowed = !canTxAdministrativeHold && (mcpReady || twaiReady);
-  }
   in.warningEdgeOnly = torqueSelected;
   return in;
 }
@@ -2757,99 +2369,6 @@ static bool tsl9InputSendCanA(const struct can_frame &stock,
   Tsl9InputCommandPure prepared = command;
   const bool attempted = canTxMcpSendValidated(&out, txEpoch, continuousApValidateNagCanA, &prepared, err);
   return attempted && err == MCP2515::ERROR_OK;
-}
-
-// Final enqueue validation for the right wheel. Each physical bus owns its
-// validated eight-byte stock context; only scroll, counter and CRC are changed.
-static bool tsl9ModelSComposeRight(uint8_t bus, uint8_t *data,
-                                   const Tsl9InputCommandPure &command) {
-  if (!tsl9ModelSFixedFramesSelected() || command.mode != TSL9_INPUT_MODE_RIGHT_SPEED_PURE)
-    return false;
-  const uint32_t now = (uint32_t)millis();
-  const auto in = tsl9InputInputsSnapshot(now, false);
-  if (!in.enabled || !in.txAllowed || in.mode != command.mode ||
-      command.kind != TSL9_INPUT_COMMAND_STEP_PURE) return false;
-  portENTER_CRITICAL(&tsl9InputMux);
-  auto &stock = modelSRightScrollStock[bus];
-  const uint8_t counter = (uint8_t)((stock.counter + 1u) & 0x0Fu);
-  const bool prepared = modelSRightScrollFreshLocked(bus, now) &&
-      modelSRightScrollPrepare(stock.data, 8u, counter, command.rightTick, data);
-  if (prepared) stock.counter = counter;
-  portEXIT_CRITICAL(&tsl9InputMux);
-  return prepared;
-}
-
-static bool tsl9ModelSValidateCanA(struct can_frame *out, void *arg) {
-  const auto &requested = *static_cast<Tsl9InputCommandPure *>(arg);
-  if (requested.mode == TSL9_INPUT_MODE_RIGHT_SPEED_PURE) {
-    if (!tsl9ModelSComposeRight(0u, out->data, requested)) return false;
-    out->can_id = 0x045u;
-    out->can_dlc = 8u;
-    return true;
-  }
-  if (!tsl9ModelSFixedFramesSelected()) return false;
-  const auto &command = *static_cast<Tsl9InputCommandPure *>(arg);
-  const auto in = tsl9InputInputsSnapshot((uint32_t)millis(), false);
-  if (!in.enabled || !in.txAllowed || in.mode != command.mode ||
-      command.kind != TSL9_INPUT_COMMAND_STEP_PURE) return false;
-  const int8_t tick = command.leftTick != 0 ? command.leftTick : command.rightTick;
-  if (tick != 1 && tick != -1) return false;
-  static const uint8_t up[8] = {0x40, 0xA6, 0x00, 0x30, 0x40, 0x00, 0x71, 0x9E};
-  static const uint8_t down[8] = {0x40, 0xA6, 0x00, 0x30, 0xC0, 0x03, 0x11, 0x1E};
-  out->can_id = 0x045u;
-  out->can_dlc = 8u;
-  memcpy(out->data, tick > 0 ? up : down, 8u);
-  return true;
-}
-
-static bool tsl9ModelSValidateCanB(twai_message_t *out, void *arg) {
-  const auto &requested = *static_cast<Tsl9InputCommandPure *>(arg);
-  if (requested.mode == TSL9_INPUT_MODE_RIGHT_SPEED_PURE) {
-    if (!tsl9ModelSComposeRight(1u, out->data, requested)) return false;
-    out->identifier = 0x238u;
-    out->data_length_code = 8u;
-    out->flags = 0;
-    return true;
-  }
-  struct can_frame composed = {};
-  if (!tsl9ModelSValidateCanA(&composed, arg)) return false;
-  out->identifier = composed.can_id;
-  out->data_length_code = composed.can_dlc;
-  out->flags = 0;
-  memcpy(out->data, composed.data, 8u);
-  return true;
-}
-
-static bool tsl9ModelSSendBoth(const twai_message_t &,
-                              const Tsl9InputCommandPure &command) {
-  const bool rightSpeed = command.mode == TSL9_INPUT_MODE_RIGHT_SPEED_PURE;
-  struct can_frame out = {};
-  out.can_id = 0x045u;
-  out.can_dlc = 8u;
-  Tsl9InputCommandPure prepared = command;
-  MCP2515::ERROR err = MCP2515::ERROR_FAIL;
-  const uint32_t epoch = canTxEpochSnapshot();
-  const bool attempted = canTxMcpSendValidated(&out, epoch,
-      tsl9ModelSValidateCanA, &prepared, err);
-  const bool okA = attempted && err == MCP2515::ERROR_OK;
-  twai_message_t outB = {};
-  outB.identifier = rightSpeed ? 0x238u : 0x045u;
-  outB.data_length_code = 8u;
-  // Always attempt B independently of A's result. Both paths revalidate the
-  // profile, TSL9 mode and AP state under the existing TX barrier.
-  const esp_err_t errB = canTxTwaiTransmitValidated(&outB, epoch,
-      CAN_TX_FRESH_VH, tsl9ModelSValidateCanB, &prepared);
-  researchCaptureObserveTxVh((uint16_t)outB.identifier, outB.data_length_code,
-      outB.data, errB == ESP_OK);
-  const bool okB = errB == ESP_OK;
-  if (okA != okB) {
-    portENTER_CRITICAL(&tsl9InputMux);
-    tsl9InputPartialTxFail++;
-    portEXIT_CRITICAL(&tsl9InputMux);
-  }
-  // At least one accepted HAUT needs its balancing BAS. A partial failure
-  // must not cancel that second step; each bus retains its final TX guards.
-  return okA || okB;
 }
 
 static bool tsl9InputSendCanB(const twai_message_t &stock,
@@ -2868,36 +2387,21 @@ static bool tsl9InputSendCanB(const twai_message_t &stock,
 template <typename Frame>
 static void tsl9InputServiceRoute(bool onBodyCanA, const Frame &cached,
     const volatile bool &templateValid, const volatile uint32_t &templateMs,
-    bool (*send)(const Frame &, const Tsl9InputCommandPure &),
-    bool fixedPair = false) {
+    bool (*send)(const Frame &, const Tsl9InputCommandPure &)) {
   const uint32_t now = (uint32_t)millis();
   Tsl9InputInputsPure in = tsl9InputInputsSnapshot(now, onBodyCanA);
-  in.completePairOnWarningClear = fixedPair;
   Tsl9InputCommandPure command = {};
   Frame stock = {};
   bool haveTemplate = false;
   portENTER_CRITICAL(&tsl9InputMux);
-  haveTemplate = fixedPair || templateValid;
-  in.templateFresh = fixedPair || (haveTemplate &&
+  haveTemplate = templateValid;
+  in.templateFresh = haveTemplate &&
       (uint32_t)(now - templateMs) <=
-          tsl9InputTemplateMaxAgeMsPure(in.mode));
-  if (fixedPair && in.mode == TSL9_INPUT_MODE_RIGHT_SPEED_PURE) {
-    haveTemplate = modelSRightScrollStock[0].valid || modelSRightScrollStock[1].valid;
-    in.templateFresh = modelSRightScrollFreshLocked(0u, now) ||
-        modelSRightScrollFreshLocked(1u, now);
-  }
+          tsl9InputTemplateMaxAgeMsPure(in.mode);
   command = tsl9InputScheduler.service(in);
   if (haveTemplate) stock = cached;
   portEXIT_CRITICAL(&tsl9InputMux);
   if (command.kind == TSL9_INPUT_COMMAND_NONE_PURE) return;
-  // Fixed scroll pulses have no neutral frame. Clear scheduler cleanup locally,
-  // without a CAN send or a TX counter increment, also on cancel/quiesce.
-  if (fixedPair && command.kind == TSL9_INPUT_COMMAND_CENTER_PURE) {
-    portENTER_CRITICAL(&tsl9InputMux);
-    (void)tsl9InputScheduler.onCommandResult(command, true, now, 0u);
-    portEXIT_CRITICAL(&tsl9InputMux);
-    return;
-  }
   const bool ok = haveTemplate && in.templateFresh &&
       send(stock, command);
   Tsl9InputCommandPure cleanup = {};
@@ -2909,12 +2413,6 @@ static void tsl9InputServiceRoute(bool onBodyCanA, const Frame &cached,
   cleanup = tsl9InputScheduler.onCommandResult(
       command, ok, (uint32_t)millis(), randomValue);
   portEXIT_CRITICAL(&tsl9InputMux);
-  if (fixedPair && cleanup.kind != TSL9_INPUT_COMMAND_NONE_PURE) {
-    portENTER_CRITICAL(&tsl9InputMux);
-    (void)tsl9InputScheduler.onCommandResult(cleanup, true, (uint32_t)millis(), 0u);
-    portEXIT_CRITICAL(&tsl9InputMux);
-    return;
-  }
   if (cleanup.kind != TSL9_INPUT_COMMAND_NONE_PURE) {
     const bool cleanupOk = haveTemplate && in.templateFresh &&
         send(stock, cleanup);
@@ -2935,11 +2433,6 @@ static void tsl9InputServiceCanA() {
 }
 
 static void tsl9InputServiceCanB() {
-  if (tsl9ModelSFixedFramesSelected()) {
-    tsl9InputServiceRoute(false, tsl9InputCanBTemplate, tsl9InputCanBTemplateValid,
-        tsl9InputCanBTemplateMs, tsl9ModelSSendBoth, true);
-    return;
-  }
   if (continuousApOwnsInputRoute(ContApRoute::ChassisB)) return;
   if (activeProfileTsl9InputOnBodyCanA() ||
       !activeProfileTsl9InputSupported()) return;
@@ -2959,20 +2452,6 @@ static bool tsl9InputQuiesceForConfig() {
   return complete;
 }
 
-static void handle102LaneChangeCancel(const uint8_t *data, uint8_t dlc) {
-  if (!activeProfileBodyControlsSupported() && !activeProfileUsesYlTopology()) return;
-  const bool pressed = doorOpenButtonPressedPure(data, dlc);
-  bool previous;
-  bool enabled;
-  portENTER_CRITICAL(&blinkAMux);
-  previous = doorButtonPressed;
-  doorButtonPressed = pressed;
-  enabled = doorOpenCancelEnabled;
-  portEXIT_CRITICAL(&blinkAMux);
-  (void)handleAutoBlinkerCancelToggle(
-      AUTO_BLINKER_CANCEL_SOURCE_DOOR,
-      enabled && pressed && !previous);
-}
 
 
 // Request-session Auto Blinker. A fresh LEFT/RIGHT planner request arms the
@@ -3173,12 +2652,7 @@ static void blinkATxTick() {
   if (activeTurnSignalVariant == TURN_SIGNAL_STALKLESS) return; // 0x3C2 echoes on each live mux1 RX
   if ((uint32_t)(now - lastTxMs) < BLINKA_TX_PERIOD_MS) return;
   lastTxMs = now;
-  if (activeProfileIsModelS2017() && !directUser) {
-    sendStalkFrameCanA(turn, txEpoch, false);
-    sendStalkFrameCanB(turn, txEpoch, false);
-  } else if (activeProfileIsYl())
-    sendStalkFrameCanB(turn, txEpoch, directUser);
-  else if (activeCanAIsBody() || activeProfileIsModelS2017()) sendStalkFrameCanA(turn, txEpoch, directUser);
+  if (activeCanAIsBody()) sendStalkFrameCanA(turn, txEpoch, directUser);
 }
 
 // Legacy 0x3F8 ULC injection remains removed; LAB provides only the
@@ -3193,7 +2667,7 @@ static void nagApGateSnapshot(bool &validOut, bool &activeOut) {
 }
 
 // NAG transport gate: inject only while the active topology has a valid
-// latched DAS state saying AP is active. YL sources that state from Party CAN;
+// latched DAS state saying AP is active.
 // Standard Party+Chassis sources it from Chassis CAN B. No AP age timeout is used.
 static bool nagApInjectionGateOpen() {
     bool ap, valid;
@@ -3209,12 +2683,10 @@ static void handle280(const uint8_t *data) {
     if (!data) return;
     sumRx280++;
     const uint32_t now = (uint32_t)millis();
-    const bool modelS = activeProfileIsModelS2017();
-    // Model S DI_torque2: six bytes, DI_gear at LE bits 12..14.
-    // The YL decoder uses bits 21..23 and an ACA flag in byte 6.
-    const uint8_t gear = modelS ? ((data[1] >> 4) & 0x07u) : readVehicleGear(data);
+    // DI_gear uses bits 21..23 and an ACA flag in byte 6.
+    const uint8_t gear = readVehicleGear(data);
     const int gs = gearState(gear);
-    const bool aca = !modelS && (data[6] & 0x04) != 0;
+    const bool aca = (data[6] & 0x04) != 0;
     int prevGs;
     const bool countryBarrierLocked = countryOverrideAuthorizationBarrierLock();
     portENTER_CRITICAL(&stateMux);
@@ -3223,11 +2695,6 @@ static void handle280(const uint8_t *data) {
         gear118State = (int8_t)gs;
         gear118Raw = gear;
         gear118Ms = now;
-    } else if (modelS) {
-        // An invalid current observation must not reuse a previous P or D.
-        gear118State = -1;
-        gear118Raw = TESLA_GEAR_INVALID;
-        gear118Ms = 0;
     }
 
     SummonV26CompatStatePure compat = {
@@ -3239,8 +2706,8 @@ static void handle280(const uint8_t *data) {
     sprSeen = compat.sprSeen;
     last280Millis = compat.last118Ms;
 
-    acaValid = !modelS;
-    lastAcaMillis = modelS ? 0u : now;
+    acaValid = true;
+    lastAcaMillis = now;
     refreshSummonDerivedStateLocked(now, countryBarrierLocked);
     portEXIT_CRITICAL(&stateMux);
     countryOverrideAuthorizationBarrierUnlock(countryBarrierLocked);
@@ -3367,9 +2834,9 @@ static void handle1016(const uint8_t *data, uint8_t dlc) {
         // UI_ulcOffHighway: bit 15.
         // UI_ulcBlindSpotConfig: bits 52-53.
         // UI_alcOffHighwayEnable: bit 56.
-        uiUlcOffHighway = getBit(data, activeProfileIsModelS2017() ? 56 : 15);
-        uiUlcBlindSpotConfig = (uint8_t)readBitsLE(data, activeProfileIsModelS2017() ? 50 : 52, 2);
-        uiAlcOffHighwayEnable = getBit(data, activeProfileIsModelS2017() ? 54 : 56);
+        uiUlcOffHighway = getBit(data, 15);
+        uiUlcBlindSpotConfig = (uint8_t)readBitsLE(data, 52, 2);
+        uiAlcOffHighwayEnable = getBit(data, 56);
         uiDriverAssistLastRxMs = now;
     }
 
@@ -3420,32 +2887,6 @@ static void handleRoadContext238(const uint8_t *data, uint8_t dlc) {
     portEXIT_CRITICAL(&roadContextMux);
 }
 
-static GpsPositionPure gpsPosition = {};
-static GpsSpeedPure gpsSpeed = {};
-static uint32_t gpsPositionMs = 0, gpsPositionRx = 0, gpsSpeedMs = 0, gpsSpeedRx = 0;
-static uint16_t gpsPositionId = 0x04F, gpsSpeedId = 0x2F8;
-static uint8_t gpsPositionRaw[8] = {}, gpsSpeedRaw[8] = {};
-
-static void gpsObserve04f(const uint8_t *data, uint8_t dlc) {
-  const GpsPositionPure decoded = gpsPosition04fDecode(data, dlc);
-  if (!decoded.valid) return;
-  gpsPosition = decoded;
-  gpsPositionId = 0x04F;
-  gpsPositionMs = millis();
-  gpsPositionRx++;
-  memcpy(gpsPositionRaw, data, 8);
-}
-
-static void gpsObserve2f8(const uint8_t *data, uint8_t dlc) {
-  const GpsSpeedPure decoded = gpsSpeed2f8Decode(data, dlc);
-  if (!decoded.valid) return;
-  gpsSpeed = decoded;
-  gpsSpeedId = 0x2F8;
-  gpsSpeedMs = millis();
-  gpsSpeedRx++;
-  memcpy(gpsSpeedRaw, data, 8);
-}
-
 static bool tlsscHighwayGateBlocked(uint32_t now) {
     bool enabled;
     portENTER_CRITICAL(&stateMux);
@@ -3469,9 +2910,9 @@ static bool tlsscHighwayGateBlocked(uint32_t now) {
 
 static bool ulcNoConfirmGateOpen();
 
-// Legacy CanB storage names hold the selected driver-assist route (Model S: CAN A).
+// Legacy CanB storage names hold the selected driver-assist route.
 static void lab3f8ObserveCanB(const twai_message_t &src) {
-    if (!lab3f8FrameValidPure(src.identifier, src.data_length_code, src.extd, src.rtr, activeProfileIsModelS2017())) return;
+    if (!lab3f8FrameValidPure(src.identifier, src.data_length_code, src.extd, src.rtr)) return;
     const uint32_t now = lab3f8FrameRxMs;
     portENTER_CRITICAL(&lab3f8Mux);
     if (lab3f8CanBLastMs) lab3f8CanBPeriodMs = (uint32_t)(now - lab3f8CanBLastMs);
@@ -3527,12 +2968,10 @@ static bool uiAutoLaneChangeGateOpen() {
 
 static void uiAutoLaneChangeObserveAndInjectCanA(const struct can_frame &src) {
     if ((src.can_id & 0xC0000000UL) != 0 || src.can_dlc < 8) return;
-    const bool modelS = activeProfileIsModelS2017();
-    const uint16_t expectedId = modelS ? 0x218u : UI_CHASSIS_CONTROL_ID;
-    if (src.can_id != expectedId || (modelS && src.can_dlc != 8u)) return;
+    const uint16_t expectedId = UI_CHASSIS_CONTROL_ID;
+    if (src.can_id != expectedId) return;
     const uint32_t now = (uint32_t)millis();
-    const uint8_t raw = modelS ? modelS218AutoLaneChangeRawPure(src.data, src.can_dlc)
-                              : uiAutoLaneChangeReadRawPure(src.data, src.can_dlc);
+    const uint8_t raw = uiAutoLaneChangeReadRawPure(src.data, src.can_dlc);
     bool enabled;
     uint8_t targetBus;
     portENTER_CRITICAL(&autoLc293Mux);
@@ -3555,8 +2994,7 @@ static void uiAutoLaneChangeObserveAndInjectCanA(const struct can_frame &src) {
     out.can_id = expectedId;
     out.can_dlc = 8;
     memcpy(out.data, src.data, 8);
-    if (modelS ? !modelS218AutoLaneChangeFinalizePure(out.data, out.can_dlc)
-               : !uiAutoLaneChangeFinalizePure(out.data, out.can_dlc)) return;
+    if (!uiAutoLaneChangeFinalizePure(out.data, out.can_dlc)) return;
     const uint32_t txEpoch = canTxEpochSnapshot();
     MCP2515::ERROR mcpErr = MCP2515::ERROR_FAIL;
     const bool attempted = canTxMcpSend(&out, txEpoch, mcpErr, nullptr);
@@ -3577,7 +3015,6 @@ static void uiAutoLaneChangeObserveAndInjectCanA(const struct can_frame &src) {
 }
 
 static void uiAutoLaneChangeObserveAndInjectCanB(const twai_message_t &src) {
-    if (activeProfileIsModelS2017()) return; // CAN-B 0x218 has a different payload in the capture.
     if (src.extd || src.rtr || src.data_length_code < 8) return;
     const uint32_t now = (uint32_t)millis();
     const uint8_t raw = uiAutoLaneChangeReadRawPure(src.data, src.data_length_code);
@@ -3886,7 +3323,7 @@ static bool visionControlGateOpen(uint8_t bus, uint32_t now) {
   portENTER_CRITICAL(&stateMux);
   apValid = dasAutopilotStateValid; apState = dasAutopilotState4; apMs = lastDASStatusMillis;
   portEXIT_CRITICAL(&stateMux);
-  const bool useCanA = bus != 0u || activeProfileIsModelS2017();
+  const bool useCanA = bus != 0u;
   const uint8_t mask = useCanA ? CAN_TX_FRESH_PARTY : CAN_TX_FRESH_VH;
   const bool transport = !canTxAdministrativeHold && (useCanA ? mcpReady : twaiReady) &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, stock.epoch, mask);
@@ -3915,7 +3352,6 @@ static void visionControlCfgLoad() {
   if (p.begin("labv3fd", true)) { selection = p.getUShort("selection", 0u); p.end(); }
   if ((selection & (uint16_t)~0x0101u) != 0u) selection = 0u;
   uint8_t bus = (uint8_t)(selection >> 8);
-  if (activeProfileUsesYlTopology()) bus = VISION_CONTROL_CHASSIS_PURE;
   portENTER_CRITICAL(&r79LabMux);
   visionControlRequestDisabledState = (selection & 1u) != 0u;
   visionControlBus = bus;
@@ -3924,11 +3360,9 @@ static void visionControlCfgLoad() {
 
 static bool visionControlApplySettings(bool disabled, uint8_t bus) {
   if (bus > 1u || !visionControlSupported()) return false;
-  if (activeProfileUsesYlTopology()) bus = VISION_CONTROL_CHASSIS_PURE;
   if (!visionControlBusSupported(bus) || !canTxBarrierMutex) return false;
   if (xSemaphoreTake(canTxBarrierMutex, portMAX_DELAY) != pdTRUE) return false;
   if (!visionControlSupported()) { xSemaphoreGive(canTxBarrierMutex); return false; }
-  if (activeProfileUsesYlTopology()) bus = VISION_CONTROL_CHASSIS_PURE;
   if (!visionControlBusSupported(bus)) { xSemaphoreGive(canTxBarrierMutex); return false; }
   Preferences p;
   if (!p.begin("labv3fd", false)) { xSemaphoreGive(canTxBarrierMutex); return false; }
@@ -3980,7 +3414,7 @@ static String getVisionControlStatsJson() {
   const bool fresh = valid && age <= VISION_CONTROL_FRESH_MS_PURE;
   const bool apFresh = apValid && (uint32_t)(now - apMs) <= VISION_CONTROL_FRESH_MS_PURE;
   const bool apActive = apValid && apState >= 3u && apState <= 6u;
-  const bool useCanA = bus != 0u || activeProfileIsModelS2017();
+  const bool useCanA = bus != 0u;
   const uint8_t mask = useCanA ? CAN_TX_FRESH_PARTY : CAN_TX_FRESH_VH;
   const bool transport = epoch != 0u && !held && (useCanA ? readyA : readyB) &&
       (freshMask & mask) == mask;
@@ -3993,7 +3427,7 @@ static String getVisionControlStatsJson() {
   jw.boolean("requestDisabled", disabled); jw.u32("bus", bus);
   jw.boolean("supported", supported); jw.boolean("busSupported", busSupported);
   jw.boolean("bodySupported", visionControlBusSupported(1u)); jw.boolean("labEnabled", true);
-  jw.boolean("busSelectorVisible", !activeProfileUsesYlTopology());
+  jw.boolean("busSelectorVisible", true);
   jw.boolean("apActive", apActive); jw.boolean("apFresh", apFresh);
   jw.boolean("stockValid", valid); jw.i32("stockBit", raw);
   jw.u32("rxAgeMs", age); jw.u32("rxCount", stock.rx); jw.boolean("gateOpen", gate);
@@ -4042,23 +3476,15 @@ static bool lab3f8FinalValidate(twai_message_t *out, void *opaque) {
             context.selected.confirmFreeEnabled, context.confirmTiming, valid, state),
         labMenuEnabled && summonHeartbeatOverrideSupported()};
     *out = context.stock; out->flags = 0;
-    context.result = ulcCompose3f8Pure(out->data, out->data_length_code, context.selected, gates, activeProfileIsModelS2017());
+    context.result = ulcCompose3f8Pure(out->data, out->data_length_code, context.selected, gates);
     context.finalComposed = context.result.changed;
     return context.result.changed;
 }
 
-// Adapter preserves final composition/cancellation under the existing MCP TX barrier.
-static bool lab3e8FinalValidateCanA(struct can_frame *out, void *opaque) {
-    if (!activeProfileIsModelS2017() || out->can_id != 0x3E8u) return false;
-    twai_message_t composed = {};
-    if (!lab3f8FinalValidate(&composed, opaque) || composed.identifier != 0x3E8u) return false;
-    memcpy(out->data, composed.data, 8u);
-    return true;
-}
 
 static void injectDriverAssistControl(const twai_message_t &src) {
     lab3f8ObserveCanB(src);
-    if (!lab3f8FrameValidPure(src.identifier, src.data_length_code, src.extd, src.rtr, activeProfileIsModelS2017())) return;
+    if (!lab3f8FrameValidPure(src.identifier, src.data_length_code, src.extd, src.rtr)) return;
     const uint32_t generation = canTxCancellationGenerationSnapshot(&lab3f8Generation);
 
     UlcCompositeSelectionPure selected = {};
@@ -4125,7 +3551,7 @@ static void injectDriverAssistControl(const twai_message_t &src) {
     twai_message_t out = src;
     out.flags = 0;
     UlcCompositeResultPure result =
-        ulcCompose3f8Pure(out.data, out.data_length_code, selected, gates, activeProfileIsModelS2017());
+        ulcCompose3f8Pure(out.data, out.data_length_code, selected, gates);
     if (!result.changed) return;
 
     if (!autopilotControlAdmissionOpen()) {
@@ -4144,35 +3570,18 @@ static void injectDriverAssistControl(const twai_message_t &src) {
     const uint32_t now = (uint32_t)millis();
     const uint32_t txEpoch = lab3f8FrameRxEpoch;
     Lab3f8FinalContext context = {src, selected, confirmTiming, generation, lab3f8FrameRxMs, result};
-    esp_err_t err;
-    if (activeProfileIsModelS2017()) {
-        struct can_frame canAOut = {};
-        canAOut.can_id = 0x3E8u;
-        canAOut.can_dlc = 8u;
-        memcpy(canAOut.data, out.data, 8u);
-        MCP2515::ERROR mcpErr = MCP2515::ERROR_FAIL;
-        const bool attempted = canTxMcpSendValidated(
-            &canAOut, txEpoch, lab3e8FinalValidateCanA, &context, mcpErr);
-        err = attempted && mcpErr == MCP2515::ERROR_OK ? ESP_OK : ESP_FAIL;
-        memcpy(out.data, canAOut.data, 8u);
-        if (attempted) {
-            if (err == ESP_OK) { ++mcpTxOk; mcpTxFailConsecutive = 0; }
-            else { ++mcpTxFail; if (mcpTxFailConsecutive < 255u) ++mcpTxFailConsecutive; }
-        }
-    } else {
-        err = canTxTwaiTransmitValidated(
-            &out, txEpoch, CAN_TX_FRESH_BOTH, lab3f8FinalValidate, &context);
-    }
+    const esp_err_t err = canTxTwaiTransmitValidated(
+        &out, txEpoch, CAN_TX_FRESH_BOTH, lab3f8FinalValidate, &context);
     // Admission rejection counts initially prepared requests. Once final
     // composition succeeds, transport results belong only to surviving fields.
     if (context.finalComposed) result = context.result;
-    if (!activeProfileIsModelS2017()) researchCaptureObserveTxVh((uint16_t)out.identifier, out.data_length_code, out.data, err == ESP_OK);
+    researchCaptureObserveTxVh((uint16_t)out.identifier, out.data_length_code, out.data, err == ESP_OK);
     portENTER_CRITICAL(&lab3f8Mux);
     if (err == ESP_OK) lab3f8TxOk++;
     else               lab3f8TxFail++;
     if (result.ulcOffHighwayChanged) {
       ulcOffHighwayLastTxValid = true;
-      ulcOffHighwayLastTxRaw = uiUlcOffHighwayReadRawPure(out.data, out.data_length_code, activeProfileIsModelS2017());
+      ulcOffHighwayLastTxRaw = uiUlcOffHighwayReadRawPure(out.data, out.data_length_code);
       ulcOffHighwayLastTxMs = now;
       if (err == ESP_OK) ulcOffHighwayTxOk++; else ulcOffHighwayTxFail++;
     }
@@ -4263,22 +3672,6 @@ static void doInjectTlsscRestore(const twai_message_t &src) {
 
     const uint8_t patched0 = (uint8_t)((src.data[0] & 0xC0U) | 0x1BU);
     if (patched0 == src.data[0]) return;
-    if (activeProfileIsModelS2017()) {
-      if (!mcpReady) return;
-      struct can_frame out = {};
-      out.can_id = 0x331u;
-      out.can_dlc = src.data_length_code;
-      memcpy(out.data, src.data, src.data_length_code);
-      out.data[0] = patched0;
-      const uint32_t txEpoch = canTxEpochSnapshot();
-      MCP2515::ERROR mcpErr = MCP2515::ERROR_FAIL;
-      const bool attempted = canTxMcpSend(&out, txEpoch, mcpErr, nullptr);
-      if (attempted) {
-        if (mcpErr == MCP2515::ERROR_OK) { mcpTxOk++; mcpTxFailConsecutive = 0; }
-        else { mcpTxFail++; if (mcpTxFailConsecutive < 255u) mcpTxFailConsecutive++; }
-      }
-      return;
-    }
     if (!twaiNonSummonAdmissionOpen()) {
       __atomic_add_fetch(&tlsscRestoreTxBlocked, 1u, __ATOMIC_RELAXED);
       return;
@@ -4290,8 +3683,6 @@ static void doInjectTlsscRestore(const twai_message_t &src) {
     out.data[0] = patched0;
     const uint32_t txEpoch = canTxEpochSnapshot();
     const esp_err_t err = tlsscRestoreTransmitGuarded(&out, txEpoch);
-    chCanBridgeObserveTx(out.identifier, (out.extd ? 1 : 0) | (out.rtr ? 2 : 0),
-                         out.data_length_code, out.data, (int)err);
     __atomic_store_n(&tlsscRestoreLastError, err, __ATOMIC_RELAXED);
     __atomic_store_n(&tlsscRestoreLastTxMs, (uint32_t)millis(), __ATOMIC_RELAXED);
     if (err == ESP_OK) __atomic_add_fetch(&tlsscRestoreTxOk, 1u, __ATOMIC_RELAXED);
@@ -4306,8 +3697,7 @@ static portMUX_TYPE tlsscRestoreHoldMux = portMUX_INITIALIZER_UNLOCKED;
 static TlsscRestoreBootHoldPure tlsscRestoreBootHold = {};
 
 static bool tlsscRestoreBootHoldSupported() {
-  return !activeProfileIsModelS2017() &&
-      activeProfileTlsscRestoreSupported() &&
+  return activeProfileTlsscRestoreSupported() &&
       activeCanBIsChassis();
 }
 
@@ -4405,7 +3795,7 @@ static esp_err_t tlsscRestoreBootHoldTransmitGuarded(
   if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE)
     return ESP_ERR_TIMEOUT;
   esp_err_t err = ESP_ERR_INVALID_STATE;
-  bool stillAllowed = !canTxAdministrativeHold && !canUsbPassive() &&
+  bool stillAllowed = !canTxAdministrativeHold &&
       tlsscRestoreBootHoldSupported() && tlsscRestoreEnabled && twaiReady &&
       vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology) &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, txEpoch, CAN_TX_FRESH_VH);
@@ -4426,14 +3816,13 @@ static esp_err_t tlsscRestoreBootHoldTransmitGuarded(
     memcpy(out.data, data, dlc);
     err = twai_transmit(&out, pdMS_TO_TICKS(5));
     canBTraceRecordTx(&out, err);
-    chCanBridgeObserveTx(out.identifier, 0, out.data_length_code, out.data, (int)err);
   }
   xSemaphoreGive(canTxBarrierMutex);
   return err;
 }
 
 static void tlsscRestoreBootHoldTick() {
-  if (!tlsscRestoreBootHoldSupported() || canUsbPassive()) return;
+  if (!tlsscRestoreBootHoldSupported()) return;
   const uint32_t now = (uint32_t)millis();
   const bool enabled = tlsscRestoreEnabled && !canTxAdministrativeHold;
   const uint32_t txEpoch = canTxEpochSnapshot();
@@ -4474,9 +3863,7 @@ static void doInjectGtwTierRestore(const twai_message_t &src) {
   twai_message_t out = src;
   out.flags = 0;
   out.data[5] = (uint8_t)((out.data[5] & ~0x1CU) | 0x0CU);
-  const esp_err_t err = canTxTwaiTransmitWithMask(&out, canTxEpochSnapshot(), CAN_TX_FRESH_VH);
-  chCanBridgeObserveTx(out.identifier, (out.extd ? 1 : 0) | (out.rtr ? 2 : 0),
-                       out.data_length_code, out.data, (int)err);
+  (void)canTxTwaiTransmitWithMask(&out, canTxEpochSnapshot(), CAN_TX_FRESH_VH);
 }
 
 // ── TLSSC green-light experiment : 0x25D APP_trafficControl / Party CAN ──
@@ -4508,7 +3895,7 @@ static esp_err_t r79ApGateTransmitGuarded(
         err = autopilotControlTransmitLocked(&finalOut, waitMs);
       visionControlRecordTx(visionChanged, VISION_CONTROL_CHASSIS_PURE, err == ESP_OK);
 
-      if (!activeProfileIsModelS2017()) canBTraceRecordTx(&finalOut, err);
+      canBTraceRecordTx(&finalOut, err);
     }
   xSemaphoreGive(canTxBarrierMutex);
   return err;
@@ -4518,7 +3905,7 @@ static esp_err_t r79LabDirectTwaiTransmit(
     const twai_message_t *msg, uint16_t waitMs, uint32_t apGeneration) {
   if (!msg) return ESP_ERR_INVALID_ARG;
   if (canTxAdministrativeHold || !autopilotControlTransportReady()) {
-    if (!activeProfileIsModelS2017()) canBTraceRecordTx(msg, ESP_ERR_INVALID_STATE);
+    canBTraceRecordTx(msg, ESP_ERR_INVALID_STATE);
     return ESP_ERR_INVALID_STATE;
   }
   const esp_err_t err = r79ApGateTransmitGuarded(msg, waitMs, apGeneration);
@@ -4531,11 +3918,11 @@ static esp_err_t r79LabDirectTwaiTransmitGuarded(
     uint32_t apGeneration) {
   if (!msg || !generation) return ESP_ERR_INVALID_ARG;
   if (canTxAdministrativeHold) {
-    if (!activeProfileIsModelS2017()) canBTraceRecordTx(msg, ESP_ERR_INVALID_STATE);
+    canBTraceRecordTx(msg, ESP_ERR_INVALID_STATE);
     return ESP_ERR_INVALID_STATE;
   }
   if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) {
-    if (!activeProfileIsModelS2017()) canBTraceRecordTx(msg, ESP_ERR_INVALID_STATE);
+    canBTraceRecordTx(msg, ESP_ERR_INVALID_STATE);
     return ESP_ERR_INVALID_STATE;
   }
   esp_err_t err = ESP_ERR_INVALID_STATE;
@@ -4553,7 +3940,7 @@ static esp_err_t r79LabDirectTwaiTransmitGuarded(
         err = autopilotControlTransmitLocked(&finalOut, waitMs);
       visionControlRecordTx(visionChanged, VISION_CONTROL_CHASSIS_PURE, err == ESP_OK);
 
-      if (!activeProfileIsModelS2017()) canBTraceRecordTx(&finalOut, err);
+      canBTraceRecordTx(&finalOut, err);
     }
   xSemaphoreGive(canTxBarrierMutex);
   return err;
@@ -4567,7 +3954,6 @@ static bool r79Mode1PostMux2GenerationCurrent(uint32_t expectedGeneration) {
 // Immediate timeout recovery shares the authorization barrier with enqueue.
 // A configuration cancellation cannot clear unrelated queued traffic.
 static bool r79ImmediateClearTransmitQueueGuarded(uint32_t expectedApGeneration) {
-  if (activeProfileIsModelS2017()) return false;
   if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE)
     return false;
   const bool allowed = !canTxAdministrativeHold && twaiReady &&
@@ -4580,7 +3966,6 @@ static bool r79ImmediateClearTransmitQueueGuarded(uint32_t expectedApGeneration)
 
 static bool r79Mode1PostMux2ClearTransmitQueueGuarded(
     uint32_t expectedGeneration) {
-  if (activeProfileIsModelS2017()) return false;
   if (canTxAdministrativeHold || !canTxBarrierMutex ||
       xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) return false;
   const bool allowed = !canTxAdministrativeHold && twaiReady &&
@@ -4625,7 +4010,6 @@ static void r79RetrySchedule(
 // Minimal authorization gate for the d2 receive-synchronized fast path. This
 // preserves boot/Park/Summon behavior. After an observed AP disengagement,
 // the post-AP hold also blocks unknown/stale gear or DAS observations.
-// Model S additionally requires r79ModelSStateAuthorizedLocked.
 static bool r79FastReactiveGateOpen() {
   if (canTxAdministrativeHold || !autopilotControlTransportReady()) return false;
 
@@ -4640,7 +4024,7 @@ static bool r79FastReactiveGateOpen() {
   allowManualDriving = r79ApGateConfig.allowManualDriving;
   const uint32_t now = (uint32_t)millis();
   const bool apGateAllowed = r79ApGateDecisionLocked(now).allowed &&
-      r79ModelSStateAuthorizedLocked(now) && !r79PostApOffHold;
+      !r79PostApOffHold;
   portEXIT_CRITICAL(&stateMux);
 
   const R79TxDecisionPure decision = r79TxDecisionPure(apActive, summonConfirmed, manual, allowManualDriving);
@@ -5198,7 +4582,7 @@ static bool ulcCfgReadOk = true;
 static bool autoLaneChangeCfgReadOk = true;
 
 struct FeatureCfgSnapshot {
-  bool lab, banned, door, restore, apDrive;
+  bool lab, banned, restore, apDrive;
   uint8_t regen;
   bool rightScroll;
   uint16_t rightInterval;
@@ -5207,7 +4591,7 @@ struct FeatureCfgSnapshot {
   uint16_t tsl9Interval;
 };
 static FeatureCfgSnapshot featureCfgRuntimeSnapshot() {
-  FeatureCfgSnapshot out = {labMenuEnabled, bannedCar, doorOpenCancelEnabled,
+  FeatureCfgSnapshot out = {labMenuEnabled, bannedCar,
       tlsscRestoreEnabled, apDriveProfileEnabled, apDriveProfileRegenRaw,
       false, 0u, 0u, false, 0u};
   portENTER_CRITICAL(&nagRightScrollMux);
@@ -5221,7 +4605,7 @@ static FeatureCfgSnapshot featureCfgRuntimeSnapshot() {
 }
 static void featureCfgRuntimeRestore(const FeatureCfgSnapshot &value) {
   labMenuEnabled = value.lab; bannedCar = value.banned;
-  doorOpenCancelEnabled = value.door; tlsscRestoreEnabled = value.restore;
+  tlsscRestoreEnabled = value.restore;
   portENTER_CRITICAL(&stateMux);
   apDriveProfileEnabled = value.apDrive; apDriveProfileRegenRaw = value.regen;
   portEXIT_CRITICAL(&stateMux);
@@ -5348,54 +4732,6 @@ static bool setAutoBlinkerEnabled(bool enabled, bool persist) {
   return true;
 }
 
-static void toggleTlsscEnabledFromButton() {
-  bool enabled;
-  portENTER_CRITICAL(&stateMux); enabled = tlsscEnabled; portEXIT_CRITICAL(&stateMux);
-  if (!setTlsscEnabled(!enabled, true)) {
-    s3xyLogPush(S3XY_LOG_INFO, "TLSSC toggle failed: settings save failed");
-    return;
-  }
-  s3xyLogPush(S3XY_LOG_INFO, enabled ? "TLSSC -> OFF" : "TLSSC -> ON");
-}
-
-static void toggleAutoBlinkerEnabledFromButton() {
-  bool enabled;
-  portENTER_CRITICAL(&blinkAMux); enabled = blinkAEnabled; portEXIT_CRITICAL(&blinkAMux);
-  if (!setAutoBlinkerEnabled(!enabled, true)) {
-    s3xyLogPush(S3XY_LOG_INFO, "Auto Blinker toggle unavailable for current profile");
-    return;
-  }
-  s3xyLogPush(S3XY_LOG_INFO, enabled ? "Auto Blinker -> OFF" : "Auto Blinker -> ON");
-}
-
-// S3XY direct turn-signal action. This is deliberately independent from Auto
-// Blinker enable/NOA/ALC state. Stalkless vehicles retain their RX-following
-// 0x3C2 press/release cycle; stalk vehicles consume the request once on the
-// next idle stock 0x249 instead of generating a 20 ms timed burst.
-static bool requestTurnSignalPulseFromButton(uint8_t dir, bool apLaneChange) {
-  if (dir != 1 && dir != 2) return false;
-  if (activeTurnSignalVariant == TURN_SIGNAL_UNSET) return false;
-
-  const uint32_t now = (uint32_t)millis();
-  uint32_t eventToken;
-
-  portENTER_CRITICAL(&blinkAMux);
-  // A direct user command supersedes an unfired planner-driven Auto Blinker
-  // request, but does not change the persistent Auto Blinker enable setting.
-  autoBlinkerClearPendingLocked();
-  blinkerTxClearPendingSourceLocked(BLINKER_TX_SOURCE_AUTO_PURE);
-  lastReqDir = 0;
-  autoRequestLastSeenMs = 0;
-  eventToken = blinkerNextEventTokenLocked(s3xyBlinkerEventToken);
-  portEXIT_CRITICAL(&blinkAMux);
-  // Full-detent encoding belongs to this request, never to a global toggle.
-  // Model S/X and stalkless cars retain their existing physical commands.
-  const bool fullDetent = apLaneChange && !activeProfileIsModelS2017() &&
-      activeTurnSignalVariant == TURN_SIGNAL_STALK;
-  return requestBlinkerTx(dir, BLINKER_TX_SOURCE_S3XY_PURE,
-                          eventToken, now, fullDetent);
-}
-
 // Keep ordinary TLSSC transport admission under the enqueue barrier.
 static esp_err_t tlsscTransmitGuarded(const twai_message_t *out,
     uint32_t epoch, bool tlsscTx, bool forceChassis, bool &fsdApplied) {
@@ -5405,13 +4741,12 @@ static esp_err_t tlsscTransmitGuarded(const twai_message_t *out,
   twai_message_t composed = *out;
   const bool fsdTx = fsdLabComposeLocked(composed);
   fsdApplied = fsdTx;
-  const uint8_t freshMask = activeProfileIsModelS2017() ? CAN_TX_FRESH_PARTY
-      : tlsscTx && !forceChassis ? CAN_TX_FRESH_BOTH : CAN_TX_FRESH_VH;
+  const uint8_t freshMask = tlsscTx && !forceChassis ? CAN_TX_FRESH_BOTH : CAN_TX_FRESH_VH;
   if ((tlsscTx || fsdTx) && !canTxAdministrativeHold && autopilotControlTransportReady() &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, epoch, freshMask) &&
       autopilotControlAdmissionOpen()) {
     err = autopilotControlTransmitLocked(&composed, 0);
-    if (!activeProfileIsModelS2017()) canBTraceRecordTx(&composed, err);
+    canBTraceRecordTx(&composed, err);
   }
   xSemaphoreGive(canTxBarrierMutex);
   return err;
@@ -5482,10 +4817,6 @@ static void injectTLSSC(const twai_message_t &src) {
     bool fsdApplied = false;
     const esp_err_t err = tlsscTransmitGuarded(&out, txEpoch, tlsscTx, force, fsdApplied);
     if (fsdTx || fsdApplied) fsdLabRecordTx(0u, fsdApplied ? err : ESP_ERR_INVALID_STATE);
-#if defined(CH_CAN_BRIDGE_TLSSC_DIAGNOSTIC)
-    chCanBridgeObserveTx(out.identifier, (out.extd ? 1 : 0) | (out.rtr ? 2 : 0),
-                         out.data_length_code, out.data, (int)err);
-#endif
     if (!tlsscTx) return;
     portENTER_CRITICAL(&stateMux);
     if (tlsscClearTx) {
@@ -5507,7 +4838,7 @@ static void injectTLSSC(const twai_message_t &src) {
 // ═══════════════════════════════════════════════════════════════
 // NVS schema migration
 // Keep obsolete-key cleanup one-shot instead of repeating remove() calls on every boot.
-// Schema 1 retires legacy Summon/R79 keys and canonicalizes S3XY 3D49 identity as raw bN bytes.
+// Schema 1 retires legacy Summon/R79 keys.
 // Schema 2 separates production ULC policy from the LAB-only 0x293 experiment.
 // Schema 3 promotes the fixed R79 bit18 policy and timing values to production.
 // ═══════════════════════════════════════════════════════════════
@@ -5555,8 +4886,6 @@ static void nvsSchemaFinalize() {
   } else {
     ok = false;
   }
-
-  if (!s3xyFinalizeLegacyKeys()) ok = false;
 
   if (!ok) {
     T2CAN_SERIAL_PRINTLN("NVS schema migration incomplete; will retry next boot");
@@ -5643,7 +4972,7 @@ static void featureCfgLoad() {
     const uint8_t persistedBlinkerTx = prefs.getUChar("blinkTx", 0xFFu);
     const bool storedLab = found ? bytes[1] != 0u : prefs.getBool("lab", true);
     const bool storedBanned = found ? bytes[2] != 0u : prefs.getBool("banned", false);
-    const bool storedDoor = found ? bytes[3] != 0u : prefs.getBool("doorCancel", false);
+    // bytes[3] is the retired Door Cancel slot; kept reserved for layout compatibility.
     const bool storedRestore = found ? bytes[4] != 0u : prefs.getBool("tlRestore", false);
     const bool persistedApDriveProfile = found ? bytes[5] != 0u : prefs.getBool("apDrive", false);
     const uint8_t persistedApRegen = found ? bytes[6] : prefs.getUChar("apRegen", AP_DRIVE_REGEN_REDUCED_RAW);
@@ -5663,10 +4992,9 @@ static void featureCfgLoad() {
     fsdLabSignals[0].enabled = storedFsdVisual <= 3u && (storedFsdVisual & 1u);
     fsdLabSignals[0].value = storedFsdVisual <= 3u ? ((storedFsdVisual >> 1) & 1u) : 1u;
     portEXIT_CRITICAL(&fsdLabMux);
-    doorOpenCancelEnabled = storedDoor; tlsscRestoreEnabled = storedRestore;
+    tlsscRestoreEnabled = storedRestore;
     portENTER_CRITICAL(&blinkAMux);
-    blinkerTxMode = blinkerTxStoredModePure(
-        persistedBlinkerTx, activeProfileUsesYlTopology());
+    blinkerTxMode = blinkerTxStoredModePure(persistedBlinkerTx);
     portEXIT_CRITICAL(&blinkAMux);
     apDriveProfileEnabled = activeProfileApDriveProfileSupported() && persistedApDriveProfile;
     apDriveProfileRegenRaw = apDriveRegenRawSelectablePure(persistedApRegen) ? persistedApRegen : AP_DRIVE_REGEN_REDUCED_RAW;
@@ -5680,11 +5008,6 @@ static void featureCfgLoad() {
     nagTsl9RightPeriodicIntervalSeconds =
         apRightScrollIntervalSanitizePure(persistedTsl9Interval);
     portEXIT_CRITICAL(&nagRightScrollMux);
-    if (!activeProfileBodyControlsSupported() && !activeProfileUsesYlTopology() && doorOpenCancelEnabled) {
-      // Door-open cancel consumes Body CAN on Standard 3/Y. A topology change
-      // to Party+Chassis must not retain an enabled-but-unreachable feature.
-      doorOpenCancelEnabled = false;
-    }
     // Keep the legacy Banned Car storage slot for config compatibility only.
     if (!activeProfileBannedCarSupported()) bannedCar = false;
     if (!activeProfileTlsscRestoreSupported() && tlsscRestoreEnabled) {
@@ -5742,7 +5065,7 @@ static bool featureCfgPersistCandidate(const FeatureCfgSnapshot &v) {
   const uint16_t tsl9Interval = apRightScrollIntervalSanitizePure(v.tsl9Interval);
   const uint8_t bytes[14] = {1u, (uint8_t)v.lab,
       (uint8_t)(activeProfileBannedCarSupported() && v.banned),
-      (uint8_t)((activeProfileBodyControlsSupported() || activeProfileUsesYlTopology()) && v.door),
+      0u, // retired Door Cancel slot
       (uint8_t)(activeProfileTlsscRestoreSupported() && v.restore),
       (uint8_t)(activeProfileApDriveProfileSupported() && v.apDrive),
       apDriveRegenRawSelectablePure(v.regen) ? v.regen : AP_DRIVE_REGEN_REDUCED_RAW,

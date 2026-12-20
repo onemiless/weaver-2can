@@ -75,7 +75,7 @@ int main(){
  reset();currentTask=canSupervisorHandle;supervisorProgress=false;assert(prepareCanForMaintenance());assert(canMaintenanceSupervisorParked);
  reset();canSupervisorHandle=canTaskMcpHandle=canTaskTwaiHandle=0;supervisorProgress=tasksProgress=false;assert(prepareCanForMaintenance());assert(now==0);
  reset();setCanTxAdministrativeHold(true);setCanTxAdministrativeHold(false);assert(!canTxAdministrativeHold);
- reset();usbHeld=true;setCanTxAdministrativeHold(false);assert(canTxAdministrativeHold);usbHeld=false;
+
 
  // Real blank-NVS setup: no tasks or drivers exist, but the TX barrier does.
  setupOnlyReset();assert(prepareCanForMaintenance());

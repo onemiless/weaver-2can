@@ -12,8 +12,6 @@ int main() {
 
   // Working 0x399 profiles must not be moved to the Legacy Body route.
   assert(!vehicleProfileNagTsl9OnBody39B(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
-  assert(!vehicleProfileNagTsl9OnBody39B(
       VEHICLE_MODEL_Y_JUNIPER, VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS));
   assert(!vehicleProfileNagTsl9OnBody39B(
       VEHICLE_MODEL_3_HIGHLAND, VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS));

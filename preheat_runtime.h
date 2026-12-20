@@ -16,7 +16,6 @@ static inline void preheatRuntimeResetUnderTxBarrier();
 //
 // Bus routing follows the profile, not a hardcoded channel:
 //   STANDARD_BODY_CHASSIS -> Vehicle/Body is CAN A (MCP2515)
-//   YL_PARTY_VH           -> Vehicle/Body is CAN B (TWAI, exposed as VH)
 //   STANDARD_PARTY_CHASSIS-> no Vehicle/Body path, feature reports unsupported
 // ===========================================================================
 
@@ -385,9 +384,8 @@ static inline bool preheatFeatureSupported() {
 }
 
 // ---------------------------------------------------------------------------
-// Persistence. Kept in its own NVS namespace, exactly like the USB logger's
-// listen-only flag, so enabling the Actions tab never touches the packed
-// feature-config blob or its migration path.
+// Persistence. Kept in its own NVS namespace, so enabling the Actions tab
+// never touches the packed feature-config blob or its migration path.
 // ---------------------------------------------------------------------------
 static constexpr const char *PREHEAT_NVS_NAMESPACE = "preheat";
 static constexpr const char *PREHEAT_NVS_MENU_KEY = "menu";
@@ -469,24 +467,6 @@ static bool preheatSetEnabled(bool enabled) {
   if (!enabled) preheatRuntimeResetUnderTxBarrier();
   if (enabled) preheatSessionRestart();
   return true;
-}
-
-// S3XY button binding. It flips the same engine flag the tab's own toggle does,
-// so the button and the UI can never disagree, and the NVS write is the one
-// preheatSetEnabled already performs. The profile gate repeats what
-// s3xyActionSupportedForCurrentProfile() checked when the gesture fired, because
-// the profile can change while a stored mapping is still in place.
-static void togglePreheatEnabledFromButton() {
-  if (!activeProfilePreheatSupported()) {
-    s3xyLogPush(S3XY_LOG_INFO, "Battery Preheating unavailable for current profile");
-    return;
-  }
-  const bool wasEnabled = preheatEnabled;
-  if (!preheatSetEnabled(!wasEnabled)) {
-    s3xyLogPush(S3XY_LOG_INFO, "Battery Preheating toggle failed: settings save failed");
-    return;
-  }
-  s3xyLogPush(S3XY_LOG_INFO, wasEnabled ? "Battery Preheating -> OFF" : "Battery Preheating -> ON");
 }
 
 // Auto-shutoff target setter. Clamping is a safety net only: the HTTP layer
@@ -981,17 +961,11 @@ static inline void preheatRuntimeIngestCanB(const twai_message_t &f) {
   if (preheatIdEitherBus(id)) {
     preheatRuntimeObserve(id, (uint8_t)f.data_length_code, f.data,
                           (uint32_t)millis());
-    return;
   }
-  if (!activeProfileVehicleBusOnCanB()) return;
-  if (!preheatIdOfInterest(id)) return;
-  preheatRuntimeObserve(id, (uint8_t)f.data_length_code, f.data,
-                        (uint32_t)millis());
 }
 
 // ---------------------------------------------------------------------------
-// Transmit. The channel is resolved from the profile, never hardcoded: on
-// YL_PARTY_VH the Vehicle/Body bus is CAN B (TWAI), everywhere else CAN A.
+// Transmit. The Vehicle/Body bus is CAN A (MCP2515) on Standard Body+Chassis.
 //
 // One shape per car, one cadence: the car's own preconditioning frame goes out
 // unchanged on the ID its trip planning uses - PREHEAT_REFERENCE_FRAME on 0x082,
@@ -1030,24 +1004,6 @@ static inline void preheatRuntimeTransmit(uint32_t now, bool isReply = false) {
     if (txOk) {
       portENTER_CRITICAL(&preheatMux);
       memcpy(preheatLastTxRaw, txf.data, sizeof(preheatLastTxRaw));
-      preheatLastTxMs = now;
-      preheatLastTxValid = true;
-      portEXIT_CRITICAL(&preheatMux);
-    }
-  } else if (activeProfileVehicleBusOnCanB()) {
-    twai_message_t txb = {};
-    txb.identifier = txId;
-    txb.data_length_code = PREHEAT_DLC;
-    memcpy(txb.data, payload, PREHEAT_DLC);
-    const esp_err_t err =
-        canTxTwaiTransmitWithMask(&txb, txEpoch, CAN_TX_FRESH_VH);
-    txOk = err == ESP_OK;
-    // The TWAI path reports an esp_err_t rather than an McpTxResultReason, so
-    // only success and a generic send failure can be distinguished here.
-    reason = txOk ? (uint8_t)MCP_TX_OK : (uint8_t)MCP_TX_SEND_ERROR;
-    if (txOk) {
-      portENTER_CRITICAL(&preheatMux);
-      memcpy(preheatLastTxRaw, txb.data, sizeof(preheatLastTxRaw));
       preheatLastTxMs = now;
       preheatLastTxValid = true;
       portEXIT_CRITICAL(&preheatMux);

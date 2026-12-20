@@ -36,13 +36,13 @@ static inline ContApInputs continuousApInputsLocked(uint32_t now,uint32_t e,bool
   const auto &stock=method==ContApMethod::StalkDouble?continuousApStalkStock:continuousApScrollStock;
   i.control=method==ContApMethod::StalkDouble?continuousApStalkControl:continuousApScrollControl;
   i.templateFresh=stock.valid&&stock.epoch==e&&(uint32_t)(now-stock.rxMs)<=continuousApInputFreshLimitPure(method);
-  i.transportAllowed=!canTxAdministrativeHold&&!canUsbTxHeld()&&mcpReady&&twaiReady;
+  i.transportAllowed=!canTxAdministrativeHold&&mcpReady&&twaiReady;
   i.ownershipAllowed=!nagBusy;
   i.ambiguous=continuousApEchoAmbiguous;
   return i;
 }
 static inline void continuousApObserveStock(uint8_t bus,uint16_t id,const uint8_t *data,uint8_t dlc,uint32_t e,uint32_t now){
-  if(!data||dlc>8||activeVehicleProfile==VEHICLE_MODEL_YL||!vehicleProfileTopologyValid(activeVehicleProfile,activeVehicleTopology))return;
+  if(!data||dlc>8||!vehicleProfileTopologyValid(activeVehicleProfile,activeVehicleTopology))return;
   ContApStockFrame f;f.route=bus==1?ContApRoute::ChassisB:(activeVehicleTopology==VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS?ContApRoute::BodyA:ContApRoute::PartyA);
   f.valid=true;f.id=id;f.dlc=dlc;f.epoch=e;f.rxMs=now;memcpy(f.data,data,dlc);
   // Controls are accepted only on the gesture's selected route.

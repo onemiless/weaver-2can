@@ -9,27 +9,19 @@ for token in (
     'AutoBlinkerNoaSessionStatePure autoBlinkerNoaSessionState',
     'AutoBlinkerCancelPauseStatePure autoBlinkerCancelPauseState',
     'blinkANoaStabilizationSeconds', 'blinkACancelPauseSeconds',
-    'autoBlinkerPlannerGateOpen', 'handleAutoBlinkerCancelToggle',
+    'autoBlinkerPlannerGateOpen',
 ):
     assert token in logic, token
 
 handle921 = logic[logic.index('static void handle921('):logic.index('static void handle1016(')]
 assert 'autoBlinkerObserveNoaPure' in handle921
 
-current = logic[logic.index('static uint8_t autoBlinkerCurrentRequestDir'):logic.index('static constexpr uint32_t ULC_REQUEST_FRESH_MS')]
+current = logic[logic.index('static uint8_t autoBlinkerCurrentRequestDir'):logic.index('static portMUX_TYPE ulcSnoozeMux')]
 assert 'autoBlinkerPlannerGateOpen(now)' in current
 evaluate = logic[logic.index('static void evaluateAutoBlinker()'):logic.index('static void blinkATxTick()')]
 assert 'autoBlinkerPlannerGateOpen(now)' in evaluate
 prefire = logic[logic.index('static void blinkATxTick()'):logic.index('static void nagApGateSnapshot(')]
 assert 'autoBlinkerPlannerGateOpen(now)' in prefire
-
-direct = logic[logic.index('static bool requestTurnSignalPulseFromButton'):logic.index('static void injectTLSSC', logic.index('static bool requestTurnSignalPulseFromButton'))]
-assert 'autoBlinkerPlannerGateOpen' not in direct
-
-door = logic[logic.index('static void handle102LaneChangeCancel'):logic.index('static void evaluateAutoBlinker')]
-s3xy = logic[logic.index('static void handleS3xySingleAction'):logic.index('// 0x3F8 UI_driverAssistControl')]
-assert 'handleAutoBlinkerCancelToggle' in door
-assert 'handleAutoBlinkerCancelToggle' in s3xy
 
 assert 'autoBlinkerNoaSessionResetPure(autoBlinkerNoaSessionState)' in runtime
 assert 'autoBlinkerCancelPauseResetPure(autoBlinkerCancelPauseState)' in runtime

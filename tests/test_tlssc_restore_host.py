@@ -40,22 +40,6 @@ bool profileSupported=true,bannedCar=false,tlsscRestoreEnabled=true,admissionOpe
 uint8_t freshMask=CAN_TX_FRESH_VH;
 unsigned sends=0;
 twai_message_t sent{};
-unsigned txLogs=0;
-int loggedStatus=-1;
-twai_message_t logged{};
-void chCanBridgeObserveTx(uint32_t id,uint8_t flags,uint8_t dlc,const uint8_t *data,int status){
- assert((id==0x331||id==0x7ff)&&flags==0&&dlc==8&&data);
- ++txLogs;loggedStatus=status;logged.identifier=id;logged.data_length_code=dlc;
- std::memcpy(logged.data,data,8);
-}
-bool modelS=false,mcpReady=true;
-unsigned mcpTxOk=0,mcpTxFail=0,mcpTxFailConsecutive=0;
-bool activeProfileIsModelS2017(){return modelS;}
-struct can_frame {uint32_t can_id;uint8_t can_dlc,data[8];};
-namespace MCP2515 {enum ERROR {ERROR_OK,ERROR_FAIL};}
-bool canTxMcpSend(const can_frame *frame,uint32_t epoch,MCP2515::ERROR &err,void *){
- assert(epoch==7&&frame->can_id==0x331);err=MCP2515::ERROR_OK;return true;
-}
 bool activeProfileTlsscRestoreSupported(){return profileSupported;}
 bool twaiNonSummonAdmissionOpen(){return admissionOpen;}
 uint32_t canTxEpochSnapshot(){return 7;}
@@ -79,8 +63,6 @@ bool featureConfigNvsReadOk=true,featureCfgReadOk=true;
 bool bannedSupported=true,bodySupported=true,apDriveSupported=true;
 bool activeProfileBannedCarSupported(){return bannedSupported;}
 bool activeProfileBodyControlsSupported(){return bodySupported;}
-bool activeProfileIsYl(){return false;}
-bool activeProfileUsesYlTopology(){return false;}
 bool activeProfileApDriveProfileSupported(){return apDriveSupported;}
 uint8_t nagRightScrollPatternSanitize(uint8_t value){return value;}
 uint8_t stored[14]{};
@@ -110,24 +92,22 @@ int main(int argc,char **argv){
   doInjectTlsscRestore(src);
   assert(sends==1);
   assert(sent.identifier==0x331&&sent.data[0]==0x9B);
-  assert(txLogs==1&&loggedStatus==0&&logged.data[0]==0x9B);
-  assert(std::memcmp(logged.data,sent.data,8)==0);
   assert(std::memcmp(src.data,original.data,8)==0);
   for(unsigned i=1;i<8;++i)assert(sent.data[i]==original.data[i]);
-  tlsscRestoreEnabled=false;doInjectTlsscRestore(src);assert(sends==1&&txLogs==1);
-  tlsscRestoreEnabled=true;profileSupported=false;doInjectTlsscRestore(src);assert(sends==1&&txLogs==1);
-  profileSupported=true;admissionOpen=false;doInjectTlsscRestore(src);assert(sends==1&&txLogs==1);
-  admissionOpen=true;src.data[0]=0x9B;doInjectTlsscRestore(src);assert(sends==1&&txLogs==1);
-  sends=0;txLogs=0;src=twai_message_t{};src.identifier=0x7ff;
+  tlsscRestoreEnabled=false;doInjectTlsscRestore(src);assert(sends==1);
+  tlsscRestoreEnabled=true;profileSupported=false;doInjectTlsscRestore(src);assert(sends==1);
+  profileSupported=true;admissionOpen=false;doInjectTlsscRestore(src);assert(sends==1);
+  admissionOpen=true;src.data[0]=0x9B;doInjectTlsscRestore(src);assert(sends==1);
+  sends=0;src=twai_message_t{};src.identifier=0x7ff;
   src.data[0]=2;src.data[5]=0x51;const auto gtwOriginal=src;
   doInjectGtwTierRestore(src);
-  assert(sends==1&&txLogs==1&&sent.data[5]==0x4D&&loggedStatus==0);
+  assert(sends==1&&sent.data[5]==0x4D);
   for(unsigned i=0;i<8;++i)if(i!=5)assert(sent.data[i]==gtwOriginal.data[i]);
   assert(src.data[5]==0x51);
-  src.data[5]=0x4D;doInjectGtwTierRestore(src);assert(sends==1&&txLogs==1);
-  src.data[0]=1;src.data[5]=0x51;doInjectGtwTierRestore(src);assert(sends==1&&txLogs==1);
-  src.data[0]=2;src.data_length_code=5;doInjectGtwTierRestore(src);assert(sends==1&&txLogs==1);
-  src.data_length_code=8;admissionOpen=false;doInjectGtwTierRestore(src);assert(sends==1&&txLogs==1);
+  src.data[5]=0x4D;doInjectGtwTierRestore(src);assert(sends==1);
+  src.data[0]=1;src.data[5]=0x51;doInjectGtwTierRestore(src);assert(sends==1);
+  src.data[0]=2;src.data_length_code=5;doInjectGtwTierRestore(src);assert(sends==1);
+  src.data_length_code=8;admissionOpen=false;doInjectGtwTierRestore(src);assert(sends==1);
   return 0;
  }
  if(scenario=="nvs"){

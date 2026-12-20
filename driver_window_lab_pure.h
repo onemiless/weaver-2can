@@ -11,10 +11,13 @@ static constexpr uint8_t DRIVER_WINDOW_AUTO_DOWN_LF_MASK = 0x0Cu;
 static constexpr uint8_t DRIVER_WINDOW_AUTO_DOWN_LF_IDLE = 0x04u;
 static constexpr uint8_t DRIVER_WINDOW_AUTO_DOWN_LF_ACTIVE = 0x08u;
 
+// The validated driver-window route existed only on the retired Model Y L
+// Party+VH profile; no supported profile carries it.
 static inline bool driverWindowLabProfileSupportedPure(
     uint8_t profileId, uint8_t topology) {
-  return profileId == VEHICLE_MODEL_YL &&
-         topology == VEHICLE_TOPOLOGY_YL_PARTY_VH;
+  (void)profileId;
+  (void)topology;
+  return false;
 }
 
 enum DriverWindowArmResultPure : uint8_t {

@@ -82,7 +82,6 @@ void cleanupDuringPendingCap(ContApRoute route){
  clockMs=602;assert(!sendNag(route,cleanup)); // Fresh stock remains mandatory.
  feed(603,2,0);continuousApService(route);
  canTxAdministrativeHold=true;assert(!sendNag(route,cleanup));canTxAdministrativeHold=false;
- usbHold=true;assert(!sendNag(route,cleanup));usbHold=false;
  mcpReady=false;assert(!sendNag(route,cleanup));mcpReady=true;
  twaiReady=false;assert(!sendNag(route,cleanup));twaiReady=true;
  uint8_t pressed[8]={0x29,0x65,0,0,0,0,0x10,0};

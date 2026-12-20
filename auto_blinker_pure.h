@@ -236,9 +236,6 @@ static inline void vcleftSetLeftButtonPure(uint8_t data[8], uint8_t state) {
 static inline void vcleftSetRightButtonPure(uint8_t data[8], uint8_t state) {
   data[5] = (uint8_t)((data[5] & 0xCFu) | ((state & 0x03u) << 4));
 }
-static inline bool doorOpenButtonPressedPure(const uint8_t *data, uint8_t dlc) {
-  return data && dlc >= 4 && ((data[3] & 0x80u) != 0);
-}
 
 // v3.2 hotfix: common Advanced EAP lane-change eligibility helpers.
 // reqDir: 1=LEFT, 2=RIGHT. ALC state 4 (EXITING_HIGHWAY) is accepted only
@@ -376,23 +373,19 @@ static inline BlinkerTxConsumeResultPure blinkerTxConsumeStockPure(
   return result;
 }
 
-static inline uint8_t blinkerTxDefaultModePure(bool isModelYl) {
-  // Model YL keeps the stock-synchronized single-TX production default.
-  // Every other supported 3/Y profile defaults to the legacy repeated
-  // transmitter requested for compatibility with those vehicles.
-  return isModelYl ? BLINKER_TX_MODE_SINGLE_PURE
-                   : BLINKER_TX_MODE_LEGACY_PURE;
+static inline uint8_t blinkerTxDefaultModePure() {
+  // Supported 3/Y profiles default to the legacy repeated transmitter.
+  return BLINKER_TX_MODE_LEGACY_PURE;
 }
 
 static inline bool blinkerTxModeValidPure(uint8_t mode) {
   return mode <= BLINKER_TX_MODE_LEGACY_PURE;
 }
 
-static inline uint8_t blinkerTxStoredModePure(uint8_t stored,
-                                              bool isModelYl) {
+static inline uint8_t blinkerTxStoredModePure(uint8_t stored) {
   return blinkerTxModeValidPure(stored)
       ? stored
-      : blinkerTxDefaultModePure(isModelYl);
+      : blinkerTxDefaultModePure();
 }
 
 static inline BlinkerTxModeTransitionPure blinkerTxModeTransitionPure(

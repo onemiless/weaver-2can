@@ -1,17 +1,12 @@
 from pathlib import Path
-import re
 
 
 root = Path(__file__).resolve().parents[1]
 dashboard = (root / "dashboard_source.html").read_text()
 
-assert 'id="diagBleLabel"' in dashboard
-render = re.search(r"function renderBluetooth\(s\)\{(.*?)\n(?:function |let )", dashboard, re.S)
-assert render
-body = render.group(1)
-assert "diagBleLabel" in body and "diagBleCard" in body
-assert "diagBleLabel.style.display=diagDisplay" in body
-assert "diagBleCard.style.display=diagDisplay" in body
+# Bluetooth was removed: no BLE diagnostics card or renderer remains.
+assert 'id="diagBleLabel"' not in dashboard and 'id="diagBleCard"' not in dashboard
+assert "function renderBluetooth(" not in dashboard
 
 assert "PREVIOUS BOOT" in dashboard
 assert "busOffEventUptimeMs" in dashboard

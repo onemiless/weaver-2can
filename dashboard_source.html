@@ -40,10 +40,6 @@ details+details{border-top:1px solid var(--line)}summary{list-style:none;cursor:
 .toast{position:fixed;z-index:60;left:50%;bottom:calc(78px + env(safe-area-inset-bottom));transform:translate(-50%,18px);padding:9px 13px;border-radius:999px;background:rgba(20,20,20,.9);color:#fff;font-size:9px;opacity:0;pointer-events:none;transition:.2s;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}.toast.show{opacity:1;transform:translate(-50%,0)}.sheetback{position:fixed;inset:0;z-index:49;background:rgba(0,0,0,.34);opacity:0;pointer-events:none;transition:.2s}.sheetback.show{opacity:1;pointer-events:auto}.sheet{position:fixed;z-index:50;left:50%;bottom:0;transform:translate(-50%,105%);width:min(520px,100%);max-height:76vh;overflow:auto;background:var(--card);border-radius:24px 24px 0 0;padding:10px 14px calc(18px + env(safe-area-inset-bottom));transition:.25s cubic-bezier(.22,.7,.2,1)}.sheet.show{transform:translate(-50%,0)}.handle{width:36px;height:4px;background:var(--line);border-radius:99px;margin:1px auto 15px}.sheett{font-size:20px;font-weight:650;letter-spacing:-.03em;padding:0 4px 4px}.sheets{font-size:10px;color:var(--muted);padding:0 4px 12px}.found{padding:13px 4px;display:flex;align-items:center;justify-content:space-between;gap:10px}.found+.found{border-top:1px solid var(--line)}.pair{border:0;border-radius:12px;background:var(--blue);color:#fff;padding:9px 12px;font-size:9px;font-weight:650}.done{width:100%;border:0;border-radius:13px;background:var(--bg);padding:11px;margin-top:10px;font-size:10px;font-weight:620}
 @media(max-width:380px){.can{padding:12px}.metrics .metric .v{font-size:12px}}
 
-/* v2.6f Bluetooth UX */
-.deviceOverview{padding:16px}.overviewTop{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}.overviewTitle{font-size:13px;font-weight:650}.overviewCount{font-size:27px;font-weight:620;letter-spacing:-.045em;margin-top:5px}.overviewLine{display:flex;align-items:center;gap:7px;margin-top:10px;font-size:9.5px;color:var(--muted)}.overviewLine:before{content:"";width:7px;height:7px;border-radius:50%;background:var(--muted)}.overviewLine.good:before{background:var(--green)}.overviewLine.warn:before{background:var(--amber)}.overviewLine.bad:before{background:var(--red)}.overviewHint{margin-top:12px;padding-top:11px;border-top:1px solid var(--line);font-size:8.5px;color:var(--muted);display:flex;justify-content:space-between;align-items:center;gap:8px}.inlineLink{border:0;background:transparent;color:var(--blue);padding:4px 0;font-size:9px;font-weight:650}.deviceList{display:grid;gap:9px}.device.simple{cursor:pointer}.device.simple:active{transform:scale(.995)}.device.simple .devsummary{padding:14px 15px}.device.simple .devmeta{max-width:230px}.actionSummary{border-top:1px solid var(--line);padding:5px 14px 8px}.actionSummaryRow{min-height:31px;display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:9px}.actionSummaryRow+.actionSummaryRow{border-top:1px solid var(--line)}.actionSummaryRow span:first-child{color:var(--muted);font-size:8px;font-weight:700;letter-spacing:.04em}.actionSummaryRow span:last-child{font-weight:590;text-align:right}.devicesFootNote{font-size:8.5px;color:var(--muted);text-align:center;line-height:1.5;padding:15px 12px 0}
-.statusHero{padding:18px 16px}.statusHeroTop{display:flex;align-items:center;gap:13px}.statusHeroIcon{width:48px;height:48px;border-radius:16px;background:var(--bg);display:grid;place-items:center;font-size:14px;font-weight:760;flex:0 0 auto}.statusHeroName{font-size:16px;font-weight:660}.statusHeroMeta{font-size:9px;color:var(--muted);margin-top:4px}.statusBig{display:flex;align-items:center;gap:7px;margin-top:16px;font-size:11px;font-weight:650}.statusBig:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--muted)}.statusBig.good{color:var(--green)}.statusBig.good:before{background:var(--green)}.statusBig.warn{color:var(--amber)}.statusBig.warn:before{background:var(--amber)}.statusBig.bad{color:var(--red)}.statusBig.bad:before{background:var(--red)}.detailSectionLabel{font-size:9px;color:var(--muted);font-weight:720;letter-spacing:.08em;margin:20px 2px 7px}.detailRow{min-height:58px;padding:0 15px;display:flex;align-items:center;justify-content:space-between;gap:12px}.detailRow+.detailRow{border-top:1px solid var(--line)}.detailRow.clickable{cursor:pointer}.detailLeft{font-size:11.5px;font-weight:570}.detailSub{font-size:8.5px;color:var(--muted);margin-top:3px}.detailValue{font-size:10px;color:var(--muted);font-weight:600;text-align:right}.detailValue.action{color:var(--ink)}.labSelect{appearance:none;-webkit-appearance:none;border:0;background:var(--bg);color:var(--ink);border-radius:10px;padding:8px 24px 8px 10px;width:156px;min-width:156px;max-width:156px;flex:0 0 156px;text-align:right;text-align-last:right;font-size:10px;font-weight:650;outline:none}.labSelect option{color:#111;background:#fff}.researchLabelInput{width:100%;border:0;outline:0;background:transparent;color:var(--ink);font-size:12px;font-weight:620;padding:0}.destructiveRow{color:var(--red)}.panelButtons.two{grid-template-columns:1fr 1fr}.softNote{font-size:8.5px;color:var(--muted);line-height:1.5;padding:11px 3px}.hidden{display:none!important}
-.actionSheetList{margin-top:4px;border-top:1px solid var(--line)}.actionChoice{width:100%;min-height:54px;border:0;border-bottom:1px solid var(--line);background:transparent;display:flex;align-items:center;justify-content:space-between;text-align:left;padding:0 4px;font-size:12px}.actionChoice .check{color:var(--green);font-weight:800;visibility:hidden}.actionChoice.selected .check{visibility:visible}.sheetCancel{width:100%;border:0;border-radius:13px;background:var(--bg);padding:12px;margin-top:10px;font-size:10px;font-weight:650}
 .wizardIn{max-width:520px;margin:auto;min-height:100vh;padding:calc(12px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column}.wizardBody{flex:1;display:flex;flex-direction:column}.wizardCenter{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px 18px}.wizardIcon{width:68px;height:68px;border-radius:23px;background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);display:grid;place-items:center;font-size:24px;margin-bottom:20px}.wizardTitle{font-size:27px;font-weight:660;letter-spacing:-.045em}.wizardText{font-size:10px;color:var(--muted);line-height:1.55;max-width:310px;margin-top:8px}.wizardActions{display:grid;gap:8px;width:100%;margin-top:24px}.wizardActions.two{grid-template-columns:1fr 1fr}.wizardButton{border:0;border-radius:14px;padding:13px;background:var(--ink);color:var(--bg);font-size:11px;font-weight:650}.wizardButton.secondary{background:var(--card);color:var(--ink);border:1px solid var(--line)}.spinner{width:36px;height:36px;border:3px solid var(--line);border-top-color:var(--ink);border-radius:50%;animation:spin .8s linear infinite;margin-bottom:20px}@keyframes spin{to{transform:rotate(360deg)}}.foundDevices{width:100%;margin-top:20px;display:grid;gap:8px}.foundDevice{background:var(--card);border:1px solid var(--line);border-radius:17px;padding:14px;text-align:left;display:flex;align-items:center;justify-content:space-between;gap:10px}.foundDeviceName{font-size:12px;font-weight:620}.foundDeviceMeta{font-size:8.5px;color:var(--muted);margin-top:3px}.foundConnect{border:0;border-radius:12px;background:var(--blue);color:#fff;padding:9px 12px;font-size:9px;font-weight:650}.progressSteps{width:100%;max-width:320px;margin-top:22px}.progressStep{display:flex;align-items:center;gap:10px;min-height:36px;text-align:left;color:var(--muted);font-size:10px}.stepDot{width:17px;height:17px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-size:9px;flex:0 0 auto}.progressStep.done{color:var(--ink)}.progressStep.done .stepDot{background:var(--green);border-color:var(--green);color:#fff}.progressStep.active{color:var(--ink);font-weight:620}.progressStep.active .stepDot{border-color:var(--ink)}.errorBox{width:100%;max-width:350px;background:var(--card);border:1px solid var(--line);border-radius:15px;padding:12px;margin-top:18px;text-align:left}.errorBox .ek{font-size:8px;color:var(--muted);font-weight:700}.errorBox .ev{font-size:10px;margin-top:4px;overflow-wrap:anywhere}.successMark{width:68px;height:68px;border-radius:50%;background:rgba(39,131,83,.12);color:var(--green);display:grid;place-items:center;font-size:31px;font-weight:600;margin-bottom:20px}
 .diagGroupTitle{font-size:8px;color:var(--muted);font-weight:720;letter-spacing:.08em;padding:13px 15px 5px}.diagGroupTitle:not(:first-child){border-top:1px solid var(--line);margin-top:4px}.wirelessStatus{font-size:9px;font-weight:650}.warningText{color:var(--amber)}
 
@@ -101,7 +97,6 @@ body.t2-2027 .panel .r.rNote>span:last-child{flex-basis:100%;white-space:normal;
 .detailValue,.value{display:block;min-width:0;max-width:100%;white-space:nowrap;overflow-x:auto;text-align:left}
 .detailRow .chev,.listrow .rowRight .chev{flex-shrink:0}
 .r>span.continuousApRxValue{white-space:normal;overflow-wrap:anywhere;overflow-x:visible}
-body.modelSProfile .page[data-page="settings"] .modelSMenuHidden,body.modelSProfile .page[data-page="lab"] .modelSMenuHidden{display:none!important}
 /* ── Actions tab ─────────────────────────────────────────────────────────── */
 /* Bottom-nav column count when the Actions tab is the third/fourth entry.
    The spec only defines labHidden/devicesHidden; these cover the new tab. */
@@ -121,16 +116,12 @@ body.modelSProfile .page[data-page="settings"] .modelSMenuHidden,body.modelSProf
 /* Pack Temperature, Heat Power and Coolant Flow share the theme's three-cell .actionSummary strip, the component the
    Devices tab already uses, so they carry no local styling here; the tab only
    adds the centring override next to that component's definition. */
-body.modelSProfile #panelServiceModeSettings #serviceModeSection,body.modelSProfile #panelServiceModeSettings #serviceModeBus{display:none!important}
-body.t2-2027 .page:is([data-page="forward"],[data-page="wireless"]) .card+.card{margin-top:10px}
-body.t2-2027 .page:is([data-page="forward"],[data-page="wireless"]) .fieldgrid{padding:14px}
-body.t2-2027 .page:is([data-page="forward"],[data-page="wireless"]) .softNote{padding:10px 5px;font-size:11.5px;line-height:1.45}
-body.t2-2027 .page:is([data-page="forward"],[data-page="wireless"]) .settingToggleRow>div:first-child,body.t2-2027 .page[data-page="wireless"] .detailRow>div:first-child{min-width:0;flex:1}
+body.t2-2027 .page[data-page="wireless"] .card+.card{margin-top:10px}
+body.t2-2027 .page[data-page="wireless"] .fieldgrid{padding:14px}
+body.t2-2027 .page[data-page="wireless"] .softNote{padding:10px 5px;font-size:11.5px;line-height:1.45}
+body.t2-2027 .page[data-page="wireless"] .settingToggleRow>div:first-child,body.t2-2027 .page[data-page="wireless"] .detailRow>div:first-child{min-width:0;flex:1}
 body.t2-2027 .page[data-page="wireless"] .detailRow{min-height:64px;padding:12px 18px}
 .clientAddr{font-family:"Geist Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums}
-.fwdRow{align-items:flex-start!important}.fwdRow .listdesc{white-space:normal}.fwdData{word-break:break-all;font-family:"Geist Mono",ui-monospace,monospace}
-.fwdRemove,body.t2-2027 .fwdRow .fwdRemove{display:block;color:var(--muted);font-size:12px;font-weight:600;padding:5px 0 0;opacity:.75}.fwdData:empty,.fwdRow [data-chcan-meta]:empty{display:none}
-.fwdAdd{flex:0 0 auto;padding:9px 16px;font-size:12px}.fwdAdd:disabled{opacity:.4}
 .fwdProto{margin-top:14px}.fwdProto summary{list-style:none;cursor:pointer;font-size:12px;opacity:.72;padding:8px 5px;display:flex;justify-content:space-between}
 body.t2-2027 .bottomnav .navbtn{padding:0 12px;min-width:0}
 @media (max-width:400px){body.t2-2027 .bottomnav .navbtn{min-width:0;padding:0 9px;font-size:12px}}
@@ -604,8 +595,6 @@ body.t2-2027 .settingSourceSelect{display:none!important}
 body.t2-2027 #wirelessOverviewCard{padding:8px 0}
 body.t2-2027 #wirelessOverviewCard>.detailRow{min-height:72px;margin:0 18px;padding:14px 0;gap:12px}
 body.t2-2027 #wirelessOverviewCard>.detailRow>div:first-child{min-width:0;flex:1}
-body.t2-2027 #s3ResetAll{min-height:80px;padding:20px 18px}
-body.t2-2027 #s3ResetAll>div:first-child{min-width:0;flex:1}
 body.t2-2027 .panelin,body.t2-2027 .wizardIn{padding-bottom:calc(120px + env(safe-area-inset-bottom))}
 body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-bottom))}
 @media(max-width:360px){body.t2-2027 #panelOta .otaFileRow{align-items:stretch;flex-direction:column}body.t2-2027 #panelOta .otaFileName{flex:none}}
@@ -620,8 +609,6 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <div class="setupSub" id="setupSub">T-2CAN 必须先配置车型，才能初始化 CAN 功能。请在下方选择准确的车型系列。</div>
 <div class="setupSafety"><div class="setupSafetyDot"></div><div><div class="setupSafetyTitle">VEHICLE FUNCTIONS PAUSED</div><div class="setupSafetyText">只有保存配置并重启 T-2CAN 后，车辆功能才会启动。</div></div></div>
 <div class="vehicleChooser" id="vehicleChooser">
-<button class="vehicleChoice" data-vehicle="MODEL_S_2017"><div class="vehicleChoiceName">MODEL S/X MCU2 HW3</div><div class="vehicleChoiceMeta">Fixed · Party CAN A + VH CAN B</div><span class="vehicleChoiceBadge">S</span></button>
-<button class="vehicleChoice" data-vehicle="MODEL_YL"><div class="vehicleChoiceName">Model Y L</div><div class="vehicleChoiceMeta">Fixed · Party CAN A + VH CAN B</div><span class="vehicleChoiceBadge">YL</span></button>
 <button class="vehicleChoice" data-vehicle="MODEL_Y_JUNIPER"><div class="vehicleChoiceName">Model Y Juniper</div><div class="vehicleChoiceMeta">Choose CAN connection next<br/>Body + Chassis or Party + Chassis</div><span class="vehicleChoiceBadge">YJ</span></button>
 <button class="vehicleChoice" data-vehicle="MODEL_Y_LEGACY"><div class="vehicleChoiceName">Model Y Legacy</div><div class="vehicleChoiceMeta">Choose CAN connection next<br/>Body + Chassis or Party + Chassis</div><span class="vehicleChoiceBadge">Y</span></button>
 <button class="vehicleChoice" data-vehicle="MODEL_3_HIGHLAND"><div class="vehicleChoiceName">Model 3 Highland</div><div class="vehicleChoiceMeta">Choose CAN connection next<br/>Body + Chassis or Party + Chassis</div><span class="vehicleChoiceBadge">3H</span></button>
@@ -656,7 +643,6 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <main class="page active" data-page="home">
 <section class="hero"><div class="modeRow"><span class="apStateDot"></span><span id="apModeLabel">Autopilot off</span></div><div class="mode" id="apMode">Standby</div><div class="modeSub" id="apModeSub">Waiting for Autopilot to engage.</div><div class="metrics" id="homeMetrics">
 <div class="metric"><div class="v" id="torque">—</div><div class="k" id="homeNagSignalLabel">Stock torque Nm</div></div>
-<div class="metric"><div class="v" id="homeS3xy">—</div><div class="k">蓝牙</div></div>
 <div class="metric" id="homeBlinkMetric"><div class="v" id="blinkerState">—</div><div class="k">Blinker</div></div>
 <div class="metric visuallyHidden" id="homeNagMetric"><div class="v" id="nagState">—</div><div class="k">NAG</div></div>
 </div></section>
@@ -678,66 +664,43 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <main class="page" data-page="settings">
 <div class="pageTitle">功能</div><div class="pageSub">车辆功能与实验功能。</div>
 <section class="card profile profileCompact">
-<div class="profileCompactMain"><span class="profileBadge" id="activeProfileBadge">YL</span><div class="profileIdentity"><div class="profileEyebrow">Vehicle profile · locked at boot</div><span class="profileModel" id="activeProfileModel">Model Y L</span><div class="profileVersion" id="profileVersion">T-2CAN · —</div></div><button class="profileChangeInline" id="changeProfileBtn">Change</button></div>
-<div class="profileChips"><span id="activeProfileCan">Party + VH</span><span id="activeProfileTurn">STALK · 0x249</span><span id="activeProfileCaps">NAG · ADV EAP · EU</span></div>
+<div class="profileCompactMain"><span class="profileBadge" id="activeProfileBadge">—</span><div class="profileIdentity"><div class="profileEyebrow">Vehicle profile · locked at boot</div><span class="profileModel" id="activeProfileModel">—</span><div class="profileVersion" id="profileVersion">T-2CAN · —</div></div><button class="profileChangeInline" id="changeProfileBtn">Change</button></div>
+<div class="profileChips"><span id="activeProfileCan">—</span><span id="activeProfileTurn">STALK · 0x249</span><span id="activeProfileCaps">NAG · ADV EAP · EU</span></div>
 </section>
 <div class="sectionhead"><div class="sectiontitle">Features</div><div class="sectionnote">Vehicle functions</div></div>
 <section class="card">
 <div class="listrow clickable" data-panel="panelNag" id="nagSettingsRow"><div><div class="listkey">Nag Killer</div><div class="listdesc" id="setNagDesc">Reduce steering-wheel reminders during Autopilot.</div></div><span class="chev">›</span></div>
-<div class="listrow modelSMenuHidden" id="isaSuppressionRow"><div><div class="listkey">ISA Suppression</div><div class="listdesc" id="isaSuppressionDesc">Reduce ISA warning chimes during Autopilot.</div><div class="listdesc" id="isaSuppressionSaveState" aria-live="polite"></div></div><label class="toggle"><input id="isaSuppressionToggle" type="checkbox" disabled/><span class="track"></span></label></div>
-<div class="listrow modelSMenuHidden" id="driverMonitoringRow"><div><div class="listkey">Disable Driver Monitoring</div><div class="listdesc" id="driverMonitoringDesc">Request cabin-camera monitoring off during Autopilot.</div><div class="listdesc" id="driverMonitoringSaveState" aria-live="polite"></div></div><label class="toggle"><input id="driverMonitoringToggle" type="checkbox" disabled/><span class="track"></span></label></div>
-<div class="listrow clickable modelSMenuHidden" data-panel="panelVisionControl"><div><div class="listkey">Visual Speed Control</div><div class="listdesc">Request visual speed control off.</div></div><div class="rowRight"><span class="value" id="visionControlRowState">OFF</span><span class="chev">›</span></div></div>
+<div class="listrow" id="isaSuppressionRow"><div><div class="listkey">ISA Suppression</div><div class="listdesc" id="isaSuppressionDesc">Reduce ISA warning chimes during Autopilot.</div><div class="listdesc" id="isaSuppressionSaveState" aria-live="polite"></div></div><label class="toggle"><input id="isaSuppressionToggle" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="listrow" id="driverMonitoringRow"><div><div class="listkey">Disable Driver Monitoring</div><div class="listdesc" id="driverMonitoringDesc">Request cabin-camera monitoring off during Autopilot.</div><div class="listdesc" id="driverMonitoringSaveState" aria-live="polite"></div></div><label class="toggle"><input id="driverMonitoringToggle" type="checkbox" disabled/><span class="track"></span></label></div>
+<div class="listrow clickable" data-panel="panelVisionControl"><div><div class="listkey">Visual Speed Control</div><div class="listdesc">Request visual speed control off.</div></div><div class="rowRight"><span class="value" id="visionControlRowState">OFF</span><span class="chev">›</span></div></div>
 <div class="listrow clickable" data-panel="panelBlink" id="blinkSettingsRow"><div><div class="listkey">Auto Blinker</div><div class="listdesc" id="setBlinkDesc">Signal automatically for NOA lane changes.</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelTlssc"><div><div class="listkey">TLSSC</div><div class="listdesc">Request traffic-light and stop-sign control during AP.</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelLabAutoLaneChange"><div><div class="listkey">Auto Lane Change Enable</div><div class="listdesc">标准 AP 自动变道（实验）</div></div><span class="chev">›</span></div>
-<div class="listrow clickable modelSMenuHidden" data-panel="panelPedalMap" id="pedalMapSettingsRow"><div><div class="listkey">Pedal Response</div><div class="listdesc" id="pedalMapSettingsDesc">Change acceleration response for this drive.</div></div><span class="chev">›</span></div>
-<div class="listrow clickable modelSMenuHidden" data-panel="panelApDriveProfile" id="apDriveProfileSettingsRow"><div><div class="listkey">AP Accel / Regen</div><div class="listdesc" id="apDriveProfileDesc">Use Chill acceleration and chosen regen during AP.</div></div><span class="chev">›</span></div>
+<div class="listrow clickable" data-panel="panelPedalMap" id="pedalMapSettingsRow"><div><div class="listkey">Pedal Response</div><div class="listdesc" id="pedalMapSettingsDesc">Change acceleration response for this drive.</div></div><span class="chev">›</span></div>
+<div class="listrow clickable" data-panel="panelApDriveProfile" id="apDriveProfileSettingsRow"><div><div class="listkey">AP Accel / Regen</div><div class="listdesc" id="apDriveProfileDesc">Use Chill acceleration and chosen regen during AP.</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelBatteryPreheat" id="batteryPreheatSettingsRow"><div><div class="listkey">Battery Preheating</div><div class="listdesc">Preheat the battery and view thermal status.</div></div><span class="chev">›</span></div>
 </section>
 <div class="sectionhead"><div class="sectiontitle">Experimental</div></div>
 <section class="card" id="experimentalSettingsCard">
 <div class="listrow clickable" data-panel="panelR79"><div><div class="listkey">R79 Mode</div><div class="listdesc">Choose the R79 override mode and timing.</div></div><span class="chev">›</span></div>
-<div id="fsdLabSection" class="listrow clickable modelSMenuHidden hiddenByProfile" data-panel="panelFsdVisualisation"><div><div class="listkey">FSD Visualisation</div><div class="listdesc">Experimental</div></div><span class="chev">›</span></div>
+<div id="fsdLabSection" class="listrow clickable hiddenByProfile" data-panel="panelFsdVisualisation"><div><div class="listkey">FSD Visualisation</div><div class="listdesc">Experimental</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelCountry" id="countryOverrideSettingsRow"><div><div class="listkey">Country / Map</div><div class="listdesc">Change country and map signals.</div></div><div class="rowRight"><span class="value" id="countryOverrideRowState">STOCK / STOCK</span><span class="chev">›</span></div></div>
-<div class="listrow clickable modelSMenuHidden" data-panel="panelUlc"><div><div class="listkey">Lane Change</div><div class="listdesc" id="setAlcDesc">Off-Highway lane change</div></div><span class="chev">›</span></div>
-<div class="listrow clickable modelSMenuHidden" data-panel="panelContinuousAp" id="continuousApSettingsRow"><div><div class="listkey">Continuous AP (Experimental)</div><div class="listdesc" id="continuousApDesc">Re-engage AP after a signaled lane change.</div></div><span class="chev">›</span></div>
+<div class="listrow clickable" data-panel="panelUlc"><div><div class="listkey">Lane Change</div><div class="listdesc" id="setAlcDesc">Off-Highway lane change</div></div><span class="chev">›</span></div>
+<div class="listrow clickable" data-panel="panelContinuousAp" id="continuousApSettingsRow"><div><div class="listkey">Continuous AP (Experimental)</div><div class="listdesc" id="continuousApDesc">Re-engage AP after a signaled lane change.</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" data-panel="panelR79ApControl"><div><div class="listkey">R79 AP Control</div><div class="listdesc">Block or delay R79 during AP.</div></div><span class="chev">›</span></div>
 <div class="listrow"><div><div class="listkey">TLSSC 强制启用 · 仅 CH</div><div class="listdesc">打开即用；不检查 AP、NOA 或高速条件</div></div><label class="toggle"><input id="tlsscForceToggle" type="checkbox"/><span class="track"></span></label></div>
 <div class="listrow"><div><div class="listkey">0x293 自动变道启用</div><div class="listdesc">保存开关；AP 激活时向 CH CAN 写入 UI_autoLaneChangeEnable=1</div></div><label class="toggle"><input id="autoLc293SettingsToggle" type="checkbox"/><span class="track"></span></label></div>
 </section>
 </main>
-<main class="page" data-page="forward">
-<div class="pageTitle">无线转发</div><div class="pageSub">选择 CH CAN（CAN B）报文，通过蓝牙转发给已订阅的客户端。</div>
-<section class="card">
-<div class="settingToggleRow"><div><div class="listkey">CH CAN → 蓝牙转发</div><div class="listdesc">仅通过蓝牙发送下方已开启的 CH CAN（CAN B）接收帧。</div></div><label class="toggle"><input id="chCanBridgeToggle" type="checkbox"/><span class="track"></span></label></div>
-<div class="body"><div class="r"><span class="rk2">客户端 / Notify 订阅</span><span id="chCanState">—</span></div><div class="r"><span class="rk2">已发送 / 丢弃 / 队列</span><span id="chCanStats">—</span></div></div>
-</section>
-<div class="sectionhead"><div class="sectiontitle">添加报文</div></div>
-<section class="card"><div class="fieldgrid"><div class="field full"><label>CAN ID（十六进制）</label><div style="display:flex;align-items:center;gap:8px"><input autocomplete="off" id="chCanNewId" maxlength="11" placeholder="例如 293 或 0x293" style="min-width:0;flex:1" type="text"/><button class="textbtn" id="chCanAddId" style="flex:0 0 auto" type="button">添加</button></div></div></div><div class="controlgrid"><button class="btn" id="chCanPlannerPreset" style="grid-column:1/-1" type="button">一键选择 C3 关键报文 · 含 GPS / 日志</button></div></section>
-<div class="softNote">替换当前筛选并开启蓝牙转发：保留原有规划器及诊断 ID，补充 0x309、0x3D9、0x2F8、0x3CA、0x353、0x5D9、0x5E9、0x389、0x3AB 和旧版 0x04F，共 24 个 ID。</div>
-<div class="sectionhead"><div class="sectiontitle">已选择</div><div class="sectionnote" id="chCanSelectedNote">0 / 24</div></div>
-<section class="card"><div id="chCanSelected"><div class="empty">尚未选择报文。在下方实时列表点“添加”，或手动输入 ID。</div></div></section>
-<div class="softNote" id="chCanSelectionNote">开关控制是否转发，“移除”从列表删除。</div>
-<div class="sectionhead"><div class="sectiontitle">实时发现</div><div class="sectionnote" id="chCanObservedSummary">等待数据</div></div>
-<section class="card"><div class="fieldgrid"><div class="field full"><label>搜索 ID 或说明</label><input autocomplete="off" id="chCanSearch" placeholder="例如 3D9 或 GPS" type="search"/></div></div><div id="chCanFilters"><div class="empty">等待 CH CAN 报文…</div></div></section>
-<details class="fwdProto"><summary>蓝牙协议说明<span class="chev">›</span></summary><div class="softNote">配置自动保存。BLE 客户端需订阅服务 6e400001-b5a3-f393-e0a9-e50e54dccaec 的特征 6e400003-b5a3-f393-e0a9-e50e54dccaec。诊断记录为 20 字节：ID 小端 4 字节、DLC 1 字节、CAN 标志 1 字节（bit0 扩展帧，bit1 RTR）、数据 8 字节、记录类型 1 字节（0=RX，1=TX，2=T2CAN 启动，3=CAN B BUS-OFF）、状态 1 字节（TX 为 esp_err_t 低 8 位）、设备毫秒时间戳小端 4 字节。TX 状态只表示驱动是否接受发送，不等同于总线 ACK。未订阅时保留最近 256 条。</div></details>
-</main>
 <main class="page" data-page="wireless">
-<div class="pageTitle">无线</div><div class="pageSub">蓝牙与 Wi-Fi 接入点，以及当前连接的客户端。</div>
-<div class="sectionhead"><div class="sectiontitle">蓝牙</div><div class="sectionnote" id="bleClientCount">—</div></div>
-<section class="card" id="wirelessOverviewCard"><div class="detailRow"><div><div class="detailLeft">蓝牙</div><div class="detailSub">关闭后无线转发也会停止。</div></div><label class="toggle"><input id="s3MasterToggle" type="checkbox"/><span class="track"></span></label></div><div class="fieldgrid"><div class="field full"><label>蓝牙设备名称</label><div style="display:flex;align-items:center;gap:8px"><input autocomplete="off" id="chCanName" maxlength="23" placeholder="T2CAN-CH" style="min-width:0;flex:1" type="text"/><button class="textbtn" id="chCanNameApply" style="flex:0 0 auto" type="button">保存</button></div></div></div></section>
-<div class="detailSectionLabel">已连接的蓝牙客户端</div>
-<section class="card"><div id="bleClientList"><div class="empty">暂无蓝牙客户端连接</div></div></section>
+<div class="pageTitle">无线</div><div class="pageSub">Wi-Fi 接入点与当前连接的客户端。</div>
 <div class="sectionhead"><div class="sectiontitle">Wi-Fi</div><div class="sectionnote" id="wifiClientCount">—</div></div>
 <section class="card"><div class="detailRow"><div><div class="detailLeft">接入点</div><div class="detailSub" id="wifiStatusSub">仪表盘接入点</div></div><span class="detailValue good" id="wirelessWifiState">ON</span></div></section>
 <div class="detailSectionLabel">已连接的 Wi-Fi 客户端</div>
 <section class="card"><div id="wifiClientList"><div class="empty">暂无 Wi-Fi 客户端</div></div></section>
 <div class="detailSectionLabel">WI-FI 设置</div>
 <section class="card"><div class="fieldgrid"><div class="field full"><label>Wi-Fi 名称（SSID）</label><input autocomplete="off" id="wifiSsid" maxlength="32" placeholder="T2CAN-XXXX" type="text"/></div><div class="field full"><label>新密码 · 留空则保持当前密码</label><div style="display:flex;align-items:center;gap:8px"><input autocomplete="new-password" id="wifiPassword" maxlength="63" minlength="8" placeholder="Leave blank to keep current password" style="min-width:0;flex:1" type="password"/><button class="textbtn" id="wifiPasswordToggle" style="flex:0 0 auto;padding:5px" type="button">Show</button></div></div></div><div class="controlgrid"><button class="btn primary" id="wifiApply" style="grid-column:1/-1">Apply Wi-Fi Settings</button></div></section>
-<div class="softNote" id="wifiPasswordHint">保存后只重启接入点，不影响 CAN 和蓝牙；如未自动重连，请手动连接新 Wi-Fi。</div>
-<div class="detailSectionLabel">蓝牙数据</div>
-<section class="card"><div class="detailRow clickable destructiveRow" id="s3ResetAll"><div><div class="detailLeft">清除蓝牙数据</div><div class="detailSub">清除所有 BLE 绑定和缓存数据，然后重启 T-2CAN。</div></div><span class="chev">›</span></div></section>
-<div class="softNote">蓝牙开关会保留。需开启蓝牙才能完全清除 BLE 绑定。</div>
+<div class="softNote" id="wifiPasswordHint">保存后只重启接入点，不影响 CAN；如未自动重连，请手动连接新 Wi-Fi。</div>
 </main>
 <main class="page" data-page="system">
 <div class="pageTitle">系统</div><div class="pageSub">固件、显示、诊断与维护。</div>
@@ -757,8 +720,7 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <section class="card">
 <div class="listrow clickable" id="rebootRow"><div><div class="listkey">Reboot T-2CAN</div><div class="listdesc">Restart controller</div></div><span class="chev">›</span></div>
 <div class="listrow clickable" id="resetSettingsBtn"><div><div class="listkey">Reset Feature Settings</div><div class="listdesc">重置功能 · 保留车型和连接</div></div><span class="chev">›</span></div>
-<div class="listrow clickable" id="resetNvsKeepBleBtn"><div><div class="listkey">重置设置 · 保留蓝牙</div><div class="listdesc">重置车型、Wi-Fi 和功能 · 保留蓝牙绑定数据</div></div><span class="chev">›</span></div>
-<div class="listrow clickable" id="factoryResetBtn"><div><div class="listkey nvsDanger">Factory Reset</div><div class="listdesc">清除所有设置、Wi-Fi 和蓝牙数据</div></div><span class="chev">›</span></div>
+<div class="listrow clickable" id="factoryResetBtn"><div><div class="listkey nvsDanger">Factory Reset</div><div class="listdesc">清除所有设置和 Wi-Fi 数据</div></div><span class="chev">›</span></div>
 </section>
 <div class="sectionhead"><div class="sectiontitle">服务</div></div>
 <section class="card" id="serviceModeSettingsCard"><div class="listrow clickable" data-panel="panelServiceModeSettings" id="serviceModeSettingsRow"><div><div class="listkey">Service mode</div><div class="listdesc">Service Mode entry and TLSSC Restore.</div></div><span class="chev">›</span></div></section>
@@ -863,7 +825,7 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 </section></div></section>
 
 </div>
-<section class="panel" id="panelLabDriverWindow"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">LAB</div></div><div class="panelHero">Driver Window Test</div><div class="panelSub">仅限 Model YL · 必须处于驻车挡 · 复制最新的 CAN B 0x3C2 MUX0，并将字节 6 的 bits [3:2] 设为自动下降值 2。</div>
+<section class="panel" id="panelLabDriverWindow"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">LAB</div></div><div class="panelHero">Driver Window Test</div><div class="panelSub">当前车型均不支持 · 必须处于驻车挡 · 复制最新的 CAN B 0x3C2 MUX0，并将字节 6 的 bits [3:2] 设为自动下降值 2。</div>
 <section class="card"><div class="labValueGrid"><div class="labValue"><div class="labValueK">ACTION STATE</div><div class="labValueV" id="driverWindowState">WAITING</div></div><div class="labValue"><div class="labValueK">AVAILABILITY</div><div class="labValueV" id="driverWindowAvailability">—</div></div></div><div class="body"><div class="r"><span class="rk2">Stock 0x3C2 age</span><span id="driverWindowStockAge">—</span></div><div class="r"><span class="rk2">Requests / completed / blocked</span><span id="driverWindowCounts">—</span></div><div class="r"><span class="rk2">TX OK / FAIL</span><span id="driverWindowTx">—</span></div><div class="r"><span class="rk2">Stock raw</span><span class="labRaw" id="driverWindowStockRaw">—</span></div><div class="r"><span class="rk2">Last TX raw</span><span id="driverWindowLastTxRaw" class="labRaw">—</span></div></div><div class="controlgrid"><button class="btn primary" id="driverWindowOpenButton" style="grid-column:1/-1">OPEN DRIVER WINDOW · AUTO DOWN</button></div><div class="softNote">实验性车窗测试 · 0x3C2 MUX0 · 字节 6 bits [3:2] · 两帧同步按下帧。确保车窗路径畅通，不保存设置。</div></section>
 </div></section>
 <section class="panel" id="panelLabSummonHeartbeat"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">LAB</div></div><div class="panelHero">Summon Heartbeat Override</div><div class="panelSub">0x3F8 UI_driverAssistControl · UI_summonHeartbeat bits 2–3 · raw values 0–3.</div>
@@ -1056,7 +1018,7 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 </section>
 <div class="softNote">按下 A–F 后立即测试：A 正视，B 短暂看屏幕，C 持续侧看，D 低头，E 视线移开并施加扭矩，F 正视且不施加扭矩。两路 CAN 均监测所有 ID。解析值仅供研究，原始字节和总线角色才是依据。记录器仅接收，不发送 CAN；重启后数据清除，请先下载。</div>
 </div></section>
-<nav aria-label="Dashboard" class="bottomnav" id="bottomNav"><button class="navbtn active" data-page="home">首页</button><button class="navbtn" data-page="settings">功能</button><button class="navbtn" data-page="forward">转发</button><button class="navbtn" data-page="wireless">无线</button><button class="navbtn" data-page="system">系统</button><button class="navbtn" data-page="lab" id="labNavBtn">LAB</button></nav>
+<nav aria-label="Dashboard" class="bottomnav" id="bottomNav"><button class="navbtn active" data-page="home">首页</button><button class="navbtn" data-page="settings">功能</button><button class="navbtn" data-page="wireless">无线</button><button class="navbtn" data-page="system">系统</button><button class="navbtn" data-page="lab" id="labNavBtn">LAB</button></nav>
 <div class="sheetback selectSheetBack" id="selectSheetBack"></div>
 <section aria-labelledby="selectSheetTitle" aria-modal="true" class="sheet selectSheet" id="selectSheet" role="dialog"><div class="handle"></div><div class="sheett" id="selectSheetTitle">Choose Setting</div><div class="sheets">Select an option to apply it.</div><div class="selectSheetList" id="selectSheetList" role="listbox"></div><button class="sheetCancel" id="selectSheetCancel" type="button">Cancel</button></section>
 <!-- Settings detail panels -->
@@ -1123,8 +1085,8 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 </div></section>
 </div></section>
 <section class="panel" id="panelBlink"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">功能</div></div><div class="panelHero">Auto Blinker</div><div class="panelSub">检测到 NOA 变道后，按所选延迟开启转向灯。启动等待和取消等待单独设置。</div>
-<section class="card"><div class="settingToggleRow"><div><div class="listkey">Enabled</div><div class="listdesc" id="blinkPanelState">—</div></div><label class="toggle"><input id="blinkToggle2" type="checkbox"/><span class="track"></span></label></div><div class="settingToggleRow"><div><div class="listkey">Door Button Cancel</div><div class="listdesc" id="doorCancelDesc">Cancel a lane change with the front door-open button.</div></div><label class="toggle"><input id="doorCancelToggle" type="checkbox"/><span class="track"></span></label></div><div class="fieldgrid"><div class="field full"><label>SIGNAL DELAY (s)</label><input id="blinkDelay" inputmode="decimal" max="30" min="0" step="0.1" type="number"/></div></div><div class="controlgrid"><button class="btn primary" id="blinkApply" style="grid-column:1/-1">Save Delay</button></div><div class="fieldgrid"><div class="field"><label>NOA Start Wait (s)</label><input id="blinkNoaStabilization" inputmode="numeric" max="20" min="1" step="1" type="number" value="10"/></div><div class="field"><label>Cancel Wait (s)</label><input id="blinkCancelPause" inputmode="numeric" max="100" min="10" step="1" type="number" value="20"/></div></div><div class="controlgrid"><button class="btn primary" id="blinkTimingApply" style="grid-column:1/-1">Save Wait Times</button></div></section>
-<section class="card"><div class="labControlRow"><div><div class="labControlTitle">Signal Send Mode</div><div class="labControlSub">转向灯信号发送方式</div></div><select aria-label="Blinker TX mode" class="selectArrow labSelect" id="blinkTxMode"><option value="0">SEND ONCE</option><option value="1">350 ms BURST</option></select></div><div class="labValueGrid"><div class="labValue"><div class="labValueK">ACTIVE SOURCE</div><div class="labValueV" id="blinkTxSource">NONE</div></div><div class="labValue"><div class="labValueK">LAST RESULT</div><div class="labValueV" id="blinkTxLast">—</div></div></div><div class="body"><div class="r"><span class="rk2">Requests / blocked</span><span id="blinkTxRequests">0 / 0</span></div><div class="r"><span class="rk2">TX OK / FAIL</span><span id="blinkTxCounts">0 / 0</span></div></div><div class="softNote">Model YL 默认单次发送；其他支持的 Model 3/Y 在存在已保存选择前默认使用 350 毫秒脉冲。</div></section>
+<section class="card"><div class="settingToggleRow"><div><div class="listkey">Enabled</div><div class="listdesc" id="blinkPanelState">—</div></div><label class="toggle"><input id="blinkToggle2" type="checkbox"/><span class="track"></span></label></div><div class="fieldgrid"><div class="field full"><label>SIGNAL DELAY (s)</label><input id="blinkDelay" inputmode="decimal" max="30" min="0" step="0.1" type="number"/></div></div><div class="controlgrid"><button class="btn primary" id="blinkApply" style="grid-column:1/-1">Save Delay</button></div><div class="fieldgrid"><div class="field"><label>NOA Start Wait (s)</label><input id="blinkNoaStabilization" inputmode="numeric" max="20" min="1" step="1" type="number" value="10"/></div><div class="field"><label>Cancel Wait (s)</label><input id="blinkCancelPause" inputmode="numeric" max="100" min="10" step="1" type="number" value="20"/></div></div><div class="controlgrid"><button class="btn primary" id="blinkTimingApply" style="grid-column:1/-1">Save Wait Times</button></div></section>
+<section class="card"><div class="labControlRow"><div><div class="labControlTitle">Signal Send Mode</div><div class="labControlSub">转向灯信号发送方式</div></div><select aria-label="Blinker TX mode" class="selectArrow labSelect" id="blinkTxMode"><option value="0">SEND ONCE</option><option value="1">350 ms BURST</option></select></div><div class="labValueGrid"><div class="labValue"><div class="labValueK">ACTIVE SOURCE</div><div class="labValueV" id="blinkTxSource">NONE</div></div><div class="labValue"><div class="labValueK">LAST RESULT</div><div class="labValueV" id="blinkTxLast">—</div></div></div><div class="body"><div class="r"><span class="rk2">Requests / blocked</span><span id="blinkTxRequests">0 / 0</span></div><div class="r"><span class="rk2">TX OK / FAIL</span><span id="blinkTxCounts">0 / 0</span></div></div><div class="softNote">在存在已保存选择前默认使用 350 毫秒脉冲。</div></section>
 </div></section>
 <section class="panel" id="panelTurnObservation"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/></svg></button><div class="paneltitle">CAN 实时观察</div></div><div class="panelHero">转向 / 变道意图</div><div class="panelSub">0x24A 变道意图、0x399 AP/盲区、0x249 转向输入 · 只读实时观察</div>
 <section class="card"><div class="body"><div class="r"><span class="rk2">Gate</span><span id="blinkGate">—</span></div><div class="r"><span class="rk2">NOA stabilization</span><span id="blinkNoaState">—</span></div><div class="r"><span class="rk2">Cancel pause</span><span id="blinkPauseState">—</span></div><div class="r"><span class="rk2">Auto armed</span><span id="blinkArmed">—</span></div><div class="r"><span class="rk2">Countdown</span><span id="blinkRemain">—</span></div><div class="r"><span class="rk2">0x24A 变道意图</span><span id="blinkIntent">暂无数据</span></div><div class="r"><span class="rk2">0x399 左后盲区</span><span id="blindSpotLeft">暂无数据</span></div><div class="r"><span class="rk2">0x399 右后盲区</span><span id="blindSpotRight">暂无数据</span></div><div class="r"><span class="rk2">Behavior</span><span id="blinkBehavior">—</span></div><div class="r"><span class="rk2">ALC state</span><span id="blinkAlc">—</span></div><div class="r"><span class="rk2">ALC direction gate</span><span id="blinkAlcGate">—</span></div><div class="r"><span class="rk2">0x24A freshness</span><span id="blinkVisualFresh">—</span></div><div class="r"><span class="rk2">Active turn</span><span id="blinkTurn">—</span></div><div class="r"><span class="rk2">0x24A RX</span><span id="blink24a">—</span></div><div class="r"><span class="rk2">0x249 checksum</span><span id="blinkCk">—</span></div><div class="r"><span class="rk2">0x249 raw</span><span id="blinkRaw">—</span></div></div></section>
@@ -1161,11 +1123,9 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 </div>
 </section>
 </div></section>
-<section class="panel" id="panelDiag"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">系统</div></div><div class="panelHero">Diagnostics</div><div class="panelSub">检查控制器、蓝牙和 CAN 通信状态，恢复操作列于下方。</div>
+<section class="panel" id="panelDiag"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">系统</div></div><div class="panelHero">Diagnostics</div><div class="panelSub">检查控制器和 CAN 通信状态，恢复操作列于下方。</div>
 <div class="detailSectionLabel">SYSTEM</div>
-<section class="card" id="diagSystemCard"><div class="body"><div class="r"><span class="rk2">Firmware</span><span id="sysFw2">—</span></div><div class="r"><span class="rk2">Uptime</span><span id="sysUptime">—</span></div><div class="r"><span class="rk2">Heap current / minimum</span><span id="sysHeap">—</span></div><div class="r"><span class="rk2">Largest heap block</span><span id="sysHeapLargest">—</span></div><div class="r"><span class="rk2">Task stack HWM · CAN A / B</span><span id="sysStackCan">—</span></div><div class="r"><span class="rk2">Task stack HWM · Sup / Web / BLE</span><span id="sysStackSvc">—</span></div><div class="r"><span class="rk2">TWAI TX queue · now / max</span><span id="sysTwaiTxQ">—</span></div><div class="r"><span class="rk2">TWAI RX queue · now / max</span><span id="sysTwaiRxQ">—</span></div><div class="r"><span class="rk2">BLE log capacity</span><span id="sysBleLogCap">—</span></div></div></section>
-<div class="detailSectionLabel" id="diagBleLabel" style="display:none">BLE 诊断</div>
-<section class="card" id="diagBleCard" style="display:none"><div class="body"><div class="r"><span class="rk2">Bluetooth Master</span><span id="s3BtDiag">—</span></div><div class="r"><span class="rk2">BLE stack initialized</span><span id="s3BtInit">—</span></div><div class="r"><span class="rk2">BLE stack</span><span id="s3BtStack">—</span></div><div class="r"><span class="rk2">Arduino-ESP32 core</span><span id="s3ArduinoCore">—</span></div><div class="r"><span class="rk2">Boot bonds / current</span><span id="s3BtBonds">—</span></div><div class="r"><span class="rk2">Bond repair armed</span><span id="s3BondRepairArmed">—</span></div><div class="r"><span class="rk2">Bond repair attempts / READY</span><span id="s3BondRepairCounts">0 / 0</span></div><div class="r"><span class="rk2">Bond persist still missing</span><span id="s3BondPersistMissing">0</span></div><div class="r"><span class="rk2">Identity probes / matches</span><span id="s3IdentityProbe">0 / 0</span></div><div class="r"><span class="rk2">Identity rebinds / mismatches</span><span id="s3IdentityRebind">0 / 0</span></div><div class="r"><span class="rk2">Auto exact hits / misses</span><span id="s3AutoExact">0 / 0</span></div><div class="r"><span class="rk2">Auto link failures</span><span id="s3AutoLinkFail">0</span></div><div class="r"><span class="rk2">Last auto trace</span><span class="rv" id="s3AutoTrace">—</span></div><div class="r"><span class="rk2">S3XY ULC accepted / blocked</span><span id="s3CancelCounts">—</span></div><div class="r"><span class="rk2">S3XY ULC TX OK / FAIL</span><span id="s3CancelTx">—</span></div><div class="r"><span class="rk2">Last ULC result</span><span id="s3CancelResult">—</span></div></div><div class="diagButtons"><button class="btn linkbtn" id="diagBleCsvSystem">BLE CSV</button><button class="btn" id="s3Clear">Clear BLE Log</button></div></section>
+<section class="card" id="diagSystemCard"><div class="body"><div class="r"><span class="rk2">Firmware</span><span id="sysFw2">—</span></div><div class="r"><span class="rk2">Uptime</span><span id="sysUptime">—</span></div><div class="r"><span class="rk2">Heap current / minimum</span><span id="sysHeap">—</span></div><div class="r"><span class="rk2">Largest heap block</span><span id="sysHeapLargest">—</span></div><div class="r"><span class="rk2">Task stack HWM · CAN A / B</span><span id="sysStackCan">—</span></div><div class="r"><span class="rk2">Task stack HWM · Sup / Web</span><span id="sysStackSvc">—</span></div><div class="r"><span class="rk2">TWAI TX queue · now / max</span><span id="sysTwaiTxQ">—</span></div><div class="r"><span class="rk2">TWAI RX queue · now / max</span><span id="sysTwaiRxQ">—</span></div></div></section>
 <div class="detailSectionLabel">CAN A RECOVERY</div>
 <section class="card" id="diagCanACard"><div class="body"><div class="r"><span class="rk2">CAN A MCP state</span><span id="sysMcpState">—</span></div><div class="r"><span class="rk2">EFLG / TX fail seq</span><span id="sysMcpEflg">—</span></div><div class="r"><span class="rk2">TX OK / FAIL</span><span id="sysMcpTx">—</span></div><div class="r"><span class="rk2">RX overflow / flags</span><span id="sysMcpOverflow">—</span></div><div class="r"><span class="rk2">Last MCP recover</span><span id="sysMcpLastRecover">—</span></div><div class="r"><span class="rk2">BUS OFF count</span><span id="sysMcpBusOff">0</span></div><div class="r"><span class="rk2">Last BUS OFF snapshot</span><span id="sysMcpBusOffSnap">—</span></div><div class="r"><span class="rk2">BUS OFF EFLG / TX fail seq</span><span id="sysMcpBusOffDetail">—</span></div><div class="r"><span class="rk2">BUS OFF RX age / overflow</span><span id="sysMcpBusOffRx">—</span></div><div class="r"><span class="rk2">BUS OFF TX trace</span><span id="sysCanATxTrace">—</span></div></div><div class="diagButtons"><button class="btn linkbtn" id="diagCanATxCsv">CAN A TX CSV</button></div></section>
 <div class="detailSectionLabel">CAN B RECOVERY</div>
@@ -1185,27 +1145,23 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <div class="warningCard"><div class="warningIcon">!</div><div class="warningTitle">DANGER — TLSSC RESTORE</div><div class="warningLead">TLSSC restore override can result in a ban</div><div class="warningText">Confirm that you understand this risk before enabling TLSSC Restore.</div><label class="warningConfirm"><input id="restoreConfirmCheck" type="checkbox"/><span>I understand the warning above.</span></label><div class="warningBtns"><button class="warningBtn" id="cancelRestoreEnable">Cancel</button><button class="warningBtn danger" disabled="" id="confirmRestoreEnable">I Understand — Enable Restore</button></div></div>
 </div>
 <div aria-modal="true" class="warningModal" id="resetSettingsWarningModal" role="dialog">
-<div class="warningCard"><div class="warningIcon">!</div><div class="warningTitle">RESET FIRMWARE SETTINGS</div><div class="warningLead">Reset firmware settings to their defaults?</div><div class="warningText">The selected vehicle profile, Wi-Fi access-point settings and stored BUS OFF evidence are preserved. <strong>蓝牙绑定数据会保留。</strong><br/><br/>Feature settings are reset, LAB Menu returns to OFF, and TLSSC Restore returns to OFF. BUS OFF evidence is deleted only by Reset Stats. This action cannot be undone.</div><div class="warningBtns"><button class="warningBtn" id="cancelResetSettings">Cancel</button><button class="warningBtn danger" id="confirmResetSettings">Reset Settings</button></div></div>
-</div>
-<div aria-modal="true" class="warningModal" id="resetNvsKeepBleWarningModal" role="dialog">
-<div class="warningCard"><div class="warningIcon">!</div><div class="warningTitle">重置设置 · 保留蓝牙</div><div class="warningLead">重置后返回车型配置，蓝牙绑定保留。确定吗？</div><div class="warningText">车型、Wi-Fi、NAG/功能、实验室、诊断和架构标记将被清除。 <strong>蓝牙开关和 BLE 绑定会保留。</strong><br/><br/>重启后，请重新连接默认 T2CAN Wi-Fi 并重新选择车型。</div><div class="warningBtns"><button class="warningBtn" id="cancelResetNvsKeepBle">Cancel</button><button class="warningBtn danger" id="confirmResetNvsKeepBle">Reset NVS · Keep BLE</button></div></div>
+<div class="warningCard"><div class="warningIcon">!</div><div class="warningTitle">RESET FIRMWARE SETTINGS</div><div class="warningLead">Reset firmware settings to their defaults?</div><div class="warningText">The selected vehicle profile, Wi-Fi access-point settings and stored BUS OFF evidence are preserved.<br/><br/>Feature settings are reset, LAB Menu returns to OFF, and TLSSC Restore returns to OFF. BUS OFF evidence is deleted only by Reset Stats. This action cannot be undone.</div><div class="warningBtns"><button class="warningBtn" id="cancelResetSettings">Cancel</button><button class="warningBtn danger" id="confirmResetSettings">Reset Settings</button></div></div>
 </div>
 <div aria-modal="true" class="warningModal" id="factoryWarningModal" role="dialog">
-<div class="warningCard"><div class="warningIcon">!</div><div class="warningTitle">ERASE ALL NVS</div><div class="warningLead">这会使 T-2CAN 返回首次启动的车型选择页面。</div><div class="warningText">车型、设置、BUS OFF 证据和 BLE 绑定均会清除。重启后返回车型配置。</div><div class="warningBtns"><button class="warningBtn" id="cancelFactoryReset">Cancel</button><button class="warningBtn danger" id="confirmFactoryReset">Erase All NVS</button></div></div>
+<div class="warningCard"><div class="warningIcon">!</div><div class="warningTitle">ERASE ALL NVS</div><div class="warningLead">这会使 T-2CAN 返回首次启动的车型选择页面。</div><div class="warningText">车型、设置和 BUS OFF 证据均会清除。重启后返回车型配置。</div><div class="warningBtns"><button class="warningBtn" id="cancelFactoryReset">Cancel</button><button class="warningBtn danger" id="confirmFactoryReset">Erase All NVS</button></div></div>
 </div>
 
 
 
 
 <script>
-const $=id=>document.getElementById(id);let nagCfg=null,otaUploading=false,otaUiPhase='idle',lastOk=0,downloadInProgress=false,downloadStartedAt=0,downloadManaged=false,downloadProgress=null,lastBlink=null,lastNag=null,lastSum=null,lastSys=null,lastDas=null,lastS3=null,currentPage="home";let labEnabled=false,s3xyEnabled=false,universalBootReady=false,settingsLiteValid=false;
+const $=id=>document.getElementById(id);let nagCfg=null,otaUploading=false,otaUiPhase='idle',lastOk=0,downloadInProgress=false,downloadStartedAt=0,downloadManaged=false,downloadProgress=null,lastBlink=null,lastNag=null,lastSum=null,lastSys=null,lastDas=null,currentPage="home";let labEnabled=false,universalBootReady=false,settingsLiteValid=false;
 const DASHBOARD_POLL_OPTIONS=[250,500,1000];function loadDashboardPollMs(){try{const v=Number(localStorage.getItem('t2canDashboardPollMs'));return DASHBOARD_POLL_OPTIONS.includes(v)?v:500}catch(e){return 500}}let dashboardPollMs=loadDashboardPollMs();
 const researchLabelDirty={A:false,B:false,C:false,D:false};const researchLabelSaving=new Set();const humanPeakEdit={dirty:false,saving:false,epoch:0};const humanStopEdit={saving:false,epoch:0};
 function tuHidePanel(p,dir){if(!p.classList.contains('show'))return;p.classList.remove('show');p.dataset.nav=dir;p.classList.add('closing');const done=()=>{p.classList.remove('closing');delete p.dataset.nav};p.addEventListener('animationend',done,{once:true});setTimeout(done,300)}
 function tuHideAllPanels(dir){document.querySelectorAll('.panel.show').forEach(p=>tuHidePanel(p,dir))}
 function showPage(name){if(!document.querySelector(`.page[data-page="${name}"]`))name='home';currentPage=name;if(name==='wireless'&&typeof fetchWifi==='function')fetchWifi(true);if(name==='settings'){settingsLiteValid=false;fetchLab();fetchTlsscForce()}tuHideAllPanels('back');window.scrollTo({top:0,left:0,behavior:'auto'});document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.dataset.page===name));document.querySelectorAll('.navbtn').forEach(b=>b.classList.toggle('active',b.dataset.page===name));window.scrollTo(0,0);setTimeout(()=>{if(typeof forcePoll==='function')forcePoll()},0)}
 document.querySelectorAll('.navbtn').forEach(b=>b.onclick=()=>showPage(b.dataset.page));
-$('homeS3xy').closest('.metric').style.cursor='pointer';$('homeS3xy').closest('.metric').onclick=()=>showPage('wireless');
 function tuPollAfterMotion(el){let done=false;const finish=()=>{if(done)return;done=true;if(typeof forcePoll==='function')forcePoll()};if(!el){setTimeout(finish,0);return}el.addEventListener('animationend',finish,{once:true});setTimeout(finish,340)}
 function openPanel(id,backTo='',dir='fwd'){tuHideAllPanels(dir);const p=$(id);if(!p)return;if(backTo)p.dataset.runtimeBack=backTo;else delete p.dataset.runtimeBack;p.classList.remove('closing');p.dataset.nav=dir;p.classList.add('show');p.scrollTop=0;if(id==='panelBatteryPreheat')$('thermalFold').open=true;tuPollAfterMotion(p)}
 function closePanels(dir='back'){const shown=document.querySelector('.panel.show');tuHideAllPanels(dir);tuPollAfterMotion(shown)}
@@ -1231,7 +1187,7 @@ function forceHomeTop(){showPage('home');window.scrollTo({top:0,behavior:'auto'}
 async function reconnectProbe(){const ctl=new AbortController(),timer=setTimeout(()=>ctl.abort(),1100);try{const r=await fetch('/api/profile/status?probe='+Date.now(),{cache:'no-store',signal:ctl.signal});return r.ok}catch(e){return false}finally{clearTimeout(timer)}}
 async function waitForT2CanReconnect(opts={}){const seq=++reconnectWatchSeq,start=Date.now(),minWait=Number(opts.minWaitMs)||2200;showReconnectScreen(opts.title||'Reconnecting to T-2CAN',opts.sub||'If Wi-Fi Auto-Join is disabled, reconnect to the T-2CAN access point manually.\nThis page will resume automatically.',opts.phase||'rebooting');for(;;){if(seq!==reconnectWatchSeq)return;await new Promise(r=>setTimeout(r,900));const up=await reconnectProbe();if(!up){setConn(false);continue}if(Date.now()-start<minWait)continue;if('scrollRestoration' in history)history.scrollRestoration='manual';location.replace('/?resume='+Date.now()+(opts.otaSuccess?'&ota=1':''));return}}
 window.waitForT2CanReconnect=waitForT2CanReconnect;
-async function fetchWifi(force=false){try{const w=await jget('/api/wifi/status'),clients=w.clients||[];$('wirelessWifiState').textContent='ON · '+w.ssid;$('wifiStatusSub').textContent=(w.ip||'192.168.4.1')+' · 仪表盘接入点';$('wifiClientCount').textContent=clients.length+' 个客户端';$('wifiClientList').innerHTML=clients.length?clients.map(c=>`<div class="detailRow"><div><div class="detailLeft clientAddr">${esc(c.ip||'等待 DHCP')}</div><div class="detailSub">${esc(c.mac)}</div></div><span class="detailValue">${Number.isFinite(Number(c.rssi))&&c.rssi!==0?c.rssi+' dBm':'—'}</span></div>`).join(''):'<div class="empty">暂无 Wi-Fi 客户端</div>';if($('wifiPasswordHint'))$('wifiPasswordHint').textContent=(w.passwordIsDefault?'当前为默认密码，建议修改。':'')+'保存后只重启接入点，不影响 CAN 和蓝牙；如未自动重连，请手动连接新 Wi-Fi。';if(force||!wifiDirty){$('wifiSsid').value=w.ssid||'';$('wifiPassword').value='';wifiDirty=false;$('wifiApply').textContent='Apply Wi-Fi Settings'}}catch(e){}}
+async function fetchWifi(force=false){try{const w=await jget('/api/wifi/status'),clients=w.clients||[];$('wirelessWifiState').textContent='ON · '+w.ssid;$('wifiStatusSub').textContent=(w.ip||'192.168.4.1')+' · 仪表盘接入点';$('wifiClientCount').textContent=clients.length+' 个客户端';$('wifiClientList').innerHTML=clients.length?clients.map(c=>`<div class="detailRow"><div><div class="detailLeft clientAddr">${esc(c.ip||'等待 DHCP')}</div><div class="detailSub">${esc(c.mac)}</div></div><span class="detailValue">${Number.isFinite(Number(c.rssi))&&c.rssi!==0?c.rssi+' dBm':'—'}</span></div>`).join(''):'<div class="empty">暂无 Wi-Fi 客户端</div>';if($('wifiPasswordHint'))$('wifiPasswordHint').textContent=(w.passwordIsDefault?'当前为默认密码，建议修改。':'')+'保存后只重启接入点，不影响 CAN；如未自动重连，请手动连接新 Wi-Fi。';if(force||!wifiDirty){$('wifiSsid').value=w.ssid||'';$('wifiPassword').value='';wifiDirty=false;$('wifiApply').textContent='Apply Wi-Fi Settings'}}catch(e){}}
 function utf8Bytes(v){return new TextEncoder().encode(v).length}
 $('wifiSsid').oninput=$('wifiPassword').oninput=()=>{wifiDirty=true;$('wifiApply').textContent='Apply Wi-Fi Settings · Unsaved'};
 $('wifiPasswordToggle').onclick=()=>{const p=$('wifiPassword'),show=p.type==='password';p.type=show?'text':'password';$('wifiPasswordToggle').textContent=show?'Hide':'Show'};
@@ -1257,7 +1213,6 @@ function renderNagModeSummary(mode){
   if(title)title.textContent=c.title;if(text)text.textContent=c.text;if(tags){tags.innerHTML='';c.tags.forEach((v,i)=>{const s=document.createElement('span');s.textContent=v;if(m===7&&(i===0||i===1))s.className='featured';tags.appendChild(s)});}
 }
 function nagTsl9RouteInfo(){
-  if(Number(window.__t2ProfileId)===6)return{route:'Party CAN A',id:''};
   const p=Number(window.__t2ProfileId),t=Number(window.__t2TopologyId);
   if(t===2&&(p===3||p===5))return Number(nagCfg?.tsl9LegacyRoute)===1
     ?{route:'Chassis CAN B · 0x399',id:'0x399'}
@@ -1456,7 +1411,7 @@ function renderVisionControlLab(s){
   $('visionControlDisableToggle').disabled=visionControlSaving||!available||!route;$('visionControlBusWrap').classList.toggle('tuUiHidden',!visible);$('visionControlBus').disabled=visionControlSaving||!available||!visible;$('visionControlBus').querySelector('option[value="1"]').disabled=s.bodySupported!==true;
   if(!visionControlSaving){$('visionControlDisableToggle').checked=selected;$('visionControlBus').value=String(bus)}$('visionControlBusUnavailable').classList.toggle('tuUiHidden',!visible||bus!==1||route);$('visionControlRowState').textContent=selected?'ON':'OFF';
   $('visionControlState').textContent=!available||!route?'UNSUPPORTED':!selected?'OFF · STOCK':s.state==='WAIT_STOCK'?'Waiting for stock':s.state==='WAIT_AP'?'Waiting for AP':s.state==='STOCK_ZERO'?'Stock already 0 · no TX':gate?'READY · AP ACTIVE':'BLOCKED';
-  $('visionControlStock').textContent=(valid?stock:'—')+' → '+(valid?(gate?0:stock):'—');const age=Number(s.rxAgeMs);$('visionControlRoute').textContent=(Number(window.__t2ProfileId)===6?'PARTY · CAN A':(visible?(bus?'BODY':'CHASSIS'):'VH'))+' · RX '+(s.rxCount||0)+' · '+(valid&&Number.isFinite(age)&&age<999999?fmtMs(age):'—');$('visionControlTx').textContent=(s.txOk||0)+' / '+(s.txFail||0);
+  $('visionControlStock').textContent=(valid?stock:'—')+' → '+(valid?(gate?0:stock):'—');const age=Number(s.rxAgeMs);$('visionControlRoute').textContent=(visible?(bus?'BODY':'CHASSIS'):'VH')+' · RX '+(s.rxCount||0)+' · '+(valid&&Number.isFinite(age)&&age<999999?fmtMs(age):'—');$('visionControlTx').textContent=(s.txOk||0)+' / '+(s.txFail||0);
 }
 async function fetchVisionControlLab(){const epoch=visionControlEpoch;try{const s=await jget('/api/vision-control/stats');if(epoch!==visionControlEpoch||visionControlSaving)return;visionControlSaved=s;renderVisionControlLab(s);$('visionControlSaveState').textContent='Settings ready'}catch(e){if(!visionControlSaved)$('visionControlSaveState').textContent='Settings unavailable · retrying'}}
 async function updateVisionControlLab(key='disabled'){
@@ -1642,60 +1597,12 @@ async function fetchSum(prefetched=null){try{const s=lastSum=prefetched||await j
   const bState=s.canStateName||['STOPPED','RUNNING','BUS OFF','RECOVERING'][s.canState]||String(s.canState);$('canBBadge').textContent=bState;$('canBBadge').className='badge '+(s.canState===1?'good':s.canState===2?'bad':'warn');
   const roadSeen=!!s.roadContextValid,roadFresh=!!s.roadContextFresh;$('tlRoadAge').textContent=!roadSeen?'WAITING':((roadFresh?'FRESH':'STALE')+' · '+fmtMs(s.roadContextAgeMs));$('tlGpsMatch').textContent=!roadSeen?'—':(s.gpsRoadMatch?'YES':'NO');$('tlRoadClass').textContent=!roadSeen?'—':String(s.roadClass);$('tlControlledAccess').textContent=!roadSeen?'—':(s.controlledAccess?'YES':'NO');$('tlOffRamp').textContent=!roadSeen?'—':((s.leftOffRamp?'YES':'NO')+' / '+(s.rightOffRamp?'YES':'NO'));$('tlHighwayConfirmed').textContent=s.tlsscHighwayConfirmed?'YES':'NO';$('tlHighwayGateState').textContent=!s.tlsscHighwayGateEnabled?'DISABLED':(s.tlsscHighwayBlocked?'BLOCKED':'OPEN');$('tlHighwayGateState').className=s.tlsscHighwayBlocked?'bad':(s.tlsscHighwayGateEnabled?'good':'');$('tlHighwayBlockedCount').textContent=s.tlsscHighwayBlockedCount??0;$('tlHighwayTransitions').textContent=s.tlsscHighwayTransitions??0;$('road238State').textContent=!roadSeen?'暂无数据':(roadFresh?'在线':'数据过期')+' · '+fmtMs(s.roadContextAgeMs);$('road238Rx').textContent=String(s.roadContextRxCount??0);$('road238Dlc').textContent=roadSeen?String(s.roadContextDlc??0):'—';$('road238Class').textContent=roadSeen?String(s.roadClass??0):'—';$('road238Gps').textContent=!roadSeen?'—':(s.gpsRoadMatch?'是':'否');$('road238Nav').textContent=!roadSeen?'—':(s.navRouteActive?'是':'否');$('road238Controlled').textContent=!roadSeen?'—':(s.controlledAccess?'是':'否');$('road238Ramp').textContent=!roadSeen?'—':((s.leftOffRamp?'是':'否')+' / '+(s.rightOffRamp?'是':'否'));$('road238Country').textContent=roadSeen?String(s.roadContextCountryCode??0):'—';$('road238Raw').textContent=s.roadContextRaw||'—';$('tlsscOwnership').textContent=(s.tlsscInjectedActive?'OWNED':'STOCK')+' / '+(s.tlsscClearPending?'CLEAR PENDING':'IDLE');$('tlsscClearTx').textContent=(s.tlsscClearTxOk||0)+' / '+(s.tlsscClearTxFail||0);
 }catch(e){}}
-async function fetchSys(prefetched=null){try{const s=lastSys=prefetched||await jget('/api/system/stats');$('sysFw').textContent=s.fwVersion||'—';$('sysFw2').textContent=s.fwVersion||'—';$('profileVersion').textContent='TESLA UNLOCK · '+(s.fwVersion||'—');$('sysUptime').textContent=fmtUptime(s.uptimeS);$('sysHeap').textContent=Math.round((s.freeHeap||0)/1024)+' / '+Math.round((s.minFreeHeap||0)/1024)+' KB';$('sysHeapLargest').textContent=Math.round((s.largestHeapBlock||0)/1024)+' KB';$('sysStackCan').textContent=(s.stackCanA||0)+' / '+(s.stackCanB||0)+' B';$('sysStackSvc').textContent=(s.stackCanSup||0)+' / '+(s.stackWeb||0)+' / '+(s.stackS3xy||0)+' B';$('sysTwaiTxQ').textContent=(s.twaiTxQueueNow||0)+' / '+(s.twaiTxQueueMax||0);$('sysTwaiRxQ').textContent=(s.twaiRxQueueNow||0)+' / '+(s.twaiRxQueueMax||0);$('sysBleLogCap').textContent=s.s3xyLogCapacity||'—';const mcpStateName=['READY','WARN','BUS OFF'][Number(s.mcpState)]||String(s.mcpState??'—'),hex8=v=>'0x'+Number(v||0).toString(16).padStart(2,'0').toUpperCase();$('sysMcpState').textContent=mcpStateName;$('sysMcpEflg').textContent=hex8(s.mcpErrorFlags)+' / '+(s.mcpTxFailConsecutive||0)+' · age '+(Number(s.mcpErrorFlagsAgeMs)>=999999?'—':fmtMs(s.mcpErrorFlagsAgeMs));$('sysMcpTx').textContent=(s.mcpTxOk||0)+' / '+(s.mcpTxFail||0);$('sysMcpOverflow').textContent=(s.mcpRxOverflowCount||0)+' / '+hex8(s.mcpRxOverflowLastFlags);$('sysMcpLastRecover').textContent=Number(s.mcpLastRecoverAgeMs)<999999?fmtMs(s.mcpLastRecoverAgeMs):'—';$('sysMcpBusOff').textContent=s.mcpBusOffCount||0;$('sysMcpBusOffDetail').textContent=s.mcpBusOffSnapshotValid?(hex8(s.mcpBusOffSnapshotEflg)+' / '+(s.mcpBusOffSnapshotTxFailSeq||0)):'—';$('sysMcpBusOffRx').textContent=s.mcpBusOffSnapshotValid?(fmtMs(s.mcpBusOffSnapshotRxAgeMs)+' / '+(s.mcpBusOffSnapshotRxOverflow||0)):'—';$('sysReinit').textContent=s.canHardReinit+' / fail '+s.canHardReinitFail;$('sysReason').textContent=(s.canLastHardDiagReasonName||'NONE')+' · cmd '+s.canLastHardReason;$('sysTwaiState').textContent=s.twaiStateName||'—';$('sysTwaiLastEvent').textContent=(s.twaiLastEventReasonName||'NONE')+(Number(s.twaiLastEventAgeMs)<999999?' · '+fmtMs(s.twaiLastEventAgeMs):'');$('sysTwaiBusOffStopped').textContent=(s.twaiBusOffCount||0)+' / '+(s.twaiStoppedCount||0);const diagMinutes=Math.max(Number(s.uptimeS||0)/60,1/60),sessionRate=v=>(Math.max(0,Number(v||0))/diagMinutes).toFixed(1);$('sysTwaiRates').textContent=sessionRate(s.twaiBusErrorCount)+' / '+sessionRate(s.twaiArbLostCount)+' / '+sessionRate(s.twaiBusOffCount);$('sysTwaiRecoveryStart').textContent=(s.twaiLocalRecoveryStartCount||0)+' / '+(s.twaiRecoveryStartFailCount||0);$('sysTwaiRestart').textContent=(s.twaiRestartOkCount||0)+' / '+(s.twaiRestartFailCount||0);$('sysTwaiRxGap').textContent=fmtMs(s.canBLastRxGapMs||0)+' / '+fmtMs(s.canBMaxRxGapMs||0);$('sysTwaiErrCounters').textContent=(s.twaiTxErrorCounter||0)+' / '+(s.twaiRxErrorCounter||0);$('sysTwaiDriverErrors').textContent=(s.twaiTxFailedCount||0)+' / '+(s.twaiBusErrorCount||0)+' / '+(s.twaiArbLostCount||0);$('sysTwaiBusOffQueue').textContent=s.twaiBusOffSnapshotValid?((s.twaiBusOffSnapshotTxQueue||0)+' / '+(s.twaiBusOffSnapshotRxQueue||0)):'—';$('sysTwaiBusOffErr').textContent=s.twaiBusOffSnapshotValid?((s.twaiBusOffSnapshotTxErr||0)+' / '+(s.twaiBusOffSnapshotRxErr||0)):'—';renderPersistedBusOff(s);if(!lastNag){$('canABadge').textContent=s.mcpReady?'READY':'NOT READY'}if(!lastSum){$('canBBadge').textContent=s.twaiReady?'RUNNING':'NOT READY'}}catch(e){}}
+async function fetchSys(prefetched=null){try{const s=lastSys=prefetched||await jget('/api/system/stats');$('sysFw').textContent=s.fwVersion||'—';$('sysFw2').textContent=s.fwVersion||'—';$('profileVersion').textContent='TESLA UNLOCK · '+(s.fwVersion||'—');$('sysUptime').textContent=fmtUptime(s.uptimeS);$('sysHeap').textContent=Math.round((s.freeHeap||0)/1024)+' / '+Math.round((s.minFreeHeap||0)/1024)+' KB';$('sysHeapLargest').textContent=Math.round((s.largestHeapBlock||0)/1024)+' KB';$('sysStackCan').textContent=(s.stackCanA||0)+' / '+(s.stackCanB||0)+' B';$('sysStackSvc').textContent=(s.stackCanSup||0)+' / '+(s.stackWeb||0)+' B';$('sysTwaiTxQ').textContent=(s.twaiTxQueueNow||0)+' / '+(s.twaiTxQueueMax||0);$('sysTwaiRxQ').textContent=(s.twaiRxQueueNow||0)+' / '+(s.twaiRxQueueMax||0);const mcpStateName=['READY','WARN','BUS OFF'][Number(s.mcpState)]||String(s.mcpState??'—'),hex8=v=>'0x'+Number(v||0).toString(16).padStart(2,'0').toUpperCase();$('sysMcpState').textContent=mcpStateName;$('sysMcpEflg').textContent=hex8(s.mcpErrorFlags)+' / '+(s.mcpTxFailConsecutive||0)+' · age '+(Number(s.mcpErrorFlagsAgeMs)>=999999?'—':fmtMs(s.mcpErrorFlagsAgeMs));$('sysMcpTx').textContent=(s.mcpTxOk||0)+' / '+(s.mcpTxFail||0);$('sysMcpOverflow').textContent=(s.mcpRxOverflowCount||0)+' / '+hex8(s.mcpRxOverflowLastFlags);$('sysMcpLastRecover').textContent=Number(s.mcpLastRecoverAgeMs)<999999?fmtMs(s.mcpLastRecoverAgeMs):'—';$('sysMcpBusOff').textContent=s.mcpBusOffCount||0;$('sysMcpBusOffDetail').textContent=s.mcpBusOffSnapshotValid?(hex8(s.mcpBusOffSnapshotEflg)+' / '+(s.mcpBusOffSnapshotTxFailSeq||0)):'—';$('sysMcpBusOffRx').textContent=s.mcpBusOffSnapshotValid?(fmtMs(s.mcpBusOffSnapshotRxAgeMs)+' / '+(s.mcpBusOffSnapshotRxOverflow||0)):'—';$('sysReinit').textContent=s.canHardReinit+' / fail '+s.canHardReinitFail;$('sysReason').textContent=(s.canLastHardDiagReasonName||'NONE')+' · cmd '+s.canLastHardReason;$('sysTwaiState').textContent=s.twaiStateName||'—';$('sysTwaiLastEvent').textContent=(s.twaiLastEventReasonName||'NONE')+(Number(s.twaiLastEventAgeMs)<999999?' · '+fmtMs(s.twaiLastEventAgeMs):'');$('sysTwaiBusOffStopped').textContent=(s.twaiBusOffCount||0)+' / '+(s.twaiStoppedCount||0);const diagMinutes=Math.max(Number(s.uptimeS||0)/60,1/60),sessionRate=v=>(Math.max(0,Number(v||0))/diagMinutes).toFixed(1);$('sysTwaiRates').textContent=sessionRate(s.twaiBusErrorCount)+' / '+sessionRate(s.twaiArbLostCount)+' / '+sessionRate(s.twaiBusOffCount);$('sysTwaiRecoveryStart').textContent=(s.twaiLocalRecoveryStartCount||0)+' / '+(s.twaiRecoveryStartFailCount||0);$('sysTwaiRestart').textContent=(s.twaiRestartOkCount||0)+' / '+(s.twaiRestartFailCount||0);$('sysTwaiRxGap').textContent=fmtMs(s.canBLastRxGapMs||0)+' / '+fmtMs(s.canBMaxRxGapMs||0);$('sysTwaiErrCounters').textContent=(s.twaiTxErrorCounter||0)+' / '+(s.twaiRxErrorCounter||0);$('sysTwaiDriverErrors').textContent=(s.twaiTxFailedCount||0)+' / '+(s.twaiBusErrorCount||0)+' / '+(s.twaiArbLostCount||0);$('sysTwaiBusOffQueue').textContent=s.twaiBusOffSnapshotValid?((s.twaiBusOffSnapshotTxQueue||0)+' / '+(s.twaiBusOffSnapshotRxQueue||0)):'—';$('sysTwaiBusOffErr').textContent=s.twaiBusOffSnapshotValid?((s.twaiBusOffSnapshotTxErr||0)+' / '+(s.twaiBusOffSnapshotRxErr||0)):'—';renderPersistedBusOff(s);if(!lastNag){$('canABadge').textContent=s.mcpReady?'READY':'NOT READY'}if(!lastSum){$('canBBadge').textContent=s.twaiReady?'RUNNING':'NOT READY'}}catch(e){}}
 function busOffRecordText(record,snapshotValid,currentAgeMs){if(!snapshotValid)return '—';const boot=record?.busOffRecordBoot||'NONE',label=boot==='PREVIOUS_BOOT'?'PREVIOUS BOOT':'CURRENT BOOT',when=boot==='PREVIOUS_BOOT'?('event uptime '+fmtMs(record?.busOffEventUptimeMs||0)):('age '+fmtMs(currentAgeMs)),state=record?.busOffPersistState||'UNKNOWN',error=record?.busOffPersistError||'NONE';return label+' · '+when+' · '+state+(error&&error!=='NONE'?(' · '+error):'')}
 // BUS OFF evidence has one renderer, called on system telemetry receipt rather than heartbeat ticks.
 function renderPersistedBusOff(s){const a=s?.canABusOffRecord||{},b=s?.canBBusOffRecord||{},aText=busOffRecordText(a,!!s?.mcpBusOffSnapshotValid,s?.mcpBusOffSnapshotAgeMs),bText=busOffRecordText(b,!!s?.twaiBusOffSnapshotValid,s?.twaiBusOffSnapshotAgeMs);$('sysMcpBusOffSnap').textContent=aText;$('sysTwaiBusOffAge').textContent=bText;$('sysTwaiBusOffSnap').textContent=bText+(s?.twaiBusOffSnapshotValid?(' · RX gap '+fmtMs(s.twaiBusOffSnapshotRxGapMs)):'');$('sysCanATxTrace').textContent=(s?.canATxTraceCount||0)?((s.canATxTraceCount||0)+' frames · BUS OFF #'+(s.canATxTraceBusOffOrdinal||0)+' · '+aText):'—';$('sysCanBTxTrace').textContent=(s?.canBTxTraceCount||0)?((s.canBTxTraceCount||0)+' frames · BUS OFF #'+(s.canBTxTraceBusOffOrdinal||0)+' · '+bText):'—'}
 function fmtMs(v){v=Number(v)||0;return v>=1000?(v/1000).toFixed(v>=10000?1:2)+' s':v+' ms'}
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
-function signalLabel(rssi){rssi=Number(rssi);if(!Number.isFinite(rssi)||rssi<=-120)return'Signal unavailable';if(rssi>=-55)return'Excellent signal';if(rssi>=-70)return'Good signal';if(rssi>=-82)return'Weak signal';return'Very weak signal'}
-function renderBluetooth(s){const devs=s.devices||[],btOn=!!s.bluetoothEnabled,connected=Number(s.connectedCount)||0,diagOn=!!s.diagnosticsEnabled;const diagBleLabel=$('diagBleLabel'),diagBleCard=$('diagBleCard'),diagDisplay=diagOn?'':'none';if(diagBleLabel)diagBleLabel.style.display=diagDisplay;if(diagBleCard)diagBleCard.style.display=diagDisplay;$('homeS3xy').textContent=btOn?'ON':'OFF';$('homeS3xy').className='v '+(btOn?'good':'');
- $('s3MasterToggle').checked=btOn;if($('s3BtDiag')){$('s3BtDiag').textContent=btOn?'ON':'OFF';$('s3BtDiag').className=btOn?'good':''}if($('s3BtInit')){$('s3BtInit').textContent=s.bleInitialized?'YES':'NO';$('s3BtInit').className=s.bleInitialized?'good':''}if($('s3BtStack'))$('s3BtStack').textContent=s.bleStack||'—';if($('s3ArduinoCore'))$('s3ArduinoCore').textContent=s.arduinoCore||'—';if($('s3BtBonds'))$('s3BtBonds').textContent=(s.bootLocalBondCount??'—')+' / '+(s.localBondCount??0);if($('s3BondRepairArmed')){$('s3BondRepairArmed').textContent=s.bondRepairArmed?'YES':'NO';$('s3BondRepairArmed').className=s.bondRepairArmed?'warn':''}if($('s3BondRepairCounts'))$('s3BondRepairCounts').textContent=(s.bondRepairAttempts??0)+' / '+(s.bondRepairReady??0);if($('s3BondPersistMissing')){$('s3BondPersistMissing').textContent=s.bondPersistStillMissing??0;$('s3BondPersistMissing').className=(s.bondPersistStillMissing??0)>0?'bad':''}if($('s3IdentityProbe'))$('s3IdentityProbe').textContent=(s.identityProbeAttempts??0)+' / '+(s.identityProbeMatches??0);if($('s3IdentityRebind'))$('s3IdentityRebind').textContent=(s.identityRebinds??0)+' / '+(s.identityProbeMismatches??0);if($('s3AutoExact'))$('s3AutoExact').textContent=(s.autoExactHits??0)+' / '+(s.autoExactMisses??0);if($('s3AutoLinkFail'))$('s3AutoLinkFail').textContent=s.autoLinkFailures??0;if($('s3AutoTrace'))$('s3AutoTrace').textContent=s.autoTrace||'—';
-}
-let s3FetchBusy=false;async function fetchS3(prefetched=null){if(s3FetchBusy)return;s3FetchBusy=true;try{const s=lastS3=prefetched||await jget('/api/s3xy/stats');renderBluetooth(s);$('s3CancelCounts').textContent=s.ulcAccepted+' / '+s.ulcBlocked;$('s3CancelTx').textContent=s.ulcTxOk+' / '+s.ulcTxFail;const d=s.ulcLastDir===1?'LEFT':s.ulcLastDir===2?'RIGHT':'—';$('s3CancelResult').textContent=(s.ulcResult||'—')+(s.ulcLastDir?' · '+d:'')}catch(e){}finally{s3FetchBusy=false}}
-let chCanFetchBusy=false,chCanFilterSig='',chCanClientSig='',lastChCan=null;
-function chCanMeta(f){const kind=(f.flags&2)?'RTR':(f.flags&1)?'EXT':'STD';return f.count?`${f.count} 帧 · ${kind} · DLC ${f.dlc} · ${fmtMs(f.ageMs)}前`:'已保存 · 尚未接收'}
-function chCanRow(f,selected,full){const hex=esc(f.hex),desc=`<div class="listdesc">${esc(f.description||'未知 / 未标注报文')}</div><div class="listdesc" data-chcan-meta="${hex}"></div><div class="listdesc fwdData" data-chcan-data="${hex}"></div>`;
-  return selected?`<div class="settingToggleRow fwdRow"><div style="min-width:0"><div class="listkey">${hex} · ${f.enabled?'转发中':'已暂停'}</div>${desc}<button class="textbtn fwdRemove" data-chcan-remove="${hex}" type="button">移除</button></div><label class="toggle"><input data-chcan-toggle="${hex}" type="checkbox" ${f.enabled?'checked':''}/><span class="track"></span></label></div>`
-    :`<div class="settingToggleRow fwdRow"><div style="min-width:0"><div class="listkey">${hex}</div>${desc}</div><button class="btn fwdAdd" data-chcan-add="${hex}" type="button" ${full?'disabled':''}>添加</button></div>`}
-function renderChCan(s){
-  lastChCan=s;
-  if(document.activeElement!==$('chCanName'))$('chCanName').value=s.bluetoothName||'T2CAN-CH';
-  const btOn=s.bluetoothEnabled!==false;$('s3MasterToggle').checked=btOn;
-  $('chCanBridgeToggle').checked=!!s.bridgeEnabled;
-  const clients=s.clients||[],subs=clients.filter(c=>c.subscribed).length;
-  $('chCanState').textContent=clients.length?`${clients.length} 已连接 / ${subs} 已订阅`:(s.clientConnected?'已连接':'未连接')+' / '+(s.subscribed?'已订阅':'未订阅');
-  $('chCanStats').textContent=(s.sent||0)+' / '+(s.dropped||0)+' / '+(s.queued||0);
-  $('bleClientCount').textContent=btOn?clients.length+' 个客户端':'蓝牙已关闭';
-  const bleSig=JSON.stringify(clients.map(c=>[c.address,c.subscribed]));
-  if(bleSig!==chCanClientSig){chCanClientSig=bleSig;$('bleClientList').innerHTML=clients.length?clients.map(c=>`<div class="detailRow"><div><div class="detailLeft clientAddr">${esc(c.address)}</div><div class="detailSub">${c.subscribed?'已订阅 Notify · 接收转发数据':'已连接 · 未订阅 Notify'}</div></div><span class="detailValue ${c.subscribed?'good':''}">${c.subscribed?'订阅中':'已连接'}</span></div>`).join(''):`<div class="empty">${s.clientConnected?'有客户端已连接（固件未提供地址）':'暂无蓝牙客户端连接'}</div>`}
-  const filters=s.filters||[],observed=s.observed||[],maxIds=s.maxIds||24,byId=new Map(observed.map(o=>[String(o.id),o]));
-  $('chCanSelectedNote').textContent=filters.filter(f=>f.enabled).length+' 转发中 · '+filters.length+' / '+maxIds;
-  $('chCanObservedSummary').textContent=observed.length+' / '+(s.maxObserved||96)+' 个 ID'+(s.observedOverflow?' · 列表已满':'');
-  const selected=filters.map(f=>({...(byId.get(String(f.id))||{count:0,dlc:0,flags:0,data:'',ageMs:null}),hex:f.hex,description:f.description,enabled:!!f.enabled}));
-  const q=($('chCanSearch').value||'').trim().toLowerCase().replace(/^0x/,'');
-  const configured=new Set(filters.map(f=>String(f.id)));
-  const candidates=observed.filter(o=>!configured.has(String(o.id))).filter(o=>!q||o.hex.toLowerCase().replace(/^0x/,'').includes(q)||String(o.description||'').toLowerCase().includes(q)).sort((x,y)=>x.id-y.id);
-  const full=filters.length>=maxIds;
-  // Rebuild rows only when the set/state changes; live counters are patched below so taps are never lost.
-  const sig=JSON.stringify([selected.map(f=>[f.hex,f.enabled,f.description]),candidates.map(f=>[f.hex,f.description]),full,q]);
-  if(sig!==chCanFilterSig){chCanFilterSig=sig;
-    $('chCanSelected').innerHTML=selected.length?selected.map(f=>chCanRow(f,true,full)).join(''):'<div class="empty">尚未选择报文。在下方实时列表点“添加”，或手动输入 ID。</div>';
-    $('chCanFilters').innerHTML=candidates.length?candidates.map(f=>chCanRow(f,false,full)).join(''):`<div class="empty">${observed.length?(q?'没有匹配的报文':'所有发现的报文都已添加'):'等待 CH CAN 报文…'}</div>`;
-    const act=async(el,url,okMsg)=>{el.disabled=true;try{await post(url);$('chCanSelectionNote').textContent=okMsg}catch(e){$('chCanSelectionNote').textContent=`操作失败：最多选择 ${maxIds} 个 ID，或配置未能保存。`}finally{chCanFilterSig='';await fetchChCan()}};
-    document.querySelectorAll('[data-chcan-toggle]').forEach(input=>input.onchange=()=>act(input,`/api/chcan/filter/update?id=${input.dataset.chcanToggle}&enabled=${input.checked?1:0}`,'设置已保存。'));
-    document.querySelectorAll('[data-chcan-add]').forEach(btn=>btn.onclick=()=>act(btn,`/api/chcan/filter/update?id=${btn.dataset.chcanAdd}&enabled=1`,btn.dataset.chcanAdd+' 已添加并开始转发。'));
-    document.querySelectorAll('[data-chcan-remove]').forEach(btn=>btn.onclick=()=>act(btn,`/api/chcan/filter/remove?id=${btn.dataset.chcanRemove}`,btn.dataset.chcanRemove+' 已移除。'));
-  }
-  for(const f of [...selected,...candidates]){const m=document.querySelector(`[data-chcan-meta="${esc(f.hex)}"]`),d=document.querySelector(`[data-chcan-data="${esc(f.hex)}"]`),mt=chCanMeta(f),dt=f.data?'最新：'+f.data:'';if(m&&m.textContent!==mt)m.textContent=mt;if(d&&d.textContent!==dt)d.textContent=dt}
-}
-async function fetchChCan(prefetched=null){if(chCanFetchBusy)return;chCanFetchBusy=true;try{renderChCan(prefetched||await jget('/api/chcan/status'))}catch(e){}finally{chCanFetchBusy=false}}
-$('chCanNameApply').onclick=async()=>{const name=$('chCanName').value.trim();if(!name)return;try{await post('/api/chcan/name?name='+encodeURIComponent(name))}catch(e){}finally{await fetchChCan()}};
-$('chCanBridgeToggle').onchange=async e=>{try{await post('/api/chcan/bridge?enabled='+(e.target.checked?1:0))}catch(x){}finally{await fetchChCan()}};
-async function applyChCanPlannerPreset(){const button=$('chCanPlannerPreset');button.disabled=true;try{await post('/api/chcan/planner-preset');$('chCanSelectionNote').textContent='C3 关键报文已开启：24 个目标 ID，包含 GPS、驾驶辅助日志和车道状态。请保持 Bluetooth Master 开启并订阅 Notify。'}catch(e){$('chCanSelectionNote').textContent='规划器预设保存失败，请重试。'}finally{button.disabled=false;await fetchChCan()}}
-$('chCanPlannerPreset').onclick=applyChCanPlannerPreset;
-async function addChCanId(){const id=$('chCanNewId').value.trim();if(!id)return;try{await post('/api/chcan/filter/add?id='+encodeURIComponent(id));$('chCanNewId').value='';$('chCanSelectionNote').textContent=id+' 已添加。'}catch(e){$('chCanSelectionNote').textContent=e.message==='409'?'该 ID 已存在或已达上限。':e.message==='400'?'ID 无效，请输入十六进制 CAN ID。':'添加失败，请重试。'}finally{chCanFilterSig='';await fetchChCan()}}
-$('chCanAddId').onclick=addChCanId;$('chCanSearch').oninput=()=>{if(lastChCan)renderChCan(lastChCan)};$('chCanNewId').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();addChCanId()}};
 
 async function updateNagValue(k,v){if(!nagCfg)return;try{const r=await post('/api/nag/update?'+encodeURIComponent(k)+'='+encodeURIComponent(v)),j=await r.json();if(!r.ok)throw new Error(j?.error||'NAG update failed');nagCfg=j;ok();renderNagCfg();await fetchNag();}catch(e){renderNagCfg()}}
 async function toggleNag(v,k='enabled'){return updateNagValue(k,v?'1':'0')}
@@ -1730,13 +1637,10 @@ async function saveResearchWindow(quiet=false){const pre=$('researchCapPreWindow
 async function saveResearchMode(){const sel=$('researchCapMode'),mode=sel?.value||'SNAPSHOT';if(sel)sel.disabled=true;try{await post('/api/researchcapture/mode?mode='+encodeURIComponent(mode));await fetchResearchCapture()}catch(e){alert('capture mode change failed · '+(e?.message||'unknown error'));await fetchResearchCapture()}finally{if(sel)sel.disabled=false}}
 async function saveAllResearchLabels(){try{for(const slot of ['A','B','C','D'])await saveResearchLabel(slot,true);;fetchResearchCapture()}catch(e){}}
 async function startResearchCapture(slot){try{await saveResearchLabel(slot,true);if(($('researchCapMode')?.value||'SNAPSHOT')==='SNAPSHOT')await saveResearchWindow(true);await post('/api/researchcapture/start?slot='+slot);;fetchResearchCapture()}catch(e){;fetchResearchCapture()}}
-['A','B','C','D'].forEach(slot=>{const el=$('researchLabel'+slot);if(el)el.oninput=()=>{researchLabelDirty[slot]=true}});$('researchCapMode').onchange=saveResearchMode;$('researchCapPreWindow').onchange=()=>saveResearchWindow(false);$('researchCapPostWindow').onchange=()=>saveResearchWindow(false);$('researchCapA').onclick=()=>startResearchCapture('A');$('researchCapB').onclick=()=>startResearchCapture('B');$('researchCapC').onclick=()=>startResearchCapture('C');$('researchCapD').onclick=()=>startResearchCapture('D');$('researchCapSave').onclick=saveAllResearchLabels;$('researchCapDownload').onclick=downloadResearchCaptureCsv;$('researchCapReset').onclick=async()=>{if(!confirm('Reset all CAN Research Capture segments and PRE snapshots?'))return;try{await post('/api/researchcapture/reset');;fetchResearchCapture()}catch(e){}};$('diagSystemStatsJson').onclick=()=>downloadFile('/api/system/stats','T2CAN_SYSTEM_STATS.json','Preparing System Stats JSON');$('diagCanATxCsv').onclick=()=>downloadFile('/api/system/cana-tx.csv','T2CAN_CANA_TX_TRACE.csv','Preparing CAN A TX CSV');$('diagCanBTxCsv').onclick=()=>downloadFile('/api/system/canb-tx.csv','T2CAN_CANB_TX_TRACE.csv','Preparing CAN B TX CSV');$('diagBleCsvSystem').onclick=()=>downloadFile('/api/s3xy/log.csv','T2CAN_S3XY_MULTI.csv','Preparing BLE CSV');
+['A','B','C','D'].forEach(slot=>{const el=$('researchLabel'+slot);if(el)el.oninput=()=>{researchLabelDirty[slot]=true}});$('researchCapMode').onchange=saveResearchMode;$('researchCapPreWindow').onchange=()=>saveResearchWindow(false);$('researchCapPostWindow').onchange=()=>saveResearchWindow(false);$('researchCapA').onclick=()=>startResearchCapture('A');$('researchCapB').onclick=()=>startResearchCapture('B');$('researchCapC').onclick=()=>startResearchCapture('C');$('researchCapD').onclick=()=>startResearchCapture('D');$('researchCapSave').onclick=saveAllResearchLabels;$('researchCapDownload').onclick=downloadResearchCaptureCsv;$('researchCapReset').onclick=async()=>{if(!confirm('Reset all CAN Research Capture segments and PRE snapshots?'))return;try{await post('/api/researchcapture/reset');;fetchResearchCapture()}catch(e){}};$('diagSystemStatsJson').onclick=()=>downloadFile('/api/system/stats','T2CAN_SYSTEM_STATS.json','Preparing System Stats JSON');$('diagCanATxCsv').onclick=()=>downloadFile('/api/system/cana-tx.csv','T2CAN_CANA_TX_TRACE.csv','Preparing CAN A TX CSV');$('diagCanBTxCsv').onclick=()=>downloadFile('/api/system/canb-tx.csv','T2CAN_CANB_TX_TRACE.csv','Preparing CAN B TX CSV');
 $('btnResetStats').onclick=async()=>{if(!confirm('Reset runtime counters and permanently delete stored BUS OFF evidence?'))return;try{const r=await fetch('/api/system/reset-stats',{method:'POST'});let body={};try{body=await r.json()}catch(e){}if(!r.ok)throw new Error(body?.error||'bus-off-persistence-clear-failed');ok();;fetchSys()}catch(e){;fetchSys()}};$('btnReinit').onclick=async()=>{if(!confirm('Hard reinitialize CAN A and CAN B?'))return;try{await post('/api/system/reinit-can');}catch(e){}};
 async function reboot(){if(!confirm('Reboot T-2CAN now?'))return;showReconnectScreen('Rebooting T-2CAN','If Wi-Fi Auto-Join is disabled, reconnect to the T-2CAN access point manually.\nThis page will resume automatically.');try{await post('/api/system/reboot');waitForT2CanReconnect({title:'Rebooting T-2CAN'})}catch(e){waitForT2CanReconnect({title:'Rebooting T-2CAN'})}}$('rebootRow').onclick=reboot;
-$('s3MasterToggle').onchange=async e=>{const v=e.target.checked;await applyS3xyMaster(v)};
-$('s3ResetAll').onclick=async()=>{if(!(lastS3||lastChCan)?.bluetoothEnabled)return;if(!confirm(`清除所有蓝牙数据？\n\n将清除 BLE 绑定、缓存和 BLE 日志，T-2CAN 会重启。`))return;try{await post('/api/s3xy/reset-all');waitForT2CanReconnect({title:'Resetting Bluetooth Data',sub:'T-2CAN is rebooting after clearing S3XY registry and BLE bonds.\nReconnect to Wi-Fi manually if Auto-Join is disabled.'})}catch(e){}};
 
-$('s3Clear').onclick=async()=>{try{await post('/api/s3xy/clear');;fetchS3()}catch(e){}};
 function otaFailureDetail(d){if(!d||typeof d.error!=='string'||!d.error)return '';let text=d.error;if(typeof d.stage==='string'&&d.stage)text+=' · stage '+d.stage;if(Number.isInteger(d.updateError))text+=' · Update error '+d.updateError;if(Number.isInteger(d.receivedBytes))text+=' · received '+d.receivedBytes+' bytes';return text}
 async function readOtaStatus(){const c=new AbortController(),timer=setTimeout(()=>c.abort(),2500);try{const r=await fetch('/api/ota/status',{cache:'no-store',signal:c.signal});if(!r.ok)return null;const d=await r.json();return d&&Number.isInteger(d.attempt)?d:null}catch(e){return null}finally{clearTimeout(timer)}}
 $('otaUpload').onclick=async()=>{
@@ -1773,11 +1677,10 @@ function renderHomeFast(s){
   renderR79Summary(r);
 }
 function renderHomeSlow(s){
-  const b=s?.blink||{},sum=s?.summon||{},sx=s?.s3xy||{},r=s?.r79||{},lab=s?.lab3f8||{};
+  const b=s?.blink||{},sum=s?.summon||{},r=s?.r79||{},lab=s?.lab3f8||{};
   // HOME-only slow/config telemetry. Hidden Settings/panel controls are refreshed on entry.
   syncChecks(['blinkToggle'],b.enabled);$('blinkSub').textContent=document.body.dataset.ap==='AUTOSTEER'?'Waiting for NOA':'NOA only';
   syncChecks(['tlsscToggle'],sum.tlssc);
-  const btOn=!!sx.bluetoothEnabled;$('homeS3xy').textContent=btOn?'ON':'OFF';$('homeS3xy').className='v '+(btOn?'good':'');
   const alcOn=Number(lab.alcMode)===2;syncChecks(['alcQuickToggle'],alcOn);$('alcQuickSub').textContent=alcOn?'ON':'OFF · STOCK';
 }
 function renderLabLite(s){
@@ -1787,7 +1690,7 @@ function renderLabLite(s){
   const usage={0:'INVALID',1:'ESTIMATED',2:'FUSED',3:'SNA'},fork={0:'NONE',1:'LEFT',2:'RIGHT',3:'SNA'};const lane=side=>{const ex=Number(a[side+'LaneExists']),u=Number(a[side+'LineUsageRaw']),f=Number(a[side+'ForkRaw']);return a.lane239Valid?('Lane '+(ex===1?'YES':ex===0?'NO':'—')+' · '+(usage[u]||u)+' · '+(fork[f]||f)):'Lane —'};for(const [id,side,available] of [['alcLeftBig','left',lav],['alcRightBig','right',rav]]){const el=$(id);el.textContent='Lane';el.title=lane(side)+' · '+(available?'AVAILABLE':'BLOCKED');el.parentElement.style.opacity=available?'1':'.72'}
 }
 function renderSettingsLite(s){
-  const sys=s?.system||{},b=s?.blink||{},sum=s?.summon||{},sx=s?.s3xy||{},lab=s?.lab3f8||{};
+  const sys=s?.system||{},b=s?.blink||{},sum=s?.summon||{},lab=s?.lab3f8||{};
   $('sysFw').textContent=sys.fwVersion||'—';$('profileVersion').textContent='T-2CAN · '+(sys.fwVersion||'—');
   $('setBlinkDesc').textContent="Signal automatically for NOA lane changes.";
   const alcOn=Number(lab.alcMode)===2;syncChecks(['alcSettingsToggle'],alcOn);$('setAlcDesc').textContent="Off-Highway lane change";
@@ -2206,7 +2109,7 @@ setInterval(()=>{
   if(preheatSaved&&preheatSaved.packSeen===true)renderPreheatBms(preheatSaved);
 },3000);
 
-const pollLast={wifi:0,preheat:0,serviceMode:0,fsdLab:0,driverMonitoringRecovery:0,isaSuppressionRecovery:0,nag:0,blink:0,sum:0,sys:0,s3:0,chcan:0,ulc:0,autoLc:0,country:0,r79:0,humanLab:0,pedalMap:0,driverMon:0,homeSnap:0,labSnap:0,settingsSnap:0,heartbeat:0};
+const pollLast={wifi:0,preheat:0,serviceMode:0,fsdLab:0,driverMonitoringRecovery:0,isaSuppressionRecovery:0,nag:0,blink:0,sum:0,sys:0,ulc:0,autoLc:0,country:0,r79:0,humanLab:0,pedalMap:0,driverMon:0,homeSnap:0,labSnap:0,settingsSnap:0,heartbeat:0};
 function activePanelId(){return document.querySelector('.panel.show')?.id||''}
 function pollDue(k,ms,fn,now,force=false){if(force||now-pollLast[k]>=ms){pollLast[k]=now;fn()}}
 function pollTick(force=false){
@@ -2218,7 +2121,7 @@ function pollTick(force=false){
     else if(p==='panelSummon')pollDue('sum',800,fetchSum,now,force);
     else if(p==='panelR79')pollDue('r79',800,fetchR79,now,force);
     else if(p==='panelTlssc'||p==='panelRoad238')pollDue('sum',800,fetchSum,now,force);
-    else if(p==='panelDiag'){pollDue('sys',1600,fetchSys,now,force);pollDue('s3',1500,fetchS3,now,force)}
+    else if(p==='panelDiag'){pollDue('sys',1600,fetchSys,now,force)}
     else if(p==='panelOta'||p==='panelAbout')pollDue('sys',2500,fetchSys,now,force);
     else if(p==='panelServiceModeSettings')pollDue('serviceMode',1500,fetchServiceMode,now,force);
     else if(p==='panelBatteryPreheat')pollDue('preheat',1500,fetchPreheat,now,force);
@@ -2239,10 +2142,8 @@ function pollTick(force=false){
   }
   if(currentPage==='home'){
     pollDue('homeSnap',dashboardPollMs,()=>fetchHomeSnapshot(force),now,force);
-  }else if(currentPage==='forward'){
-    pollDue('chcan',1000,fetchChCan,now,force);
   }else if(currentPage==='wireless'){
-    pollDue('chcan',1500,fetchChCan,now,force);pollDue('wifi',2000,fetchWifi,now,force);
+    pollDue('wifi',2000,fetchWifi,now,force);
   }else if(currentPage==='lab'){
     pollDue('labSnap',700,fetchLabSnapshot,now,force);
   }else{
@@ -2289,15 +2190,12 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
 <script>(() => {
   const q=id=>document.getElementById(id);
   const PROFILES={
-    6:{id:6,key:'MODEL_S_2017',name:'Model S/X MCU2 HW3',badge:'S',target:'Model S/X MCU2 HW3'},
-    1:{id:1,key:'MODEL_YL',name:'Model Y L',badge:'YL',target:'Model Y L'},
     2:{id:2,key:'MODEL_Y_JUNIPER',name:'Model Y Juniper',badge:'YJ',target:'Model Y Juniper'},
     3:{id:3,key:'MODEL_Y_LEGACY',name:'Model Y Legacy',badge:'Y',target:'Model Y Legacy'},
     4:{id:4,key:'MODEL_3_HIGHLAND',name:'Model 3 Highland',badge:'3H',target:'Model 3 Highland'},
     5:{id:5,key:'MODEL_3_LEGACY',name:'Model 3 Legacy',badge:'3',target:'Model 3 Legacy'}
   };
   const TOPOLOGIES={
-    1:{id:1,key:'YL_PARTY_VH',name:'Party + VH',canA:'CAN A · PARTY',canB:'CAN B · VH',nag:true,adv:true,eu:true,body:false},
     2:{id:2,key:'BODY_CHASSIS',name:'Body + Chassis',canA:'CAN A · BODY',canB:'CAN B · CHASSIS',nag:false,adv:true,eu:true,body:true},
     3:{id:3,key:'PARTY_CHASSIS',name:'Party + Chassis',canA:'CAN A · PARTY',canB:'CAN B · CHASSIS',nag:true,adv:false,eu:true,body:false}
   };
@@ -2307,7 +2205,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
   let profileStatusReady=false,profileReadBusy=false,profileSaveBusy=false,profileSaveUncertain=false,profileRebootPending=false,profileRetryTimer=0;
   const choices=[...document.querySelectorAll('.vehicleChoice')],topologyChoices=[...document.querySelectorAll('.topologyChoice')],turnChoices=[...document.querySelectorAll('.turnChoice')];
   function openModal(id){q(id)?.classList.add('show')} function closeModal(id){q(id)?.classList.remove('show')}
-  function turnText(t,p=Number(profileStatus?.profile)){if(p===6&&Number(t)===1)return 'STALK · 0x045';return Number(t)===2?'STALKLESS · 0x3C2':Number(t)===1?'STALK · 0x249':'N/A';}
+  function turnText(t){return Number(t)===2?'STALKLESS · 0x3C2':Number(t)===1?'STALK · 0x249':'N/A';}
   function capabilityText(t){return `NAG ${t?.nag?'✓':'—'} · ADV EAP ${t?.adv?'✓':'—'} · EU UNLOCK ${t?.eu?'✓':'—'}`;}
   function resolvedSetupTurn(){if(pendingTopology===3)return 0;if(pendingProfile===4&&pendingTopology===2)return pendingTurn;return pendingProfile&&pendingTopology?1:0;}
   function setupMessage(text='',retry=false){
@@ -2330,8 +2228,8 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     choices.forEach(b=>b.classList.toggle('selected',KEY_TO_ID[b.dataset.vehicle]===pendingProfile));
     topologyChoices.forEach(b=>b.classList.toggle('selected',TOPOLOGY_KEY_TO_ID[b.dataset.topology]===pendingTopology));
     turnChoices.forEach(b=>b.classList.toggle('selected',(b.dataset.turn==='STALKLESS'?2:1)===pendingTurn));
-    const p=PROFILES[pendingProfile],t=TOPOLOGIES[pendingTopology],isYl=(pendingProfile===1||pendingProfile===6);
-    q('topologyStep')?.classList.toggle('show',!!p&&!isYl);
+    const p=PROFILES[pendingProfile],t=TOPOLOGIES[pendingTopology];
+    q('topologyStep')?.classList.toggle('show',!!p);
     const highlandBody=pendingProfile===4&&pendingTopology===2;
     q('highlandTurnStep')?.classList.toggle('show',highlandBody);
     const ready=!!p&&!!t&&(!highlandBody||(pendingTurn===1||pendingTurn===2));q('saveProfileBtn').disabled=!ready||!profileStatusReady||!!profileStatus?.nvsError||profileReadBusy||profileSaveBusy||profileSaveUncertain||profileRebootPending;
@@ -2341,15 +2239,15 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
   function enterSetup(change=false,preserve=false){
     profileChange=change;
     if(change&&profileStatus?.profile){
-      pendingProfile=Number(profileStatus.profile);pendingTopology=Number(profileStatus.topology)||((pendingProfile===1||pendingProfile===6)?1:2);pendingTurn=Number(profileStatus.turn)||0;
+      pendingProfile=Number(profileStatus.profile);pendingTopology=Number(profileStatus.topology)||2;pendingTurn=Number(profileStatus.turn)||0;
     }else if(!preserve){pendingProfile=0;pendingTopology=0;pendingTurn=0}
     q('setupEyebrow').textContent=change?'FIRMWARE PROFILE':'FIRST BOOT';q('setupTitle').textContent=change?'Change vehicle profile.':'Select your vehicle.';
     q('setupSub').textContent=change?'Changing the vehicle profile is applied only at the next boot. CAN TX is blocked before the new profile is committed and T-2CAN reboots.':'Select the exact vehicle family, then choose the CAN topology physically connected to T-2CAN.';
     q('setupModeLabel').textContent=change?'PROFILE CHANGE':'PROFILE SETUP MODE';q('cancelProfileChangeBtn').style.display=change?'block':'none';
-    document.body.classList.add('setup-active');setupMessage(profileStatus?.nvsError?'NVS storage is unavailable. Profile saving is blocked. Use Factory Reset to recover; this erases all settings and BLE bonds.':profileSaveUncertain?'Save result could not be confirmed. Reconnect to T-2CAN Wi-Fi and use Check Status before retrying. The controller may already be rebooting.':'',profileSaveUncertain&&!profileStatus?.nvsError);setupUpdate();window.scrollTo(0,0);
+    document.body.classList.add('setup-active');setupMessage(profileStatus?.nvsError?'NVS storage is unavailable. Profile saving is blocked. Use Factory Reset to recover; this erases all settings.':profileSaveUncertain?'Save result could not be confirmed. Reconnect to T-2CAN Wi-Fi and use Check Status before retrying. The controller may already be rebooting.':'',profileSaveUncertain&&!profileStatus?.nvsError);setupUpdate();window.scrollTo(0,0);
   }
   function applyProfile(s){
-    profileStatus=s;window.__t2ProfileId=Number(s.profile);document.body.classList.toggle('modelSProfile',Number(s.profile)===6);q('fsdLabSection')?.classList.toggle('hiddenByProfile',Number(s.profile)===6||![2,3].includes(Number(s.topology)));window.__t2TopologyId=Number(s.topology);window.__t2PreheatSupported=!!s.preheatSupported;window.__t2PedalMapSupported=!!s.pedalMapSupported;window.__t2AdvancedEapSupported=!!s.advancedEapSupported;window.__t2TurnSignalSupported=Number(s.turn)!==0;window.__t2NagSupported=!!s.nagSupported;window.__t2NagTorqueSupported=!!s.nagTorqueSupported;window.__t2NagTsl9Supported=!!s.nagTsl9Supported;window.__t2CanBName=s.canB||'';renderR79Hw3(r79Hw3Saved);const p=PROFILES[Number(s.profile)],t=TOPOLOGIES[Number(s.topology)];if(!p||!t)return;
+    profileStatus=s;window.__t2ProfileId=Number(s.profile);q('fsdLabSection')?.classList.toggle('hiddenByProfile',![2,3].includes(Number(s.topology)));window.__t2TopologyId=Number(s.topology);window.__t2PreheatSupported=!!s.preheatSupported;window.__t2PedalMapSupported=!!s.pedalMapSupported;window.__t2AdvancedEapSupported=!!s.advancedEapSupported;window.__t2TurnSignalSupported=Number(s.turn)!==0;window.__t2NagSupported=!!s.nagSupported;window.__t2NagTorqueSupported=!!s.nagTorqueSupported;window.__t2NagTsl9Supported=!!s.nagTsl9Supported;window.__t2CanBName=s.canB||'';renderR79Hw3(r79Hw3Saved);const p=PROFILES[Number(s.profile)],t=TOPOLOGIES[Number(s.topology)];if(!p||!t)return;
     q('activeProfileModel').textContent=p.name;q('activeProfileBadge').textContent=p.badge;q('activeProfileCan').textContent=s.topologyName||t.name;q('activeProfileTurn').textContent=turnText(s.turn);q('activeProfileCaps').textContent=[s.nagSupported?'✓ NAG':'— NAG',s.advancedEapSupported?'✓ ADV EAP':'— ADV EAP',s.euUnlockSupported?'✓ EU UNLOCK':'— EU UNLOCK'].join(' · ');
     const a=q('homeCanAName'),b=q('homeCanBName');if(a){a.textContent='CAN A';a.dataset.role=s.canA||t.canA.replace('CAN A · ','')}if(b){b.textContent='CAN B';b.dataset.role=s.canB||t.canB.replace('CAN B · ','')}
     const nagSupported=!!s.nagSupported,advSupported=!!s.advancedEapSupported;
@@ -2379,7 +2277,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
       q('profileRebootScreen').classList.remove('show');
       if(e.httpStatus){
         if(e.message==='nvs unavailable; factory reset required')profileStatus.nvsError=true;
-        setupMessage('Profile save failed: '+e.message+'. '+(profileStatus?.nvsError?'NVS storage is unavailable. Use Factory Reset to recover; this erases all settings and BLE bonds.':'Your selection is kept. Retry Save Profile & Reboot.'));
+        setupMessage('Profile save failed: '+e.message+'. '+(profileStatus?.nvsError?'NVS storage is unavailable. Use Factory Reset to recover; this erases all settings.':'Your selection is kept. Retry Save Profile & Reboot.'));
       }else{
         profileSaveUncertain=true;
         setupMessage('Save result could not be confirmed. Reconnect to T-2CAN Wi-Fi and use Check Status before retrying. The controller may already be rebooting.',true);
@@ -2388,48 +2286,31 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
   };
   q('setupFactoryResetBtn').onclick=()=>{if(profileStatus?.nvsError)openModal('factoryWarningModal')};
   q('retryProfileStatusBtn').onclick=()=>boot();
-  choices.forEach(b=>b.onclick=()=>{pendingProfile=KEY_TO_ID[b.dataset.vehicle];if((pendingProfile===1||pendingProfile===6)){pendingTopology=1;pendingTurn=1}else{pendingTopology=0;pendingTurn=0}setupUpdate()});
+  choices.forEach(b=>b.onclick=()=>{pendingProfile=KEY_TO_ID[b.dataset.vehicle];pendingTopology=0;pendingTurn=0;setupUpdate()});
   topologyChoices.forEach(b=>b.onclick=()=>{pendingTopology=TOPOLOGY_KEY_TO_ID[b.dataset.topology]||0;if(pendingTopology===2)pendingTurn=pendingProfile===4?0:1;else pendingTurn=0;setupUpdate()});
   turnChoices.forEach(b=>b.onclick=()=>{pendingTurn=b.dataset.turn==='STALKLESS'?2:1;setupUpdate()});q('saveProfileBtn').onclick=saveProfile;q('cancelProfileChangeBtn').onclick=()=>{document.body.classList.remove('setup-active');pendingProfile=0;pendingTopology=0;pendingTurn=0};q('changeProfileBtn').onclick=()=>enterSetup(true);
 
   function applyFeatures(f){
-    featureStatus=f;labEnabled=!!f.lab;s3xyEnabled=!!f.s3xy;if(r79ApSaved)renderR79ApControl(r79ApSaved);if(visionControlSaved)renderVisionControlLab(visionControlSaved);
+    featureStatus=f;labEnabled=!!f.lab;if(r79ApSaved)renderR79ApControl(r79ApSaved);if(visionControlSaved)renderVisionControlLab(visionControlSaved);
     q('labMenuToggle').checked=labEnabled;q('labMenuDesc').textContent="Show experimental controls and capture tools.";
 
     q('batteryPreheatSettingsRow')?.classList.toggle('hiddenByProfile',!f.preheatSupported);
-    q('doorCancelToggle').checked=!!f.doorCancel;q('doorCancelDesc').textContent="Cancel a lane change with the front door-open button.";
     const bannedSupported=!!f.bannedSupported;q('bannedDangerHead')?.classList.toggle('hiddenByProfile',!bannedSupported);q('bannedDangerZone')?.classList.toggle('hiddenByProfile',!bannedSupported);q('bannedCarToggle').checked=bannedSupported&&!!f.banned;q('bannedCarToggle').disabled=!bannedSupported;q('bannedCarDesc').textContent="Mark this vehicle as already banned or restricted.";
-    const restoreSupported=!!f.tlsscRestoreSupported,restoreVisible=restoreSupported||Number(window.__t2ProfileId)===6;q('bannedDangerHead')?.classList.toggle('hiddenByProfile',!restoreVisible);q('bannedDangerZone')?.classList.toggle('hiddenByProfile',!restoreVisible);q('tlsscRestoreRow').classList.toggle('show',restoreVisible);q('tlsscRestoreToggle').checked=restoreSupported&&!!f.tlsscRestore;q('tlsscRestoreToggle').disabled=!restoreSupported;q('tlsscRestoreDesc').textContent="TLSSC restore override can result in a ban";
+    const restoreSupported=!!f.tlsscRestoreSupported,restoreVisible=restoreSupported;q('bannedDangerHead')?.classList.toggle('hiddenByProfile',!restoreVisible);q('bannedDangerZone')?.classList.toggle('hiddenByProfile',!restoreVisible);q('tlsscRestoreRow').classList.toggle('show',restoreVisible);q('tlsscRestoreToggle').checked=restoreSupported&&!!f.tlsscRestore;q('tlsscRestoreToggle').disabled=!restoreSupported;q('tlsscRestoreDesc').textContent="TLSSC restore override can result in a ban";
     const pedalSupported=!!f.pedalMapSupported;q('pedalMapSettingsRow')?.classList.toggle('hiddenByProfile',!pedalSupported);if(q('pedalMapSelect'))q('pedalMapSelect').disabled=!pedalSupported;if(q('pedalMapPerformance'))q('pedalMapPerformance').disabled=!pedalSupported;const apDriveSupported=!!f.apDriveProfileSupported,apRegen=Number(f.apDriveProfileRegenRaw??10),apRegenLabel=apDriveRegenName(apRegen);const apDriveRow=q('apDriveProfileSettingsRow');if(apDriveRow)apDriveRow.classList.toggle('hiddenByProfile',!apDriveSupported);if(q('apDriveProfileToggle')){q('apDriveProfileToggle').checked=apDriveSupported&&!!f.apDriveProfile;q('apDriveProfileToggle').disabled=!apDriveSupported}if(q('apDriveRegenSelect')){q('apDriveRegenSelect').value=String(apRegen);q('apDriveRegenSelect').disabled=!apDriveSupported}if(q('apDriveProfileDesc'))q('apDriveProfileDesc').textContent="Use Chill acceleration and chosen regen during AP.";if(q('apDriveProfileOwnership'))q('apDriveProfileOwnership').textContent=f.apDriveProfile?'ON · AP only':'OFF';if(q('apDriveProfileRegenStatus'))q('apDriveProfileRegenStatus').textContent=apRegenLabel+' · raw '+apRegen;
   }
   async function refreshFeatures(){try{applyFeatures(await jget('/api/features/status'))}catch(e){}}
   async function setApDriveRegen(raw){try{const f=await featurePostJson('/api/features/ap-drive-profile?regen='+encodeURIComponent(raw));applyFeatures(f);;fetchPedalMap()}catch(e){;await refreshFeatures()}}
   if(q('pedalMapSelect'))q('pedalMapSelect').onchange=e=>setPedalMap(e.target.value||'stock');if(q('pedalMapPerformance'))q('pedalMapPerformance').onclick=()=>{const perfActive=q('pedalMapPerformance').getAttribute('aria-pressed')==='true';setPedalMap(perfActive?'stock':'performance')};if(q('apDriveRegenSelect'))q('apDriveRegenSelect').onchange=e=>setApDriveRegen(e.target.value);
   if(q('apDriveProfileToggle'))q('apDriveProfileToggle').onchange=async e=>{const v=e.target.checked;try{const f=await featurePostJson('/api/features/ap-drive-profile?enabled='+(v?1:0));applyFeatures(f);;fetchPedalMap()}catch(x){;await refreshFeatures()}};
-  let s3xyMasterChangeBusy=false;
-  async function applyS3xyMaster(v){
-    if(s3xyMasterChangeBusy){if(typeof fetchS3==='function')fetchS3();return}
-    s3xyMasterChangeBusy=true;
-    try{
-      await post(v?'/api/s3xy/bluetooth-enable':'/api/s3xy/bluetooth-disable');
-      if(typeof fetchS3==='function')setTimeout(fetchS3,200);if(typeof fetchChCan==='function')setTimeout(fetchChCan,250);
-
-    }catch(x){
-      if(typeof fetchS3==='function')fetchS3()
-    }finally{s3xyMasterChangeBusy=false}
-  }
-  window.__applyS3xyMaster=applyS3xyMaster;
   q('labMenuToggle').onchange=async e=>{const v=e.target.checked;try{const r=await post('/api/features/lab?enabled='+(v?1:0));applyFeatures(await r.json());}catch(x){e.target.checked=!v;}};
-
-  q('doorCancelToggle').onchange=async e=>{const v=e.target.checked;try{const r=await post('/api/features/door-cancel?enabled='+(v?1:0));applyFeatures(await r.json());}catch(x){e.target.checked=!v;}};
 
   q('tlsscRestoreToggle').onchange=e=>{if(e.target.checked){e.target.checked=false;q('restoreConfirmCheck').checked=false;q('confirmRestoreEnable').disabled=true;openModal('restoreWarningModal')}else{post('/api/features/tlssc-restore?enabled=0').then(r=>r.json()).then(applyFeatures).catch(()=>refreshFeatures())}};
   q('restoreConfirmCheck').onchange=e=>q('confirmRestoreEnable').disabled=!e.target.checked;q('cancelRestoreEnable').onclick=()=>{closeModal('restoreWarningModal');refreshFeatures()};q('confirmRestoreEnable').onclick=async()=>{if(!q('restoreConfirmCheck').checked)return;try{const r=await post('/api/features/tlssc-restore?enabled=1');applyFeatures(await r.json());closeModal('restoreWarningModal')}catch(e){;refreshFeatures()}};
 
   q('bannedCarToggle').onchange=e=>{if(e.target.checked){e.target.checked=false;openModal('bannedWarningModal')}else{post('/api/features/banned?enabled=0').then(r=>r.json()).then(applyFeatures).catch(()=>{;refreshFeatures()})}};
   q('cancelBannedEnable').onclick=()=>{closeModal('bannedWarningModal');refreshFeatures()};q('confirmBannedEnable').onclick=async()=>{try{const r=await post('/api/features/banned?enabled=1');applyFeatures(await r.json());closeModal('bannedWarningModal')}catch(e){}};
-  q('resetSettingsBtn').onclick=()=>openModal('resetSettingsWarningModal');q('cancelResetSettings').onclick=()=>closeModal('resetSettingsWarningModal');q('confirmResetSettings').onclick=async()=>{showReconnectScreen('Resetting Firmware Settings','Preserving vehicle profile, Wi-Fi settings and Bluetooth data.\nReconnect to T-2CAN Wi-Fi manually if Auto-Join is disabled.');try{await post('/api/system/reset-settings');waitForT2CanReconnect({title:'Resetting Firmware Settings'})}catch(e){q('profileRebootScreen').classList.remove('show');otaUiPhase='idle';}};
-  q('resetNvsKeepBleBtn').onclick=()=>openModal('resetNvsKeepBleWarningModal');q('cancelResetNvsKeepBle').onclick=()=>closeModal('resetNvsKeepBleWarningModal');q('confirmResetNvsKeepBle').onclick=async()=>{showReconnectScreen('重置设置 · 保留蓝牙','Clearing profile, Wi-Fi, settings and diagnostics while preserving BLE bonds.\nReconnect to the default T2CAN Wi-Fi and select the vehicle profile again.');try{await post('/api/system/reset-nvs-keep-ble');waitForT2CanReconnect({title:'Reset NVS · Keep S3XY & BLE',minWaitMs:2600})}catch(e){q('profileRebootScreen').classList.remove('show');otaUiPhase='idle';}};
+  q('resetSettingsBtn').onclick=()=>openModal('resetSettingsWarningModal');q('cancelResetSettings').onclick=()=>closeModal('resetSettingsWarningModal');q('confirmResetSettings').onclick=async()=>{showReconnectScreen('Resetting Firmware Settings','Preserving vehicle profile and Wi-Fi settings.\nReconnect to T-2CAN Wi-Fi manually if Auto-Join is disabled.');try{await post('/api/system/reset-settings');waitForT2CanReconnect({title:'Resetting Firmware Settings'})}catch(e){q('profileRebootScreen').classList.remove('show');otaUiPhase='idle';}};
   q('factoryResetBtn').onclick=()=>openModal('factoryWarningModal');q('cancelFactoryReset').onclick=()=>closeModal('factoryWarningModal');q('confirmFactoryReset').onclick=async()=>{showReconnectScreen('Factory Reset · Rebooting','Erasing all NVS, including Wi-Fi credentials, then returning to Profile Setup Mode.\nReconnect to the default T2CAN Wi-Fi if Auto-Join is disabled.');try{await post('/api/system/factory-reset');waitForT2CanReconnect({title:'Factory Reset · Rebooting',minWaitMs:2600})}catch(e){q('profileRebootScreen').classList.remove('show');otaUiPhase='idle';}};
   q('migrationContinueBtn').onclick=()=>closeModal('migrationNoticeModal');
 
@@ -2598,7 +2479,6 @@ Select the exact vehicle family, then choose the CAN topology physically connect
 Changing the vehicle profile is applied only at the next boot. CAN TX is blocked before the new profile is committed and T-2CAN reboots.	车型配置只会在下次启动时生效。提交新配置并重启前，CAN 发送保持禁用。
 VEHICLE FUNCTIONS PAUSED	车辆功能已暂停
 Choose CAN connection next	下一步选择 CAN 连接
-Fixed · Party CAN + VH CAN	固定 · Party CAN + VH CAN
 Body + Chassis or Party + Chassis	车身 + 底盘，或 Party + 底盘
 CAN Connection	CAN 连接
 Body CAN + Chassis CAN	车身 CAN + 底盘 CAN
@@ -2624,7 +2504,7 @@ Confirm & Reboot	确认并重启
 Rebooting T-2CAN	正在重启 T-2CAN
 Reconnect to T-2CAN Wi-Fi. The dashboard will retry automatically.	请重新连接 T-2CAN Wi-Fi，页面会自动重试。
 Could not read the profile status. This does not confirm an NVS storage fault. Retry Status to check again.	无法读取车型配置状态，但这并不代表 NVS 存储故障。请重试获取状态。
-NVS storage is unavailable. Profile saving is blocked. Use Factory Reset to recover; this erases all settings and BLE bonds.	NVS 存储不可用，已阻止保存车型。请通过恢复出厂设置修复；这会清除所有设置和 BLE 绑定。
+NVS storage is unavailable. Profile saving is blocked. Use Factory Reset to recover; this erases all settings.	NVS 存储不可用，已阻止保存车型。请通过恢复出厂设置修复；这会清除所有设置。
 Save result could not be confirmed. Reconnect to T-2CAN Wi-Fi and use Check Status before retrying. The controller may already be rebooting.	无法确认保存结果。请重新连接 T-2CAN Wi-Fi，先检查状态再重试；控制器可能已经正在重启。
 Profile save failed: 	车型保存失败：
 Your selection is kept. Retry Save Profile & Reboot.	您的选择已保留，请重新保存车型并重启。
@@ -2649,14 +2529,10 @@ TX OK	发送成功
 Fail	失败
 No frames yet	尚未收到帧
 Devices	设备
-S3XY Buttons paired directly to T-2CAN.	直接配对到 T-2CAN 的 S3XY 按钮。
-S3XY Buttons	S3XY 按钮
  / 3 paired	 / 3 已配对
 + Add Button	+ 添加按钮
-Checking Bluetooth…	正在检查蓝牙…
 Wireless Settings ›	无线设置 ›
 Paired Buttons	已配对按钮
-No paired S3XY buttons.	没有已配对的 S3XY 按钮。
 Settings	设置
 Vehicle profile · locked at boot	车型配置 · 启动时锁定
 Change	更改
@@ -2683,14 +2559,12 @@ Continuous AP	连续 AP
 Re-engage AP after a signaled lane change.	在转向灯变道完成后重新启用 AP。
 AP Accel / Regen	AP 加速 / 能量回收
 Use Chill acceleration and chosen regen during AP.	AP 期间使用舒适加速和所选能量回收强度。
-Use S3XY buttons for assigned vehicle actions.	使用 S3XY 按钮执行分配的车辆操作。
 LAB Menu	实验室菜单
 Show experimental controls and capture tools.	显示实验性控制和采集工具。
 System	系统
 Firmware	固件
 Current application	当前应用程序
 Wireless	无线连接
-Bluetooth, S3XY reconnect and Wi-Fi	蓝牙、S3XY 重连和 Wi-Fi
 Appearance	外观
 Follows phone setting	跟随手机设置
 FOLLOW PHONE	跟随手机
@@ -2708,7 +2582,6 @@ Firmware Update	固件更新
 Install an application .bin file	安装应用程序 .bin 文件
 Restart controller	重启控制器
 Reset Feature Settings	重置功能设置
-Reset Setup · Keep S3XY	重置配置 · 保留 S3XY
 Banned Car	已封禁车辆
 DANGER	危险
 Review warnings before enabling	启用前请阅读警告
@@ -2767,7 +2640,6 @@ Upload error	上传错误
 Upload cancelled	上传已取消
 Upload timed out	上传超时
 Preparing Driver Monitoring CSV	正在准备驾驶员监控 CSV
-Preparing BLE CSV	正在准备 BLE CSV
 Preparing System Stats JSON	正在准备系统统计 JSON
 Preparing CAN A TX CSV	正在准备 CAN A 发送 CSV
 Preparing CAN B TX CSV	正在准备 CAN B 发送 CSV
@@ -2784,9 +2656,6 @@ Reset Current Profile	重置当前配置
 Reset Mode A	重置 Mode A
 Apply Wi-Fi Settings	应用 Wi-Fi 设置
 Send B6 Handshake	发送 B6 握手
-Clear BLE Log	清除 BLE 日志
-Reset Bluetooth Data	重置蓝牙数据
-Resetting Bluetooth Data	正在重置蓝牙数据
 Resetting Firmware Settings	正在重置固件设置
 Factory Reset · Rebooting	恢复出厂设置 · 正在重启
 Reboot T-2CAN	重启 T-2CAN
@@ -2905,8 +2774,6 @@ Excellent signal	信号极好
 Good signal	信号良好
 Weak signal	信号较弱
 Very weak signal	信号很弱
-Bluetooth Off	蓝牙已关闭
-Bluetooth is off	蓝牙已关闭
 Connected	已连接
 Preparing…	正在准备…
 Reconnecting…	正在重新连接…
@@ -2919,48 +2786,33 @@ Auto connect	自动连接
 Manual connect	手动连接
 Not currently connected	当前未连接
 Disconnected manually	已手动断开
-Current Bluetooth state	当前蓝牙状态
 Connect manually now.	立即手动连接。
 Disconnect this button until manually reconnected.	断开此按钮，直到手动重新连接。
 Global Auto Connect is ON. This device setting controls whether this button participates.	全局自动连接已开启。此设备设置决定该按钮是否参与自动连接。
 Global Auto Connect is OFF in Settings → Wireless.	设置 → 无线连接中的全局自动连接已关闭。
 Global Auto Connect is off.	全局自动连接已关闭。
-Bluetooth is busy. Please try again.	蓝牙正忙，请重试。
 Pair request could not be started.	无法启动配对请求。
-The Bluetooth connection could not be completed.	无法完成蓝牙连接。
 No buttons are currently paired.	当前没有已配对按钮。
-Ready to add an S3XY Button	可以添加 S3XY 按钮
 All devices connected	所有设备均已连接
 No devices connected	没有设备已连接
 One or more buttons need attention.	一个或多个按钮需要处理。
 T-2CAN will keep trying eligible buttons.	T-2CAN 会持续尝试连接可用的按钮。
-Enable Bluetooth in Settings → Wireless to use S3XY Buttons.	请在设置 → 无线连接中启用蓝牙，以使用 S3XY 按钮。
-No paired S3XY buttons.<br>Tap + Add Button to get started.	没有已配对的 S3XY 按钮。<br>轻点“+ 添加按钮”开始。
-Bluetooth is off.<br>Saved button settings remain preserved.	蓝牙已关闭。<br>已保存的按钮设置仍会保留。
-Add S3XY Button	添加 S3XY 按钮
-S3XY Button Found	发现 S3XY 按钮
 Multiple Buttons Found	发现多个按钮
 Searching…	正在搜索…
-Searching for a pairing-mode S3XY Button. Keep the button close to T-2CAN until setup finishes.	正在搜索处于配对模式的 S3XY 按钮。请将按钮靠近 T-2CAN，直到配置完成。
 More than one unregistered button is nearby. Choose the correct button.	附近有多个未注册按钮，请选择正确的按钮。
 A pairing-mode button was found. T-2CAN will start pairing automatically.	已发现处于配对模式的按钮，T-2CAN 将自动开始配对。
 AUTO PAIRING…	自动配对中…
 Already Added	已添加
 Scan Again	重新扫描
 Connecting	正在连接
-S3XY Button Connected	S3XY 按钮已连接
 The button	该按钮
 Configure Button	配置按钮
 Couldn't Connect	无法连接
-The button could not be prepared. No incomplete registry entry is kept after a failed pair.	按钮配置失败，配对失败后不会保留不完整的注册记录。
 CONNECTION ERROR	连接错误
 Try Again	重试
 Device found	已发现设备
-Bluetooth connected	蓝牙已连接
 Securing connection	正在建立安全连接
 Preparing button	正在准备按钮
-Press and HOLD the S3XY Button. Keep holding it until Connected appears. T-2CAN will search for the button and prepare the secure Bluetooth connection.	请按住 S3XY 按钮，直到显示“已连接”。T-2CAN 会搜索按钮并准备安全的蓝牙连接。
-Keep the S3XY Button pressed while T-2CAN completes the secure connection. Release it after Connected appears.	在 T-2CAN 完成安全连接期间请保持按住 S3XY 按钮，显示“已连接”后再松开。
 New buttons start with no vehicle actions assigned.	新按钮默认未分配车辆操作。
 Single	单击
 Double	双击
@@ -2993,18 +2845,12 @@ Research Capture Reset	重置研究采集
 Unavailable for current profile	当前车型不可用
 BUTTON ACTIONS	按钮操作
 Device name	设备名称
-The saved registry entry, action mappings and BLE bond will be removed.	已保存的注册记录、操作映射和 BLE 绑定将被删除。
 Diagnostics	诊断
-S3XY Button Diagnostics	S3XY 按钮诊断
 Connection	连接
 Connection settings	连接设置
 Auto Connect	自动连接
 Reconnects saved buttons automatically.	自动重新连接已保存的按钮。
-Bluetooth Master	蓝牙主机
-BLE hardware · independent of S3XY · pairings saved.	BLE 硬件 · 独立于 S3XY · 保留配对。
-S3XY Auto Connect	S3XY 自动连接
 Registered Buttons	已注册按钮
-Saved S3XY registry	已保存的 S3XY 注册表
 Wireless Settings	无线设置
 Wi-Fi	Wi-Fi
 WI-FI ACCESS POINT	Wi-Fi 接入点
@@ -3175,9 +3021,7 @@ Signal readiness	信号就绪状态
 Last cancellation	上次取消
 Attempts	尝试次数
 Inputs sent / failed	已发送输入 / 失败
-Door Button Cancel	车门按钮取消
 Cancel a lane change with the front door-open button.	通过前排车门打开按钮取消变道。
-Also applies to S3XY blinker buttons	同样适用于 S3XY 转向灯按钮
 Auto Speed Scroll	自动车速滚轮
 Periodic Right Speed	周期性右侧车速
 Right Speed	右侧车速
@@ -3277,7 +3121,7 @@ Uptime	运行时间
 Heap current / minimum	堆内存当前 / 最小
 Largest heap block	最大空闲堆块
 Task stack HWM · CAN A / B	任务栈高水位 · CAN A / B
-Task stack HWM · Sup / Web / BLE	任务栈高水位 · 监控 / Web / BLE
+Task stack HWM · Sup / Web	任务栈高水位 · 监控 / Web
 CAN A MCP state	CAN A MCP 状态
 CAN B TWAI state	CAN B TWAI 状态
 CAN hard reinit / fail	CAN 强制重新初始化 / 失败
@@ -3309,20 +3153,9 @@ Heartbeat timeout count · A / B / BOTH	心跳超时次数 · A / B / 两者
 Last heartbeat timeout	上次心跳超时
 Session avg/min · bus / arb / BUS OFF	会话平均/最小 · 总线 / 仲裁 / 总线关闭
 Boot Capture CSV	启动采集 CSV
-BLE CSV	BLE CSV
 System Stats JSON	系统统计 JSON
 CAN A TX CSV	CAN A 发送 CSV
 CAN B TX CSV	CAN B 发送 CSV
-S3XY / BLE	S3XY / BLE
-BLE stack	BLE 协议栈
-BLE stack initialized	BLE 协议栈已初始化
-BLE log capacity	BLE 日志容量
-BLE address type	BLE 地址类型
-BLE connect	BLE 连接
-Boot bonds / current	启动绑定 / 当前
-Bond repair armed	绑定修复已准备
-Bond repair attempts / READY	绑定修复尝试 / 就绪
-Bond persist still missing	绑定持久化仍缺失
 Identity probes / matches	身份探测 / 匹配
 Identity rebinds / mismatches	身份重绑 / 不匹配
 Identity recovery	身份恢复
@@ -3345,8 +3178,6 @@ TX block fresh / epoch / mutex	发送阻止 新鲜度 / 周期 / 互斥锁
 TX block MCP / send error	发送阻止 MCP / 发送错误
 Last TX / max gap	上次发送 / 最大间隔
 Last ULC result	上次 ULC 结果
-S3XY ULC accepted / blocked	S3XY ULC 接受 / 阻止
-S3XY ULC TX OK / FAIL	S3XY ULC 发送成功 / 失败
 RX signal details	接收信号详情
 AP state / validity	AP 状态 / 有效性
 Active turn	当前转向灯
@@ -3381,20 +3212,15 @@ Blocked mux0 frames	已阻止的 mux0 帧
 Storage	存储
 RESET FIRMWARE SETTINGS	重置固件设置
 Reset Settings	重置设置
-RESET NVS · KEEP S3XY & BLE	重置 NVS · 保留 S3XY 和 BLE
-Reset NVS · Keep BLE	重置 NVS · 保留 BLE
-Reset NVS · Keep S3XY & BLE	重置 NVS · 保留 S3XY 和 BLE
 ERASE ALL NVS	清除全部 NVS
 Erase All NVS	清除全部 NVS
 WARNING — BANNED CAR	警告 — 已封禁车辆
 I Understand — Enable	我已了解 — 启用
 DANGER — TLSSC RESTORE	危险 — TLSSC 恢复
 I Understand — Enable Restore	我已了解 — 启用恢复
-BLUETOOTH DATA	蓝牙数据
 Firmware .bin file	固件 .bin 文件
 Choose a firmware file to upload.	请选择要上传的固件文件。
 If OTA started, CAN stays stopped. Reboot T-2CAN before use.	如果 OTA 已开始，CAN 会保持停止，使用前请重启 T-2CAN。
-Bluetooth	蓝牙
 Dashboard	仪表盘
 Country	国家
 Map	地图

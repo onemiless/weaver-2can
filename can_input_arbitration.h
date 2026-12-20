@@ -30,7 +30,7 @@ static inline bool continuousApComposeNag(ContApRoute route,uint8_t *data,void *
         (owned==route&&pendingCenter&&!continuousApFsm.hasPendingPress()&&!continuousApFsm.status().releaseOwed);
     ok=routeAvailable&&!continuousApEchoAmbiguous&&stock.valid&&stock.route==route&&stock.epoch==e&&
        (uint32_t)(now-stock.rxMs)<=CONT_AP_SCROLL_FRESH_MS&&control.seen&&control.valid&&control.value==0&&control.epoch==e&&
-       (!continuousApLastTx.valid||(int32_t)(control.rxMs-continuousApLastTxMs)>0)&&!canTxAdministrativeHold&&!canUsbTxHeld()&&mcpReady&&twaiReady;
+       (!continuousApLastTx.valid||(int32_t)(control.rxMs-continuousApLastTxMs)>0)&&!canTxAdministrativeHold&&mcpReady&&twaiReady;
     if(ok){memcpy(data,stock.data,8);tsl9InputApplyCommandPure(command,data);}
   }
   portEXIT_CRITICAL(&continuousApMux);return ok;

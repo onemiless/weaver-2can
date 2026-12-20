@@ -104,9 +104,9 @@ class DashboardProfilesContracts(unittest.TestCase):
         assert 'body.t2-2027 .bottomnav.labHidden,body.t2-2027 .bottomnav.devicesHidden' in DASH
         assert 'body.t2-2027 .hiddenByProfile' in DASH
 
-        # The S3XY Devices page was retired; Bluetooth lives on the Wireless page.
+        # The S3XY Devices page and Bluetooth were retired; Wireless is Wi-Fi only.
         assert 'data-page="devices"' not in DASH and 'id="panelPair"' not in DASH
-        assert '<main class="page" data-page="wireless">' in DASH and 'id="bleClientList"' in DASH
+        assert '<main class="page" data-page="wireless">' in DASH and 'id="bleClientList"' not in DASH
 
         print('dashboard profile/BLE visibility regression checks passed')
 

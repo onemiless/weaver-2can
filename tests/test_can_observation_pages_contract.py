@@ -10,7 +10,7 @@ DASH = (ROOT / "dashboard_source.html").read_text()
 class CanObservationPagesContractTest(unittest.TestCase):
     def test_observation_group_has_direct_entries(self):
         # CAN observation entries live on the LAB page; GPS and the old
-        # wireless panel were retired (forwarding has its own page).
+        # wireless panel were retired, and CH CAN forwarding was removed.
         lab = DASH.split('<main class="page" data-page="lab">', 1)[1].split('</main>', 1)[0]
         self.assertIn("CAN 实时观察", lab)
         for panel in ("panelTurnObservation", "panelContinuousAp", "panelSummon",
@@ -18,7 +18,7 @@ class CanObservationPagesContractTest(unittest.TestCase):
             self.assertIn(f'data-panel="{panel}"', lab)
         for retired in ("panelGps", "panelWireless"):
             self.assertNotIn(f'id="{retired}"', DASH)
-        self.assertIn('<main class="page" data-page="forward">', DASH)
+        self.assertNotIn('data-page="forward"', DASH)
 
     def test_turn_observation_is_read_only_and_polled(self):
         panel = DASH.split('<section class="panel" id="panelTurnObservation">', 1)[1]

@@ -18,8 +18,6 @@ int run() {
     assert(!vehicleProfileTsl9InputOnBodyCanA(
         id, VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS));
   }
-  assert(!vehicleProfileTsl9InputOnBodyCanA(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
   return 0;
 }
 } // namespace case_legacy_y_body_scroll_route
@@ -33,8 +31,6 @@ int run() {
       VEHICLE_MODEL_3_LEGACY, VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS));
 
   // Working 0x399 profiles must not be moved to the Legacy Body route.
-  assert(!vehicleProfileNagTsl9OnBody39B(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
   assert(!vehicleProfileNagTsl9OnBody39B(
       VEHICLE_MODEL_Y_JUNIPER, VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS));
   assert(!vehicleProfileNagTsl9OnBody39B(
@@ -69,10 +65,6 @@ int run() {
 // Coverage origin: test_tsl9_profile_capability_pure.cpp
 namespace case_tsl9_profile_capability_pure {
 int run() {
-  assert(vehicleProfileNagTorqueSupported(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
-  assert(vehicleProfileNagTsl9Supported(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH));
 
   const uint8_t standardProfiles[] = {
       VEHICLE_MODEL_Y_JUNIPER,
@@ -131,9 +123,6 @@ int run() {
   assert(!vehicleProfileNagTsl9OnBody39B(
       VEHICLE_MODEL_Y_JUNIPER,
       VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS,
-      TSL9_LEGACY_ROUTE_BODY_39B_PURE));
-  assert(!vehicleProfileNagTsl9OnBody39B(
-      VEHICLE_MODEL_YL, VEHICLE_TOPOLOGY_YL_PARTY_VH,
       TSL9_LEGACY_ROUTE_BODY_39B_PURE));
   return 0;
   return 0;

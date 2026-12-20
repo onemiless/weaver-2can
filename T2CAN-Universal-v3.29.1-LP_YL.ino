@@ -1,4 +1,4 @@
-// T2CAN Universal v3.30.2-BLE331Z - Waveshare preserved
+// T2CAN Universal v3.30.2 - Waveshare preserved
 
 #include <Arduino.h>
 #include <WiFi.h>
@@ -9,20 +9,6 @@
 #include <esp_heap_caps.h>
 #include <freertos/semphr.h>
 #include <Update.h>
-#include <BLEDevice.h>
-#include <BLEUtils.h>
-#include <BLEScan.h>
-#include <BLEAdvertisedDevice.h>
-#include <BLEClient.h>
-#include <BLESecurity.h>
-#if defined(CONFIG_BLUEDROID_ENABLED)
-#include <BLE2902.h>
-#include <esp_gap_ble_api.h>
-#elif defined(CONFIG_NIMBLE_ENABLED)
-#include <host/ble_gap.h>
-#include <host/ble_store.h>
-#include <services/gap/ble_svc_gap.h>
-#endif
 #include "driver/twai.h"
 #include "pin_config.h"
 #include <mcp2515.h>
@@ -32,12 +18,6 @@
 #define T2CAN_SERIAL_DIAGNOSTICS 0
 #endif
 #include "serial_diag.h"
-#if T2CAN_SERIAL_DIAGNOSTICS
-#error "USB CAN logger requires diagnostics disabled to preserve protocol framing"
-#endif
-#if !ARDUINO_USB_MODE || !ARDUINO_USB_CDC_ON_BOOT
-#error "USB CAN logger requires Hardware CDC and JTAG with CDC on boot"
-#endif
 #include "index_html.h"
 #include "lab_fonts.h"
 #include "dashboard_icon.h"
@@ -57,7 +37,6 @@
 #include "can_busoff_persistence_pure.h"
 #include "auto_lane_change_enable_pure.h"
 #include "country_override_pure.h"
-#include "nvs_keep_ble_reset_pure.h"
 #include "tsl9_input_scheduler_pure.h"
 #include "driver_window_lab_pure.h"
 #include "driver_monitor_capture_pure.h"
@@ -74,12 +53,8 @@
 #include "continuous_ap_fsm_pure.h"
 #include "t2can_core_state.h"
 #include "t2can_forward.h"
-#include "can_usb_logger.h"
 #include "can_research_capture.h"
 #include "driver_monitor_capture.h"
-#define CH_CAN_BRIDGE_TLSSC_DIAGNOSTIC 1
-#include "ch_can_bridge.h"
-#include "s3xy_ble.h"
 #include "can_core.h"
 #include "can_busoff_persistence.h"
 #include "vehicle_logic.h"
@@ -87,12 +62,10 @@
 #include "preheat_runtime.h"
 #include "web_api.h"
 #include "can_runtime.h"
-#include "can_usb_logger_task.h"
 
 void setup() {
   bootTime = millis();
   Serial.begin(115200);
-  canUsbLoadMode();
   setCanTxAdministrativeHold(false);
   delay(100); // Boot settle retained for behavior compatibility; CAN startup is not held here
 
@@ -115,61 +88,41 @@ void setup() {
   if (err != ESP_OK) {
     vehicleProfileNvsError = true;
     vehicleProfileSetupMode = true;
-    T2CAN_SERIAL_PRINTF("NVS: Init failed %d (%s) -> SAFE SETUP MODE, no CAN/BLE\n",
+    T2CAN_SERIAL_PRINTF("NVS: Init failed %d (%s) -> SAFE SETUP MODE, no CAN\n",
                   (int)err, esp_err_to_name(err));
   } else {
-    bool keepBleResetGuardActive = false;
-    const bool keepBleResetGuardReadOk =
-        resetNvsKeepBleGuardRead(keepBleResetGuardActive);
-    const NvsKeepBleGuardBootActionPure keepBleBootAction =
-        nvsKeepBleGuardBootActionPure(
-            keepBleResetGuardReadOk, keepBleResetGuardActive);
-    if (keepBleBootAction == NVS_KEEP_BLE_GUARD_SAFE_ERROR_PURE) {
+    CheckedPreferences profileProbe;
+    bool universalInitialized = false;
+    uint8_t storedProfile = VEHICLE_PROFILE_NONE;
+    const bool profileProbeOpened =
+        profileProbe.begin(VEHICLE_PROFILE_NAMESPACE, true);
+    if (profileProbeOpened) {
+      universalInitialized = profileProbe.getBool(VEHICLE_UNIVERSAL_INIT_KEY, false);
+      storedProfile = profileProbe.getUChar(VEHICLE_PROFILE_KEY, VEHICLE_PROFILE_NONE);
+      vehicleProfileMigrationNotice = profileProbe.getBool(VEHICLE_MIGRATION_NOTICE_KEY, false);
+    }
+    const bool profileProbeReadOk = profileProbeOpened && profileProbe.ok();
+    profileProbe.end();
+
+    if (!profileProbeReadOk) {
       vehicleProfileNvsError = true;
       vehicleProfileSetupMode = true;
-      T2CAN_SERIAL_PRINTLN("BLE-preserving reset guard unreadable -> SAFE SETUP MODE");
-    } else if (keepBleBootAction == NVS_KEEP_BLE_GUARD_RECOVER_PURE) {
-      if (!resetNvsKeepBleRecoverIfNeeded()) {
-        vehicleProfileNvsError = true;
-        T2CAN_SERIAL_PRINTLN("BLE-preserving reset recovery failed -> SAFE SETUP MODE");
-      } else {
-        T2CAN_SERIAL_PRINTLN("BLE-preserving reset recovered after interrupted reset");
+      T2CAN_SERIAL_PRINTLN("Vehicle profile read failed -> SAFE SETUP MODE, preserving NVS");
+    } else if (!vehicleProfileValid(storedProfile)) {
+      if (!universalInitialized) {
+        T2CAN_SERIAL_PRINTLN("Universal first boot: erasing previous NVS configuration...");
+        if (nvs_flash_erase() == ESP_OK && nvs_flash_init() == ESP_OK &&
+            vehicleProfileWriteBootstrapMarker(true)) {
+          vehicleProfileMigrationNotice = true;
+        } else {
+          vehicleProfileNvsError = true;
+          T2CAN_SERIAL_PRINTLN("Universal migration erase/re-init failed -> SAFE SETUP MODE");
+        }
       }
       vehicleProfileSetupMode = true;
-    } else {
-      CheckedPreferences profileProbe;
-      bool universalInitialized = false;
-      uint8_t storedProfile = VEHICLE_PROFILE_NONE;
-      const bool profileProbeOpened =
-          profileProbe.begin(VEHICLE_PROFILE_NAMESPACE, true);
-      if (profileProbeOpened) {
-        universalInitialized = profileProbe.getBool(VEHICLE_UNIVERSAL_INIT_KEY, false);
-        storedProfile = profileProbe.getUChar(VEHICLE_PROFILE_KEY, VEHICLE_PROFILE_NONE);
-        vehicleProfileMigrationNotice = profileProbe.getBool(VEHICLE_MIGRATION_NOTICE_KEY, false);
-      }
-      const bool profileProbeReadOk = profileProbeOpened && profileProbe.ok();
-      profileProbe.end();
-
-      if (!profileProbeReadOk) {
-        vehicleProfileNvsError = true;
-        vehicleProfileSetupMode = true;
-        T2CAN_SERIAL_PRINTLN("Vehicle profile read failed -> SAFE SETUP MODE, preserving NVS");
-      } else if (!vehicleProfileValid(storedProfile)) {
-        if (!universalInitialized) {
-          T2CAN_SERIAL_PRINTLN("Universal first boot: erasing previous NVS configuration...");
-          if (nvs_flash_erase() == ESP_OK && nvs_flash_init() == ESP_OK &&
-              vehicleProfileWriteBootstrapMarker(true)) {
-            vehicleProfileMigrationNotice = true;
-          } else {
-            vehicleProfileNvsError = true;
-            T2CAN_SERIAL_PRINTLN("Universal migration erase/re-init failed -> SAFE SETUP MODE");
-          }
-        }
-        vehicleProfileSetupMode = true;
-      } else if (!vehicleProfileLoadFromNvs()) {
-        vehicleProfileSetupMode = true;
-        T2CAN_SERIAL_PRINTLN("Vehicle profile invalid/incomplete -> SAFE SETUP MODE");
-      }
+    } else if (!vehicleProfileLoadFromNvs()) {
+      vehicleProfileSetupMode = true;
+      T2CAN_SERIAL_PRINTLN("Vehicle profile invalid/incomplete -> SAFE SETUP MODE");
     }
   }
 
@@ -180,8 +133,8 @@ void setup() {
   }
 
   // No valid profile means fail-closed setup mode: Wi-Fi/Web/OTA/profile
-  // selection only. CAN controllers, CAN tasks, recovery supervisor and BLE
-  // are not initialized.
+  // selection only. CAN controllers, CAN tasks and recovery supervisor are
+  // not initialized.
   if (vehicleProfileSetupMode || vehicleProfileNvsError) {
     T2CAN_SERIAL_PRINTF("PROFILE SETUP MODE profile=%u nvsError=%s migrationNotice=%s\n",
                   (unsigned)activeVehicleProfile, vehicleProfileNvsError ? "YES" : "NO",
@@ -216,14 +169,6 @@ void setup() {
   autoLaneChangeLabCfgLoadAndMigrate();
   countryOverrideCfgLoad();
   r79CfgLoad();
-  s3xyAutoLoadConfig();
-#if defined(CH_CAN_BRIDGE_TLSSC_DIAGNOSTIC)
-  portENTER_CRITICAL(&s3xyMux);
-  s3xyBluetoothEnabled = true;
-  portEXIT_CRITICAL(&s3xyMux);
-#endif
-  chCanBridgeInit();
-  chCanBridgeObserveBoot((uint8_t)esp_reset_reason(), rtcBootCount);
   preheatMenuLoad();
   nvsSchemaFinalize();
   canBusOffPersistenceLoad();
@@ -251,10 +196,6 @@ void setup() {
                 (unsigned)r79Mode1TxWaitMode, (unsigned)r79Mode1DelayMs,
                 r79Mode2ReinjectEnabled ? 1u : 0u,
                 (unsigned)r79Mode2DelayMs);
-  T2CAN_SERIAL_PRINTF("S3XY bluetooth=%s auto-connect=%s registry=%u/%u\n",
-                s3xyBluetoothEnabled ? "ON" : "OFF",
-                s3xyAutoEnabled ? "true" : "false",
-                (unsigned)s3xyRegisteredCount(), (unsigned)S3XY_MAX_DEVICES);
 
   // Board power-on is treated as the wake signal for RX.
   // Existing per-feature validity gates still control every injection/TX path.
@@ -287,7 +228,7 @@ void setup() {
   T2CAN_SERIAL_PRINTLN("[CAN B] Initializing TWAI...");
   twai_general_config_t g = TWAI_GENERAL_CONFIG_DEFAULT(
       (gpio_num_t)CAN_TX, (gpio_num_t)CAN_RX,
-      canUsbPassive() ? TWAI_MODE_LISTEN_ONLY : TWAI_MODE_NORMAL);
+      TWAI_MODE_NORMAL);
   g.rx_queue_len = 256;
   g.tx_queue_len = TWAI_TX_QUEUE_LEN;
   twai_timing_config_t t = TWAI_TIMING_CONFIG_500KBITS();
@@ -315,7 +256,6 @@ void setup() {
   bootCaptureMarkOnce(&bootCapCanInitDoneMs);
 
   // Start CAN tasks immediately after both controllers are ready/running.
-  chCanBus1Init();
   BaseType_t retMcp = xTaskCreatePinnedToCore(canTaskMcp, "canA", 8192, nullptr, 5, &canTaskMcpHandle, 1);
   if (retMcp != pdPASS) {
     T2CAN_SERIAL_PRINTF("CAN A task creation failed: %d\n", retMcp);
@@ -344,23 +284,7 @@ void setup() {
     restartT2CanSafely();
   }
 
-  // S3XY BLE task runs independently on core 0. If Bluetooth Master is OFF it
-  // never initializes BLEDevice at all. If ON, the mapper remains lazy with no
-  // saved target and auto-initializes for saved targets or explicit commands.
-  if (s3xyBluetoothEnabled) {
-    BaseType_t retS3xy = xTaskCreatePinnedToCore(s3xyMapperTask, "s3xyMap", 8192, nullptr, 1, &s3xyTaskHandle, 0);
-    if (retS3xy != pdPASS) {
-      T2CAN_SERIAL_PRINTF("S3XY mapper task creation failed: %d\n", retS3xy);
-      // Mapping is diagnostic only; do not reboot or disturb proven CAN logic.
-    }
-  } else {
-    s3xyTaskHandle = nullptr;
-    T2CAN_SERIAL_PRINTLN("S3XY: OFF · BLE task not started");
-  }
-
   T2CAN_SERIAL_PRINTLN("BOOT OK");
-  canUsbStartTask();
-  __atomic_fetch_add(&canUsbControllerEpoch, 1U, __ATOMIC_RELAXED);
 }
 
 void loop() {

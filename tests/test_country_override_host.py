@@ -82,7 +82,7 @@ bool canTxAdministrativeHold=false, mcpReady=true, twaiReady=true;
 bool labMenuEnabled=true, r79Active=true, admission=true, summonHeartbeatOverrideEnabled=false;
 int lab3f8Mux=0;
 volatile uint32_t lab3f8Generation=1;
-uint8_t activeVehicleProfile=1, activeVehicleTopology=1;
+uint8_t activeVehicleProfile=2, activeVehicleTopology=3;
 uint32_t mcpTxOk=0, mcpTxFail=0;
 uint8_t mcpTxFailConsecutive=0;
 uint32_t millis() { return 100; }
@@ -136,7 +136,7 @@ int main() {
   const uint8_t carConfig[8]={1,0xAA,'R','F',4,5,6,7};
   for (uint8_t profile=1; profile<=5; ++profile) {
     for (uint8_t topology=1; topology<=3; ++topology) {
-      bool valid=profile==1 ? topology==1 : topology!=1;
+      bool valid=profile!=1 && topology!=1; // 1/1 was the retired Model Y L
       for (int message=0; message<2; ++message) {
         for (int bus=0; bus<2; ++bus) {
           const uint32_t id=message ? 0x7FF : 0x238;
@@ -293,7 +293,7 @@ bool canTxAdministrativeHold=false, mcpReady=true, twaiReady=true;
 bool labMenuEnabled=true, r79Active=true, admission=true, summonHeartbeatOverrideEnabled=false;
 int lab3f8Mux=0;
 volatile uint32_t lab3f8Generation=1;
-uint8_t activeVehicleProfile=1, activeVehicleTopology=1;
+uint8_t activeVehicleProfile=2, activeVehicleTopology=3;
 uint32_t mcpTxOk=0, mcpTxFail=0;
 uint8_t mcpTxFailConsecutive=0;
 uint32_t millis() { return 100; }
@@ -353,7 +353,7 @@ int main(){
   twai_message_t b{0x238,false,false,8,{}};memcpy(b.data,a.data,8);
   countryOverrideObserve238CanA(a,1);countryOverrideObserve238CanB(b,1);
   assert(sendsB==(country!=0));
-  assert(sendsA==0); // Y L CAN A is Party; 238 is received on CAN B.
+  assert(sendsA==0); // Party CAN A; 238 is received on CAN B.
  }
  // Country STOCK still permits Map US; closed R79 authorization still blocks it.
  assert(countryOverrideSetModeWithBarrier(0,1));r79Active=false;sendsA=0;

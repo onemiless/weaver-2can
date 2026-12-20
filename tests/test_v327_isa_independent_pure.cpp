@@ -4,12 +4,13 @@
 #include "../vehicle_profile.h"
 int main() {
   // Every supported topology has an independent ISA capability; preserve Nag.
-  for (uint8_t model=1; model<=5; ++model) {
+  for (uint8_t model=1; model<=6; ++model) {
     for (uint8_t topology=0; topology<=4; ++topology) {
-      const bool valid = model==VEHICLE_MODEL_YL ? topology==1u
-                                                : topology==2u || topology==3u;
+      // Model IDs 1 (YL) and 6 (Model S) are retired and never valid.
+      const bool retired = model==1u || model==6u;
+      const bool valid = !retired && (topology==2u || topology==3u);
       assert(vehicleProfileIsaSuppressionSupported(model,topology)==valid);
-      if (model!=VEHICLE_MODEL_YL && topology==3u)
+      if (!retired && topology==3u)
         assert(!vehicleProfileNagTsl9Supported(model,topology));
     }
   }

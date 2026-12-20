@@ -75,7 +75,7 @@ bool canTxAdministrativeHold=false, mcpReady=true, twaiReady=true;
 bool labMenuEnabled=true, r79Active=true, admission=true, summonHeartbeatOverrideEnabled=false;
 int lab3f8Mux=0;
 volatile uint32_t lab3f8Generation=1;
-uint8_t activeVehicleProfile=1, activeVehicleTopology=1;
+uint8_t activeVehicleProfile=2, activeVehicleTopology=3;
 uint32_t mcpTxOk=0, mcpTxFail=0;
 uint8_t mcpTxFailConsecutive=0;
 uint32_t millis() { return 100; }
@@ -135,7 +135,7 @@ int main(){
   twai_message_t b{0x238,false,false,8,{}};memcpy(b.data,a.data,8);
   countryOverrideObserve238CanA(a,1);countryOverrideObserve238CanB(b,1);
   assert(sendsB==(country!=0));
-  assert(sendsA==0); // Y L CAN A is Party; 238 is received on CAN B.
+  assert(sendsA==0); // Party CAN A; 238 is received on CAN B.
  }
  // Country STOCK still permits Map US; closed R79 authorization still blocks it.
  assert(countryOverrideSetModeWithBarrier(0,1));r79Active=false;sendsA=0;
