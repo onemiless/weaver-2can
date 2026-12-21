@@ -9,7 +9,7 @@ let country={countrySupported:true,countryMode:0,mapMode:0,countryGateOpen:false
 let reject=false,failRead=false,heldPath='',holdNext=false,release,started;const writes=[];
 await page.route('http://v315.test/**',async route=>{const u=new URL(route.request().url());if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html});let body={},status=200;
 if(u.pathname==='/api/features/status')body={lab:true};
-if(u.pathname==='/api/profile/status')body={setupMode:false,profile:3,topology:2,turn:1};
+if(u.pathname==='/api/profile/status')body={profile:3,topology:2,turn:1};
 if(u.pathname==='/api/country/stats')body={...country};
 if(u.pathname.endsWith('/update')&&u.pathname==='/api/country/update'){
 writes.push([u.pathname,u.searchParams.toString()]);if(reject){status=503;body={error:'save-failed'};}else if(u.pathname==='/api/country/update'){for(const[k,v]of u.searchParams)country[k]=Number(v);body={...country};}}
@@ -17,7 +17,7 @@ writes.push([u.pathname,u.searchParams.toString()]);if(reject){status=503;body={
 if(failRead&&u.pathname.endsWith('/stats')){status=503;body={error:'unavailable'};}
 if(holdNext&&u.pathname===heldPath){holdNext=false;await new Promise(resolve=>{release=resolve;started();});}
 await route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});});
-const setup=async()=>{universalBootReady=false;labEnabled=true;document.body.classList.remove('setup-active');openPanel('panelCountry');await fetchCountryOverrideLab();};
+const setup=async()=>{universalBootReady=false;labEnabled=true;openPanel('panelCountry');await fetchCountryOverrideLab();};
 await page.goto('http://v315.test/',{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>universalBootReady);await page.evaluate(setup);
 assert.equal(await page.locator('#countryMapMode').count(),1,'country and map must have independently saved controls');
 assert.deepEqual(await page.locator('#countryMapMode option').evaluateAll(es=>es.map(e=>[e.value,e.textContent])),[['0','STOCK'],['1','US · 0'],['2','KOREA · 7']]);

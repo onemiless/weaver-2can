@@ -38,6 +38,8 @@ static inline bool countryOverrideRouteAllowedPure(uint8_t profile,
                                                    uint8_t bus,
                                                    uint32_t id) {
   if (bus > 1u || !vehicleProfileTopologyValid(profile, topology)) return false;
+  // Bus 0 is CAN A: never transmit there until its role is confirmed.
+  if (bus == 0u && !vehicleProfileCanAKnown(profile, topology)) return false;
   if (id == 0x7FFu) return true;
   if (id == 0x238u) return bus == 1u || vehicleProfileCanAIsBody(profile, topology);
   return false;

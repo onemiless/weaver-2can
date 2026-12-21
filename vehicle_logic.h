@@ -73,7 +73,7 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
   twai_message_t out = *msg;
   esp_err_t err = ESP_ERR_INVALID_STATE;
   if (!canTxAdministrativeHold && autopilotControlTransportReady() &&
-      vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology) &&
+      activeCanBIsChassis() &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, requiredFreshMask) &&
       autopilotControlAdmissionOpen()) {
     const bool displayGenerationValid = displayGeneration ==
@@ -171,32 +171,6 @@ static volatile uint32_t lastDASStatusMillis = 0;  // diagnostic age only; not a
 // confirmed AP label briefly while every functional AP gate remains invalid.
 static ApDisplayHoldPure apDisplayHold = {};
 
-// NAG right-speed assistance. Torque mode restores the former independently
-// configurable periodic pulse and can use either the four-step V8.2 waveform
-// or the compact +1/-1 pair. TSL9 periodic injection is opt-in and only valid
-// while Right Speed is selected. The timer-owned TSL9 input scheduler is the
-// sole producer for both methods so warning, periodic, cleanup, and retries
-// cannot overlap.
-static constexpr uint8_t NAG_RIGHT_SCROLL_PATTERN_FOUR_STEP = 0u;
-static constexpr uint8_t NAG_RIGHT_SCROLL_PATTERN_PAIR = 1u;
-static constexpr uint8_t NAG_RIGHT_SCROLL_PATTERN_DEFAULT =
-    NAG_RIGHT_SCROLL_PATTERN_PAIR;
-static portMUX_TYPE nagRightScrollMux = portMUX_INITIALIZER_UNLOCKED;
-static volatile bool nagTorqueRightScrollEnabled = false;
-static volatile uint16_t nagTorqueRightScrollIntervalSeconds =
-    AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE;
-static volatile uint8_t nagTorqueRightScrollPattern =
-    NAG_RIGHT_SCROLL_PATTERN_DEFAULT;
-static volatile bool nagTsl9RightPeriodicEnabled = false;
-static volatile uint16_t nagTsl9RightPeriodicIntervalSeconds =
-    AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE;
-
-static inline uint8_t nagRightScrollPatternSanitize(uint8_t pattern) {
-  return pattern == NAG_RIGHT_SCROLL_PATTERN_FOUR_STEP
-      ? NAG_RIGHT_SCROLL_PATTERN_FOUR_STEP
-      : NAG_RIGHT_SCROLL_PATTERN_PAIR;
-}
-
 static volatile bool gateParked    = true;
 static volatile bool gateSummoning = false;
 static volatile bool sprSeen  = false;
@@ -241,11 +215,10 @@ static volatile uint32_t sumRx921    = 0;
 static volatile uint32_t sumRx1016   = 0;
 // ═══════════════════════════════════════════════════════════════
 // CAN IDS
-//   0x3F8 UI_driverAssistControl (Summon SPR), 0x3C2 VCLEFT_switchStatus
+//   0x3F8 UI_driverAssistControl (Summon SPR)
 // ═══════════════════════════════════════════════════════════════
 
 #define DRIVER_ASSIST_ID  0x3F8
-#define VCLEFT_SWITCH_ID   0x3C2
 
 
 
@@ -460,7 +433,7 @@ static const char* twaiStateName(int state) {
 }
 
 static SummonRoutePure activeSummonRoute() {
-  return summonRoutePure(activeVehicleProfile, activeVehicleTopology);
+  return summonRoutePure(activeVehicleProfile, activeVehicleTopology());
 }
 
 // stateMux must already be held when calling this helper. 0x118 is primary;
@@ -607,247 +580,6 @@ static inline void writeBitsLE(uint8_t *data, int startBit, int len, uint32_t va
 }
 
 
-// TSL9 input assistance is timer-owned like v8.2. Accepted stock MUX1 frames
-// update a short-lived template only; generated +1,0,-1,0 steps are serviced
-// independently at 100 ms cadence. This prevents stock RX cadence from
-// stretching the sequence and removes all ordinary/background scrolling.
-static portMUX_TYPE tsl9InputMux = portMUX_INITIALIZER_UNLOCKED;
-static Tsl9InputSchedulerPure tsl9InputScheduler = {};
-static struct can_frame tsl9InputCanATemplate = {};
-static twai_message_t tsl9InputCanBTemplate = {};
-static volatile bool tsl9InputCanATemplateValid = false;
-static volatile bool tsl9InputCanBTemplateValid = false;
-static volatile uint32_t tsl9InputCanATemplateMs = 0;
-static volatile uint32_t tsl9InputCanBTemplateMs = 0;
-static volatile uint32_t tsl9InputMux1Rx = 0;
-static volatile uint32_t tsl9InputTxOk = 0;
-static volatile uint32_t tsl9InputTxFail = 0;
-static uint32_t tsl9InputPartialTxFail = 0; // guarded by tsl9InputMux
-static volatile uint32_t tsl9InputCleanupTx = 0;
-static void tsl9InputHardResetAfterQuiesce(bool resetCounters) {
-  portENTER_CRITICAL(&tsl9InputMux);
-  tsl9InputScheduler = {};
-  tsl9InputCanATemplate = {};
-  tsl9InputCanBTemplate = {};
-  tsl9InputCanATemplateValid = false;
-  tsl9InputCanBTemplateValid = false;
-  tsl9InputCanATemplateMs = 0;
-  tsl9InputCanBTemplateMs = 0;
-  if (resetCounters) {
-    tsl9InputMux1Rx = 0;
-    tsl9InputTxOk = 0;
-    tsl9InputTxFail = 0;
-    tsl9InputPartialTxFail = 0;
-    tsl9InputCleanupTx = 0;
-  }
-  portEXIT_CRITICAL(&tsl9InputMux);
-}
-
-static void tsl9InputRequestCancel(Tsl9InputFailurePure reason,
-                                   bool invalidateTemplates) {
-  portENTER_CRITICAL(&tsl9InputMux);
-  (void)tsl9InputScheduler.forceCancel(reason, (uint32_t)millis());
-  if (invalidateTemplates) {
-    tsl9InputCanATemplateValid = false;
-    tsl9InputCanBTemplateValid = false;
-    tsl9InputCanATemplateMs = 0u;
-    tsl9InputCanBTemplateMs = 0u;
-  }
-  portEXIT_CRITICAL(&tsl9InputMux);
-}
-
-static void tsl9InputResetCounters() {
-  portENTER_CRITICAL(&tsl9InputMux);
-  tsl9InputScheduler.resetCounters();
-  tsl9InputMux1Rx = 0u;
-  tsl9InputTxOk = 0u;
-  tsl9InputTxFail = 0u;
-  tsl9InputPartialTxFail = 0u;
-  tsl9InputCleanupTx = 0u;
-  portEXIT_CRITICAL(&tsl9InputMux);
-}
-
-template <typename Frame>
-static void tsl9InputObserveRoute(const Frame &incoming, Frame &cached,
-                                  volatile bool &valid, volatile uint32_t &lastMs) {
-  const uint32_t now = (uint32_t)millis();
-  const int8_t left = tsl9InputDecodeSignedSixBitPure(incoming.data[2]);
-  const int8_t right = tsl9InputDecodeSignedSixBitPure(incoming.data[3]);
-  portENTER_CRITICAL(&tsl9InputMux);
-  cached = incoming;
-  valid = true;
-  lastMs = now;
-  tsl9InputMux1Rx++;
-  tsl9InputScheduler.observeManualTicks(left, right, now);
-  portEXIT_CRITICAL(&tsl9InputMux);
-}
-
-static void tsl9InputObserveCanA(const struct can_frame &incoming) {
-  if (!activeProfileTsl9InputOnBodyCanA() || incoming.can_dlc < 8 ||
-      tsl9InputMuxPure(incoming.data) != TSL9_INPUT_MUX1_PURE) return;
-  tsl9InputObserveRoute(incoming, tsl9InputCanATemplate,
-      tsl9InputCanATemplateValid, tsl9InputCanATemplateMs);
-}
-
-static void tsl9InputObserveCanB(const twai_message_t &incoming) {
-  if (activeProfileTsl9InputOnBodyCanA() ||
-      !activeProfileTsl9InputSupported() || incoming.data_length_code < 8 ||
-      tsl9InputMuxPure(incoming.data) != TSL9_INPUT_MUX1_PURE) return;
-  tsl9InputObserveRoute(incoming, tsl9InputCanBTemplate,
-      tsl9InputCanBTemplateValid, tsl9InputCanBTemplateMs);
-}
-
-static Tsl9InputInputsPure tsl9InputInputsSnapshot(uint32_t now,
-                                                   bool onBodyCanA) {
-  Tsl9InputInputsPure in = {};
-  bool apActive;
-  portENTER_CRITICAL(&stateMux);
-  apActive = dasStateApActivePure(dasAutopilotStateValid, dasAutopilotState4);
-  portEXIT_CRITICAL(&stateMux);
-  bool scrollWarningActive;
-  bool visualWarningActive;
-  portENTER_CRITICAL(&nagCtxMux);
-  scrollWarningActive = nagCtx.scrollWarningActive;
-  visualWarningActive = nagCtx.visualWarningActive;
-  portEXIT_CRITICAL(&nagCtxMux);
-  bool nagEnabled;
-  uint8_t method;
-  uint8_t tsl9Mode;
-  portENTER_CRITICAL(&nagCfgMux);
-  nagEnabled = nagCfg.enabled;
-  method = nagMethodSanitizePure(nagCfg.method);
-  tsl9Mode = tsl9InputModeSanitizePure(nagCfg.tsl9InputMode);
-  portEXIT_CRITICAL(&nagCfgMux);
-
-  bool torqueRightEnabled;
-  bool tsl9RightPeriodicEnabled;
-  uint16_t torqueInterval;
-  uint16_t tsl9Interval;
-  uint8_t torquePattern;
-  portENTER_CRITICAL(&nagRightScrollMux);
-  torqueRightEnabled = nagTorqueRightScrollEnabled;
-  torqueInterval = nagTorqueRightScrollIntervalSeconds;
-  torquePattern = nagRightScrollPatternSanitize(nagTorqueRightScrollPattern);
-  tsl9RightPeriodicEnabled = nagTsl9RightPeriodicEnabled;
-  tsl9Interval = nagTsl9RightPeriodicIntervalSeconds;
-  portEXIT_CRITICAL(&nagRightScrollMux);
-
-  const bool torqueSelected = nagEnabled &&
-      method == NAG_METHOD_TORQUE_PURE && torqueRightEnabled;
-  const bool tsl9Selected = nagEnabled && method == NAG_METHOD_TSL9_PURE;
-  const bool routeMatches = activeProfileTsl9InputSupported() &&
-      activeProfileTsl9InputOnBodyCanA() == onBodyCanA;
-  in.nowMs = now;
-  in.enabled = routeMatches && (torqueSelected || tsl9Selected) && apActive;
-  in.warningActive = in.enabled && (torqueSelected
-      ? visualWarningActive : scrollWarningActive);
-  in.txAllowed = !canTxAdministrativeHold &&
-      (onBodyCanA ? mcpReady : twaiReady);
-  in.mode = torqueSelected ? TSL9_INPUT_MODE_RIGHT_SPEED_PURE : tsl9Mode;
-  in.randomValue = 0u;
-  in.periodicIntervalSeconds = torqueSelected
-      ? torqueInterval
-      : (tsl9Selected && tsl9Mode == TSL9_INPUT_MODE_RIGHT_SPEED_PURE &&
-                 tsl9RightPeriodicEnabled
-             ? tsl9Interval : 0u);
-  in.sequencePattern = torqueSelected
-      ? (torquePattern == NAG_RIGHT_SCROLL_PATTERN_PAIR
-             ? TSL9_INPUT_PATTERN_PAIR_PURE
-             : TSL9_INPUT_PATTERN_FOUR_STEP_PURE)
-      : TSL9_INPUT_PATTERN_FOUR_STEP_PURE;
-  in.warningEdgeOnly = torqueSelected;
-  return in;
-}
-
-static bool tsl9InputSendCanA(const struct can_frame &stock,
-                              const Tsl9InputCommandPure &command) {
-  struct can_frame out = stock;
-  tsl9InputApplyCommandPure(command, out.data);
-  const uint32_t txEpoch = canTxEpochSnapshot();
-  MCP2515::ERROR err = MCP2515::ERROR_FAIL;
-  const bool attempted = canTxMcpSendValidated(&out, txEpoch, nullptr, nullptr, err);
-  return attempted && err == MCP2515::ERROR_OK;
-}
-
-static bool tsl9InputSendCanB(const twai_message_t &stock,
-                              const Tsl9InputCommandPure &command) {
-  twai_message_t out = stock;
-  tsl9InputApplyCommandPure(command, out.data);
-  const uint32_t txEpoch = canTxEpochSnapshot();
-  const esp_err_t err = canTxTwaiTransmitValidated(
-      &out, txEpoch, CAN_TX_FRESH_VH, nullptr, nullptr);
-  researchCaptureObserveTxVh((uint16_t)out.identifier, out.data_length_code,
-                             out.data, err == ESP_OK);
-  return err == ESP_OK;
-}
-
-template <typename Frame>
-static void tsl9InputServiceRoute(bool onBodyCanA, const Frame &cached,
-    const volatile bool &templateValid, const volatile uint32_t &templateMs,
-    bool (*send)(const Frame &, const Tsl9InputCommandPure &)) {
-  const uint32_t now = (uint32_t)millis();
-  Tsl9InputInputsPure in = tsl9InputInputsSnapshot(now, onBodyCanA);
-  Tsl9InputCommandPure command = {};
-  Frame stock = {};
-  bool haveTemplate = false;
-  portENTER_CRITICAL(&tsl9InputMux);
-  haveTemplate = templateValid;
-  in.templateFresh = haveTemplate &&
-      (uint32_t)(now - templateMs) <=
-          tsl9InputTemplateMaxAgeMsPure(in.mode);
-  command = tsl9InputScheduler.service(in);
-  if (haveTemplate) stock = cached;
-  portEXIT_CRITICAL(&tsl9InputMux);
-  if (command.kind == TSL9_INPUT_COMMAND_NONE_PURE) return;
-  const bool ok = haveTemplate && in.templateFresh &&
-      send(stock, command);
-  Tsl9InputCommandPure cleanup = {};
-  const uint32_t randomValue = command.kind == TSL9_INPUT_COMMAND_STEP_PURE
-      ? esp_random() : 0u;
-  portENTER_CRITICAL(&tsl9InputMux);
-  if (ok) tsl9InputTxOk++; else tsl9InputTxFail++;
-  if (command.kind == TSL9_INPUT_COMMAND_CENTER_PURE) tsl9InputCleanupTx++;
-  cleanup = tsl9InputScheduler.onCommandResult(
-      command, ok, (uint32_t)millis(), randomValue);
-  portEXIT_CRITICAL(&tsl9InputMux);
-  if (cleanup.kind != TSL9_INPUT_COMMAND_NONE_PURE) {
-    const bool cleanupOk = haveTemplate && in.templateFresh &&
-        send(stock, cleanup);
-    portENTER_CRITICAL(&tsl9InputMux);
-    if (cleanupOk) tsl9InputTxOk++; else tsl9InputTxFail++;
-    tsl9InputCleanupTx++;
-    (void)tsl9InputScheduler.onCommandResult(
-        cleanup, cleanupOk, (uint32_t)millis(), 0u);
-    portEXIT_CRITICAL(&tsl9InputMux);
-  }
-}
-
-static void tsl9InputServiceCanA() {
-  if (!activeProfileTsl9InputOnBodyCanA()) return;
-  tsl9InputServiceRoute(true, tsl9InputCanATemplate, tsl9InputCanATemplateValid,
-      tsl9InputCanATemplateMs, tsl9InputSendCanA);
-}
-
-static void tsl9InputServiceCanB() {
-  if (activeProfileTsl9InputOnBodyCanA() ||
-      !activeProfileTsl9InputSupported()) return;
-  tsl9InputServiceRoute(false, tsl9InputCanBTemplate, tsl9InputCanBTemplateValid,
-      tsl9InputCanBTemplateMs, tsl9InputSendCanB);
-}
-
-static bool tsl9InputQuiesceForConfig() {
-  // Web/config code only requests quiesce. The route-owning CAN task remains
-  // the sole scheduler/TX executor, so an already-issued command keeps the
-  // scheduler active/cleanup-pending until that same task reports its result.
-  portENTER_CRITICAL(&tsl9InputMux);
-  (void)tsl9InputScheduler.requestConfigQuiesce(
-      TSL9_INPUT_FAILURE_MODE_CHANGED_PURE, (uint32_t)millis());
-  const bool complete = tsl9InputScheduler.configQuiesceComplete();
-  portEXIT_CRITICAL(&tsl9InputMux);
-  return complete;
-}
-
-
 static void nagApGateSnapshot(bool &validOut, bool &activeOut) {
     portENTER_CRITICAL(&stateMux);
     validOut = dasAutopilotStateValid;
@@ -940,11 +672,9 @@ static void handle921(const uint8_t *data, uint8_t dlc) {
     const uint8_t alcState = alcValid ? readDASAutoLaneChangeState(data) : 0xFF;
     const bool ap = dasStateApActivePure(true, dasState4);
     const bool noa = dasStateNoaPure(true, dasState4);
-    bool wasAp, wasScrollAp;
-    const bool scrollAp = dasStateApActivePure(true, dasState4);
+    bool wasAp;
     portENTER_CRITICAL(&stateMux);
     wasAp = gateAPActive;
-    wasScrollAp = dasStateApActivePure(dasAutopilotStateValid, dasAutopilotState4);
     gateAPActive = ap;
     gateNOAActive = noa;
     dasAutopilotState4 = dasState4;
@@ -963,9 +693,6 @@ static void handle921(const uint8_t *data, uint8_t dlc) {
     // Chassis and Party 0x399 share the bit42..45 Hands-On decoder. Sharing
     // one epoch prevents 3 -> 4 -> 5 from retriggering.
     nagObserveHandsOnState(handsOnState, now);
-
-    if (wasScrollAp && !scrollAp)
-      tsl9InputRequestCancel(TSL9_INPUT_FAILURE_WARNING_CLEARED_PURE, false);
 
     // Keep NAG continuity diagnostics scoped to the current AP session.
     nagDiagApTransition(ap, wasAp, now);
@@ -1043,7 +770,7 @@ static bool countryOverrideGateOpen() {
     return countryOverrideGateOpenPure(
         mode != COUNTRY_OVERRIDE_STOCK_PURE || countryOverrideMapModeSnapshot() != MAP_REGION_STOCK_PURE
             ? COUNTRY_OVERRIDE_US_PURE : COUNTRY_OVERRIDE_STOCK_PURE,
-        countryOverrideRouteAllowedPure(activeVehicleProfile, activeVehicleTopology, 0u, 0x7FFu));
+        countryOverrideRouteAllowedPure(activeVehicleProfile, activeVehicleTopology(), 1u, 0x7FFu));
 }
 
 static void countryOverrideRecordResult(uint8_t bus, uint16_t id,
@@ -1064,7 +791,7 @@ static void countryOverrideRecordResult(uint8_t bus, uint16_t id,
 static void countryOverrideObserve238CanB(const twai_message_t &src, uint32_t txEpoch) {
     if (src.extd || src.rtr || src.data_length_code != 8u) return;
     if (!countryOverrideRouteAllowedPure(
-            activeVehicleProfile, activeVehicleTopology, 1u, 0x238u)) return;
+            activeVehicleProfile, activeVehicleTopology(), 1u, 0x238u)) return;
     // Snapshot cancellation before reading mode or constructing a payload.
     const uint32_t guardGeneration = canTxCancellationGenerationSnapshot(
         &countryOverrideCancelGeneration);
@@ -1104,7 +831,7 @@ static void countryOverrideObserve238CanB(const twai_message_t &src, uint32_t tx
 static void countryOverrideObserve7ffCanA(const struct can_frame &src, uint32_t txEpoch) {
     if ((src.can_id & 0xC0000000UL) != 0 || src.can_dlc != 8u) return;
     if (!countryOverrideRouteAllowedPure(
-            activeVehicleProfile, activeVehicleTopology, 0u, 0x7FFu)) return;
+            activeVehicleProfile, activeVehicleTopology(), 0u, 0x7FFu)) return;
     // Snapshot cancellation before reading mode or constructing a payload.
     const uint32_t guardGeneration = canTxCancellationGenerationSnapshot(
         &countryOverrideCancelGeneration);
@@ -1138,7 +865,7 @@ static void countryOverrideObserve7ffCanA(const struct can_frame &src, uint32_t 
 static void countryOverrideObserve7ffCanB(const twai_message_t &src, uint32_t txEpoch) {
     if (src.extd || src.rtr || src.data_length_code != 8u) return;
     if (!countryOverrideRouteAllowedPure(
-            activeVehicleProfile, activeVehicleTopology, 1u, 0x7FFu)) return;
+            activeVehicleProfile, activeVehicleTopology(), 1u, 0x7FFu)) return;
     // Snapshot cancellation before reading mode or constructing a payload.
     const uint32_t guardGeneration = canTxCancellationGenerationSnapshot(
         &countryOverrideCancelGeneration);
@@ -1178,7 +905,7 @@ static void countryOverrideObserve7ffCanB(const twai_message_t &src, uint32_t tx
 static void countryOverrideObserve238CanA(const struct can_frame &src, uint32_t txEpoch) {
     if ((src.can_id & 0xC0000000UL) != 0 || src.can_dlc != 8u) return;
     if (!countryOverrideRouteAllowedPure(
-            activeVehicleProfile, activeVehicleTopology, 0u, 0x238u)) return;
+            activeVehicleProfile, activeVehicleTopology(), 0u, 0x238u)) return;
     // Snapshot cancellation before reading mode or constructing a payload.
     const uint32_t guardGeneration = canTxCancellationGenerationSnapshot(
         &countryOverrideCancelGeneration);
@@ -1211,11 +938,11 @@ static void countryOverrideObserve238CanA(const struct can_frame &src, uint32_t 
 
 
 static bool visionControlSupported() {
-  return vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology);
+  return vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology());
 }
 
 static bool visionControlBusSupported(uint8_t bus) {
-  return visionControlBusSupportedPure(activeVehicleProfile, activeVehicleTopology, bus);
+  return visionControlBusSupportedPure(activeVehicleProfile, activeVehicleTopology(), bus);
 }
 
 static uint8_t visionControlBusSnapshot() {
@@ -1239,7 +966,7 @@ static void visionControlCacheStock(uint8_t bus, const uint8_t *raw,
   VisionControlStockPure &stock = visionControlStock[bus];
   stock.valid = true; memcpy(stock.raw, raw, 8u);
   stock.lastMs = receivedMs; stock.epoch = epoch;
-  stock.profile = activeVehicleProfile; stock.topology = activeVehicleTopology; ++stock.rx;
+  stock.profile = activeVehicleProfile; stock.topology = activeVehicleTopology(); ++stock.rx;
   portEXIT_CRITICAL(&visionControlMux);
 }
 
@@ -1260,7 +987,7 @@ static bool visionControlGateOpen(uint8_t bus, uint32_t now) {
   const bool transport = !canTxAdministrativeHold && (useCanA ? mcpReady : twaiReady) &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, stock.epoch, mask);
   const bool stockValid = stock.valid && stock.profile == activeVehicleProfile &&
-      stock.topology == activeVehicleTopology;
+      stock.topology == activeVehicleTopology();
   return configured == bus && visionControlGatePure(selected, true, true,
       transport, apValid, apState, now, apMs, stockValid, stock.lastMs);
 }
@@ -1341,7 +1068,7 @@ static String getVisionControlStatsJson() {
   portEXIT_CRITICAL(&stateMux);
   const bool supported = visionControlSupported(), busSupported = visionControlBusSupported(bus);
   const bool valid = stock.valid && stock.epoch == epoch && stock.profile == activeVehicleProfile &&
-      stock.topology == activeVehicleTopology;
+      stock.topology == activeVehicleTopology();
   const uint32_t age = valid ? (uint32_t)(now - stock.lastMs) : UINT32_MAX;
   const bool fresh = valid && age <= VISION_CONTROL_FRESH_MS_PURE;
   const bool apFresh = apValid && (uint32_t)(now - apMs) <= VISION_CONTROL_FRESH_MS_PURE;
@@ -1448,44 +1175,11 @@ static bool featureCfgReadOk = true;
 
 struct FeatureCfgSnapshot {
   bool lab;
-  bool rightScroll;
-  uint16_t rightInterval;
-  uint8_t rightPattern;
-  bool tsl9Periodic;
-  uint16_t tsl9Interval;
 };
 static FeatureCfgSnapshot featureCfgRuntimeSnapshot() {
-  FeatureCfgSnapshot out = {labMenuEnabled, false, 0u, 0u, false, 0u};
-  portENTER_CRITICAL(&nagRightScrollMux);
-  out.rightScroll = nagTorqueRightScrollEnabled;
-  out.rightInterval = nagTorqueRightScrollIntervalSeconds;
-  out.rightPattern = nagTorqueRightScrollPattern;
-  out.tsl9Periodic = nagTsl9RightPeriodicEnabled;
-  out.tsl9Interval = nagTsl9RightPeriodicIntervalSeconds;
-  portEXIT_CRITICAL(&nagRightScrollMux);
-  return out;
-}
-static NagScrollStoredSnapshot nagScrollRuntimeSnapshot() {
-  portENTER_CRITICAL(&nagRightScrollMux);
-  const NagScrollStoredSnapshot value = {nagTorqueRightScrollEnabled,
-      nagTorqueRightScrollIntervalSeconds, nagTorqueRightScrollPattern,
-      nagTsl9RightPeriodicEnabled, nagTsl9RightPeriodicIntervalSeconds};
-  portEXIT_CRITICAL(&nagRightScrollMux);
-  return value;
-}
-static void nagScrollRuntimeRestore(const NagScrollStoredSnapshot &value) {
-  portENTER_CRITICAL(&nagRightScrollMux);
-  nagTorqueRightScrollEnabled = value.torqueEnabled;
-  nagTorqueRightScrollIntervalSeconds = apRightScrollIntervalSanitizePure(value.torqueInterval);
-  nagTorqueRightScrollPattern = nagRightScrollPatternSanitize(value.torquePattern);
-  nagTsl9RightPeriodicEnabled = value.tsl9Enabled;
-  nagTsl9RightPeriodicIntervalSeconds = apRightScrollIntervalSanitizePure(value.tsl9Interval);
-  portEXIT_CRITICAL(&nagRightScrollMux);
+  return {labMenuEnabled};
 }
 
-static uint16_t featureNvsU16(const uint8_t *bytes) {
-  return (uint16_t)(bytes[0] | ((uint16_t)bytes[1] << 8u));
-}
 
 
 // ═══════════════════════════════════════════════════════════════
@@ -1618,30 +1312,13 @@ static void featureCfgLoad() {
     const bool persistedIsaSuppressionControl =
         featuresOpened && prefs.getBool("isaSuppress", false);
     const bool storedLab = found ? bytes[1] != 0u : prefs.getBool("lab", true);
-    // bytes[2..6] are retired feature slots (Banned Car, Door Cancel, TLSSC
-    // Restore, AP Drive Profile/regen); kept reserved for layout compatibility.
-    const bool persistedRightScroll = found ? bytes[7] != 0u : prefs.getBool("rsEnabled", false);
-    const uint16_t persistedRightScrollInterval = found ? featureNvsU16(bytes + 8u) : prefs.getUShort(
-        "rsInterval", AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE);
-    const uint8_t persistedRightScrollPattern = found ? bytes[10] : prefs.getUChar(
-        "rsPattern", NAG_RIGHT_SCROLL_PATTERN_DEFAULT);
-    const bool persistedTsl9Periodic = found ? bytes[11] != 0u : prefs.getBool("tsl9RsEn", false);
-    const uint16_t persistedTsl9Interval = found ? featureNvsU16(bytes + 12u) : prefs.getUShort(
-        "tsl9RsInt", AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE);
+    // bytes[2..13] are retired feature slots (Banned Car, Door Cancel, TLSSC
+    // Restore, AP Drive Profile/regen, right-scroll assist); kept reserved
+    // for layout compatibility.
     featureCfgReadOk = prefs.ok();
     prefs.end();
     if (!featureCfgReadOk) return;
     labMenuEnabled = storedLab;
-    portENTER_CRITICAL(&nagRightScrollMux);
-    nagTorqueRightScrollEnabled = persistedRightScroll;
-    nagTorqueRightScrollIntervalSeconds =
-        apRightScrollIntervalSanitizePure(persistedRightScrollInterval);
-    nagTorqueRightScrollPattern =
-        nagRightScrollPatternSanitize(persistedRightScrollPattern);
-    nagTsl9RightPeriodicEnabled = persistedTsl9Periodic;
-    nagTsl9RightPeriodicIntervalSeconds =
-        apRightScrollIntervalSanitizePure(persistedTsl9Interval);
-    portEXIT_CRITICAL(&nagRightScrollMux);
 
     if (hasDriverMonitoringControl) {
       portENTER_CRITICAL(&driverMonitoringControlMux);
@@ -1682,13 +1359,8 @@ static void featureCfgLoad() {
 
 static bool featureCfgPersistCandidate(const FeatureCfgSnapshot &v) {
   if (!featureConfigNvsReadOk || !featureCfgReadOk) return false;
-  const uint16_t interval = apRightScrollIntervalSanitizePure(v.rightInterval);
-  const uint16_t tsl9Interval = apRightScrollIntervalSanitizePure(v.tsl9Interval);
-  // Retired slots 2..6 are written as zero.
-  const uint8_t bytes[14] = {1u, (uint8_t)v.lab, 0u, 0u, 0u, 0u, 0u,
-      (uint8_t)v.rightScroll, (uint8_t)interval, (uint8_t)(interval >> 8u),
-      nagRightScrollPatternSanitize(v.rightPattern), (uint8_t)v.tsl9Periodic,
-      (uint8_t)tsl9Interval, (uint8_t)(tsl9Interval >> 8u)};
+  // Retired slots 2..13 are written as zero.
+  const uint8_t bytes[14] = {1u, (uint8_t)v.lab};
   return nvsCheckedWriteBlob("features", "cfg3282", bytes, sizeof(bytes));
 }
 

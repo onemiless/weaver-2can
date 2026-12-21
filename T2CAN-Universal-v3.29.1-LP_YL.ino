@@ -32,11 +32,11 @@
 #include "mode_h_pure.h"
 #include "can_busoff_persistence_pure.h"
 #include "country_override_pure.h"
-#include "tsl9_input_scheduler_pure.h"
+#include "tesla_can_fields_pure.h"
+#include "isa_suppression_pure.h"
 #include "driver_monitor_capture_pure.h"
 #include "driver_monitoring_pure.h"
 #include "turn_intent_pure.h"
-#include "tsl9_hands_on_0x399_pure.h"
 #include "fixed_point_pure.h"
 #include "text_format_arduino.h"
 #include "json_writer_arduino.h"
@@ -72,14 +72,15 @@ void setup() {
   Serial.printf("IDF version: %s\n", esp_get_idf_version());
 #endif
 
-  // NVS init. Universal v3.x never auto-erases a configured profile because of an
-  // initialization error. An explicit first-Universal migration or Factory
-  // Reset is the only path that erases the full NVS partition.
+  // NVS init. Universal v3.x never auto-erases because of an initialization
+  // error. An explicit first-Universal migration or Factory Reset is the only
+  // path that erases the full NVS partition. There is no vehicle setup gate:
+  // CAN A/B roles are detected passively and every TX path stays blocked
+  // until its bus role is confirmed.
   esp_err_t err = nvs_flash_init();
   if (err != ESP_OK) {
     vehicleProfileNvsError = true;
-    vehicleProfileSetupMode = true;
-    T2CAN_SERIAL_PRINTF("NVS: Init failed %d (%s) -> SAFE SETUP MODE, no CAN\n",
+    T2CAN_SERIAL_PRINTF("NVS: Init failed %d (%s) -> SAFE MODE, no CAN\n",
                   (int)err, esp_err_to_name(err));
   } else {
     CheckedPreferences profileProbe;
@@ -90,31 +91,21 @@ void setup() {
     if (profileProbeOpened) {
       universalInitialized = profileProbe.getBool(VEHICLE_UNIVERSAL_INIT_KEY, false);
       storedProfile = profileProbe.getUChar(VEHICLE_PROFILE_KEY, VEHICLE_PROFILE_NONE);
-      vehicleProfileMigrationNotice = profileProbe.getBool(VEHICLE_MIGRATION_NOTICE_KEY, false);
     }
     const bool profileProbeReadOk = profileProbeOpened && profileProbe.ok();
     profileProbe.end();
 
-    if (!profileProbeReadOk) {
-      vehicleProfileNvsError = true;
-      vehicleProfileSetupMode = true;
-      T2CAN_SERIAL_PRINTLN("Vehicle profile read failed -> SAFE SETUP MODE, preserving NVS");
-    } else if (!vehicleProfileValid(storedProfile)) {
-      if (!universalInitialized) {
-        T2CAN_SERIAL_PRINTLN("Universal first boot: erasing previous NVS configuration...");
-        if (nvs_flash_erase() == ESP_OK && nvs_flash_init() == ESP_OK &&
-            vehicleProfileWriteBootstrapMarker(true)) {
-          vehicleProfileMigrationNotice = true;
-        } else {
-          vehicleProfileNvsError = true;
-          T2CAN_SERIAL_PRINTLN("Universal migration erase/re-init failed -> SAFE SETUP MODE");
-        }
+    if (profileProbeReadOk && vehicleProfileValid(storedProfile)) {
+      activeVehicleProfile = storedProfile;
+    } else if (profileProbeReadOk && !universalInitialized) {
+      T2CAN_SERIAL_PRINTLN("Universal first boot: erasing previous NVS configuration...");
+      if (!(nvs_flash_erase() == ESP_OK && nvs_flash_init() == ESP_OK &&
+            vehicleProfileWriteBootstrapMarker(true))) {
+        T2CAN_SERIAL_PRINTLN("Universal migration erase/re-init failed; using defaults");
       }
-      vehicleProfileSetupMode = true;
-    } else if (!vehicleProfileLoadFromNvs()) {
-      vehicleProfileSetupMode = true;
-      T2CAN_SERIAL_PRINTLN("Vehicle profile invalid/incomplete -> SAFE SETUP MODE");
     }
+    // Unset, retired or unreadable profile: keep the Standard 3/Y default.
+    activeTurnSignalVariant = vehicleProfileDefaultTurn(activeVehicleProfile);
   }
 
   canTxBarrierMutex = xSemaphoreCreateMutex();
@@ -123,27 +114,19 @@ void setup() {
     restartT2CanSafely();
   }
 
-  // No valid profile means fail-closed setup mode: Wi-Fi/Web/OTA/profile
-  // selection only. CAN controllers, CAN tasks and recovery supervisor are
-  // not initialized.
-  if (vehicleProfileSetupMode || vehicleProfileNvsError) {
-    T2CAN_SERIAL_PRINTF("PROFILE SETUP MODE profile=%u nvsError=%s migrationNotice=%s\n",
-                  (unsigned)activeVehicleProfile, vehicleProfileNvsError ? "YES" : "NO",
-                  vehicleProfileMigrationNotice ? "YES" : "NO");
+  // Only a failed NVS partition keeps CAN down (Wi-Fi/Web/OTA/Factory Reset).
+  if (vehicleProfileNvsError) {
     BaseType_t retWeb = xTaskCreatePinnedToCore(webTask, "web", 8192, nullptr, 1, &webTaskHandle, 0);
     if (retWeb != pdPASS) {
-      T2CAN_SERIAL_PRINTF("Web task creation failed in setup mode: %d\n", retWeb);
+      T2CAN_SERIAL_PRINTF("Web task creation failed in safe mode: %d\n", retWeb);
       restartT2CanSafely();
     }
-    T2CAN_SERIAL_PRINTLN("BOOT SAFE SETUP MODE");
+    T2CAN_SERIAL_PRINTLN("BOOT SAFE MODE (NVS error)");
     return;
   }
 
-  T2CAN_SERIAL_PRINTF("Vehicle Profile=%s CAN A=%s CAN B=%s Turn=%s\n",
-                vehicleProfileName(activeVehicleProfile),
-                activeProfileCanAName(),
-                activeProfileCanBName(),
-                turnSignalVariantName(activeTurnSignalVariant));
+  T2CAN_SERIAL_PRINTF("Vehicle Profile=%s, CAN A/B roles: passive auto-detect\n",
+                vehicleProfileName(activeVehicleProfile));
 
   // Load configs. Universal v3.x starts from a full fresh NVS on first Universal boot,
   // so only the Universal schema/default interpretation is required here.

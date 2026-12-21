@@ -452,50 +452,6 @@ static esp_err_t canTxTwaiTransmit(
   return canTxTwaiTransmitWithMask(msg, expectedEpoch, CAN_TX_FRESH_BOTH);
 }
 
-// Final feature admission and payload composition share the enqueue barrier.
-// validate may be null when the payload is already final.
-static esp_err_t canTxTwaiTransmitValidated(
-    twai_message_t *msg, uint32_t expectedEpoch, uint8_t requiredFreshMask,
-    bool (*validate)(twai_message_t *, void *), void *context) {
-  if (!msg) return ESP_ERR_INVALID_ARG;
-  if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) {
-    canBTraceRecordTx(msg, ESP_ERR_TIMEOUT, CAN_TX_TRACE_SOURCE_DEFAULT);
-    return ESP_ERR_TIMEOUT;
-  }
-  esp_err_t err = ESP_ERR_INVALID_STATE;
-  if (!canTxAdministrativeHold && twaiReady &&
-      canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, requiredFreshMask) &&
-      (!validate || validate(msg, context)))
-    err = twai_transmit(msg, 0);
-  xSemaphoreGive(canTxBarrierMutex);
-  canBTraceRecordTx(msg, err, CAN_TX_TRACE_SOURCE_DEFAULT);
-  return err;
-}
-
-// Compose and validate feature payloads at the final MCP enqueue boundary.
-static bool canTxMcpSendValidated(struct can_frame *msg, uint32_t expectedEpoch,
-    bool (*validate)(struct can_frame *, void *), void *context,
-    MCP2515::ERROR &errOut) {
-  errOut = MCP2515::ERROR_FAIL;
-  if (!msg) return false;
-  if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) {
-    canATraceRecordTx(msg, MCP_TX_MUTEX_BUSY, errOut, CAN_TX_TRACE_SOURCE_DEFAULT);
-    return false;
-  }
-  McpTxResultReason reason = MCP_TX_EPOCH_MISMATCH;
-  bool admitted = false;
-  if (!canTxAdministrativeHold && mcpReady &&
-      canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, CAN_TX_FRESH_BOTH) &&
-      (!validate || validate(msg, context))) {
-    admitted = true;
-    errOut = Can_A.sendMessage(msg);
-    reason = errOut == MCP2515::ERROR_OK ? MCP_TX_OK : MCP_TX_SEND_ERROR;
-  }
-  xSemaphoreGive(canTxBarrierMutex);
-  canATraceRecordTx(msg, reason, errOut, CAN_TX_TRACE_SOURCE_DEFAULT);
-  return admitted;
-}
-
 static bool canTxMcpSendTagged(const struct can_frame *msg,
                                uint32_t expectedEpoch, uint8_t traceSource,
                                MCP2515::ERROR &errOut,
@@ -793,11 +749,9 @@ enum NagMode : uint8_t {
 struct NagConfig {
   bool     enabled;
   bool     ignoreApState;
-  uint8_t  method;
-  uint8_t  tsl9Sequence;
-  uint8_t  tsl9DowngradeWindow;
-  uint8_t  tsl9InputMode;
-  uint8_t  tsl9LegacyRoute;
+  // Retired method/TSL9 selectors. Kept as zeroed padding so the persisted
+  // v1 "nag/snapshot" blob keeps its size and layout.
+  uint8_t  reservedRetired[5];
   bool     pauseAtZeroSpeed;
   uint8_t  modeHStopBehavior;
   uint8_t  mode;
@@ -861,10 +815,8 @@ static inline void nagRxSelectorsSnapshot(uint16_t &targetId, uint16_t &apStateI
 }
 
 static void nagCfgCommit(const NagConfig &c) {
-  NagConfig normalized = c;
-  nagCfgApplyActiveProfilePolicy(normalized, false);
   portENTER_CRITICAL(&nagCfgMux);
-  nagCfg = normalized;
+  nagCfg = c;
   nagRxSelectorsPublishLocked(nagCfg);
   portEXIT_CRITICAL(&nagCfgMux);
 }
@@ -875,20 +827,6 @@ static void nagRxSelectorsRefreshFromConfig() {
   portEXIT_CRITICAL(&nagCfgMux);
 }
 
-static bool nagTsl9Body39BSelected() {
-  uint8_t route;
-  portENTER_CRITICAL(&nagCfgMux);
-  route = tsl9LegacyRouteSanitizePure(nagCfg.tsl9LegacyRoute);
-  portEXIT_CRITICAL(&nagCfgMux);
-  return vehicleProfileNagTsl9OnBody39B(
-      activeVehicleProfile, activeVehicleTopology, route);
-}
-
-static bool nagTsl9Chassis399Selected() {
-  return activeCanBIsChassis() &&
-      activeProfileNagTsl9Supported() && !nagTsl9Body39BSelected();
-}
-
 struct NagContext {
   uint8_t  apState;
   uint8_t  handsOnState;
@@ -896,8 +834,6 @@ struct NagContext {
   uint32_t visualWarningEpoch;
   unsigned long visualWarningEnterMs;
   bool     visualWarningActive;
-  uint32_t scrollWarningEpoch;
-  bool     scrollWarningActive;
   int16_t  steeringAngleDeciDeg;
   unsigned long lastApStateMs;
   unsigned long lastSteeringMs;
@@ -954,19 +890,6 @@ static volatile uint8_t nagLastSkipReason = NAG_SKIP_NONE;
 static volatile uint32_t nagLastSkipMs = 0;
 static volatile uint8_t nagLastTxBlockReason = MCP_TX_OK;
 static volatile uint32_t nagLastTxBlockMs = 0;
-static portMUX_TYPE nagTsl9Mux = portMUX_INITIALIZER_UNLOCKED;
-static Tsl9HandsOnStatePure nagTsl9State = {};
-static volatile uint32_t nagTsl9Rx = 0;
-static volatile uint32_t nagTsl9Modified = 0;
-static volatile uint32_t nagTsl9HandsOnModified = 0;
-static volatile uint32_t nagTsl9TxOk = 0;
-static volatile uint32_t nagTsl9TxFail = 0;
-
-static void nagTsl9RuntimeReset() {
-  portENTER_CRITICAL(&nagTsl9Mux);
-  nagTsl9State = {};
-  portEXIT_CRITICAL(&nagTsl9Mux);
-}
 // Mode B burst/pause timing starts from AP engagement rather than boot uptime.
 // This is intentionally independent of the Original mcpRxCount > 1000 warmup check.
 static volatile uint32_t nagModeBPhaseStartMs = 0;
@@ -1091,11 +1014,7 @@ static void nagClampTorque(uint8_t& b2, uint8_t& b3) {
 static void nagCfgSetCommonDefaults(NagConfig& c) {
   c.enabled        = false;
   c.ignoreApState  = false;
-  c.method         = NAG_METHOD_DEFAULT_PURE;
-  c.tsl9Sequence   = TSL9_SEQUENCE_DEFAULT_PURE;
-  c.tsl9DowngradeWindow = TSL9_DOWNGRADE_WINDOW_DEFAULT_PURE;
-  c.tsl9InputMode  = TSL9_INPUT_MODE_DEFAULT_PURE;
-  c.tsl9LegacyRoute = TSL9_LEGACY_ROUTE_DEFAULT_PURE;
+  for (uint8_t &b : c.reservedRetired) b = 0;
   c.pauseAtZeroSpeed = false;
   c.modeHStopBehavior = nagModeHDefaultStopBehaviorPure();
   c.burstMs        = 1000;
@@ -1157,12 +1076,7 @@ static void nagCfgDefaultsModeH(NagConfig& c) {
 
 
 static void nagCfgClampAll(NagConfig& c) {
-  c.method = nagMethodSanitizePure(c.method);
-  c.tsl9Sequence = tsl9SequenceSanitizePure(c.tsl9Sequence);
-  c.tsl9DowngradeWindow =
-      tsl9DowngradeWindowSanitizePure(c.tsl9DowngradeWindow);
-  c.tsl9InputMode = tsl9InputModeSanitizePure(c.tsl9InputMode);
-  c.tsl9LegacyRoute = tsl9LegacyRouteSanitizePure(c.tsl9LegacyRoute);
+  for (uint8_t &b : c.reservedRetired) b = 0;
   if (!nagModeHStopBehaviorValidPure(c.modeHStopBehavior))
     c.modeHStopBehavior = nagModeHDefaultStopBehaviorPure();
   if (c.mode == MODE_H) c.hoRatePct = 100;
@@ -1175,92 +1089,48 @@ static void nagCfgClampAll(NagConfig& c) {
   for (uint8_t i = 0; i < c.torqueCount; i++) nagClampTorque(c.torqueB2[i], c.torqueB3[i]);
 }
 
-static bool nagCfgApplyActiveProfilePolicy(NagConfig& c, bool disableIfFallback) {
-  const bool torqueSupported = activeProfileNagTorqueSupported();
-  const bool tsl9Supported = activeProfileNagTsl9Supported();
-  const uint8_t previous = nagMethodSanitizePure(c.method);
-  const uint8_t resolved = nagMethodResolveForCapabilitiesPure(
-      previous, torqueSupported, tsl9Supported);
-  const bool changed = resolved != previous;
-  c.method = resolved;
-  // A topology migration must never auto-arm a newly selected injection method.
-  // Explicit user API changes pass disableIfFallback=false and retain the user's
-  // requested enabled state after the method has been normalized.
-  if ((!torqueSupported && !tsl9Supported) || (changed && disableIfFallback))
-    c.enabled = false;
-  return changed;
-}
-
 static inline bool nagModePersistedIdSupported(uint8_t mode) {
   return mode == MODE_A || mode == MODE_B || mode == MODE_C || mode == MODE_H;
 }
 
 // Versioned, single-key NVS commit. Legacy scalar keys remain readable.
-struct NagScrollStoredSnapshot {
-  bool torqueEnabled;
-  uint16_t torqueInterval;
-  uint8_t torquePattern;
-  bool tsl9Enabled;
-  uint16_t tsl9Interval;
-};
-static NagScrollStoredSnapshot nagScrollRuntimeSnapshot();
-static void nagScrollRuntimeRestore(const NagScrollStoredSnapshot&);
-
 struct NagStoredSnapshot {
   uint32_t version;
   NagConfig config;
   ModeHConfigPure human;
   uint8_t variant;
-  NagScrollStoredSnapshot scroll;
+  // Retired right-scroll settings (v1 layout); always written as zero.
+  uint16_t reservedRetiredScroll[4];
 };
 static bool nagNvsReadError = false;
 
 static void nagCfgLoadSafeDefaults() {
   nagCfgDefaultsModeH(nagCfg);
-  nagCfgApplyActiveProfilePolicy(nagCfg, true);
   nagHumanRuntimeLoadDefaults();
-  if (nagNvsReadError) {
-    NagScrollStoredSnapshot scroll = nagScrollRuntimeSnapshot();
-    scroll.torqueEnabled = false; scroll.tsl9Enabled = false;
-    nagScrollRuntimeRestore(scroll);
-  }
   nagRxSelectorsRefreshFromConfig();
 }
 
-static bool nagCfgPersistSnapshot(const NagConfig& config,
-                          const ModeHConfigPure& human,
-                          uint8_t variant, const NagScrollStoredSnapshot& scroll) {
+static bool nagCfgPersist(const NagConfig& config,
+                          const ModeHConfigPure& human, uint8_t variant) {
   if (nagNvsReadError) return false;
   NagStoredSnapshot stored = {};
   stored.version = 1u;
   stored.config = config;
   nagCfgClampAll(stored.config);
-  nagCfgApplyActiveProfilePolicy(stored.config, false);
   stored.human = human;
-  stored.scroll = scroll;
   stored.variant = nagModeHVariantValidPure(variant)
       ? variant : nagModeHDefaultVariantPure();
   return nvsCheckedWriteBlob("nag", "snapshot", &stored, sizeof(stored));
 }
 
-static bool nagCfgPersist(const NagConfig& config,
-                          const ModeHConfigPure& human, uint8_t variant) {
-  return nagCfgPersistSnapshot(config, human, variant, nagScrollRuntimeSnapshot());
-}
-
-static bool nagCfgSaveCandidateWithScroll(const NagConfig& config,
-                                          const NagScrollStoredSnapshot& scroll) {
+static bool nagCfgSaveCandidate(const NagConfig& config) {
   ModeHConfigPure human;
   uint8_t variant;
   portENTER_CRITICAL(&nagHumanMux);
   human = modeHConfig;
   variant = nagHumanVariant;
   portEXIT_CRITICAL(&nagHumanMux);
-  return nagCfgPersistSnapshot(config, human, variant, scroll);
-}
-
-static bool nagCfgSaveCandidate(const NagConfig& config) {
-  return nagCfgSaveCandidateWithScroll(config, nagScrollRuntimeSnapshot());
+  return nagCfgPersist(config, human, variant);
 }
 
 static void nagCfgLoad() {
@@ -1279,10 +1149,8 @@ static void nagCfgLoad() {
       nagCfgLoadSafeDefaults();
       return;
     }
-    nagScrollRuntimeRestore(stored.scroll);
     nagCfg = stored.config;
     nagCfgClampAll(nagCfg);
-    nagCfgApplyActiveProfilePolicy(nagCfg, true);
     portENTER_CRITICAL(&nagHumanMux);
     nagHumanVariant = nagModeHVariantValidPure(stored.variant)
         ? stored.variant : nagModeHDefaultVariantPure();
@@ -1314,7 +1182,6 @@ static void nagCfgLoad() {
     nagCfgDefaultsModeH(nagCfg);
     nagCfg.enabled = savedEnabled;
     nagCfg.ignoreApState = savedIgnoreApState;
-    nagCfgApplyActiveProfilePolicy(nagCfg, true);
     nagHumanRuntimeLoadDefaults();
     nagRxSelectorsRefreshFromConfig();
     return;
@@ -1323,16 +1190,6 @@ static void nagCfgLoad() {
   nagCfgSetCommonDefaults(nagCfg);
   nagCfg.enabled        = reader.getBool("en", false);
   nagCfg.ignoreApState  = reader.getBool("iap", false);
-  nagCfg.method         = nagMethodSanitizePure(
-      reader.getUChar("method", NAG_METHOD_DEFAULT_PURE));
-  nagCfg.tsl9Sequence   = tsl9SequenceSanitizePure(
-      reader.getUChar("tsl9seq", TSL9_SEQUENCE_DEFAULT_PURE));
-  nagCfg.tsl9DowngradeWindow = tsl9DowngradeWindowSanitizePure(
-      reader.getUChar("tsl9win", TSL9_DOWNGRADE_WINDOW_DEFAULT_PURE));
-  nagCfg.tsl9InputMode = tsl9InputModeSanitizePure(
-      reader.getUChar("tsl9in", TSL9_INPUT_MODE_DEFAULT_PURE));
-  nagCfg.tsl9LegacyRoute = tsl9LegacyRouteSanitizePure(
-      reader.getUChar("tsl9rt", TSL9_LEGACY_ROUTE_DEFAULT_PURE));
   nagCfg.pauseAtZeroSpeed = reader.getBool("p0", false);
   const uint8_t storedStopDefault = nagCfgVersion < 18u
       ? (uint8_t)H_STOP_STOCK_CARRIER : nagModeHDefaultStopBehaviorPure();
@@ -1391,7 +1248,6 @@ static void nagCfgLoad() {
   }
 
   nagCfgClampAll(nagCfg);
-  const bool profileMethodMigrated = nagCfgApplyActiveProfilePolicy(nagCfg, true);
   if (!modeHConfigValidPure(rev4Cfg)) rev4Cfg = rev4Defaults;
   portENTER_CRITICAL(&nagHumanMux);
   nagHumanVariant = humanVariant;
@@ -1404,8 +1260,7 @@ static void nagCfgLoad() {
   // tuning and an independently selected stop behavior survive unchanged.
   // Profile id 1 is intentionally retained, so an OTA installation previously
   // selecting Rev.1 Plus moves to Rev.4 without creating a fifth profile id.
-  if (nagCfgVersion < 20u || migratedRev4V17 || migratedRev4V18 ||
-      profileMethodMigrated) {
+  if (nagCfgVersion < 20u || migratedRev4V17 || migratedRev4V18) {
     // One durable snapshot; a failed migration leaves the legacy keys intact.
     (void)nagCfgSave();
   }
@@ -1532,20 +1387,12 @@ static void nagObserveHandsOnState(uint8_t ho, uint32_t now) {
     nagCtx.prevHandsOnState = previousHandsOnState;
     nagCtx.handsOnState = ho;
     const bool visualWarningNow = modeHVisualWarningActivePure(ho);
-    const bool scrollWarningWas =
-        tsl9InputWarningStatePure(previousHandsOnState);
-    const bool scrollWarningNow = tsl9InputWarningStatePure(ho);
     if (modeHVisualWarningEdgePure(previousHandsOnState, ho)) {
       nagCtx.visualWarningEpoch++;
       if (nagCtx.visualWarningEpoch == 0u) nagCtx.visualWarningEpoch = 1u;
       nagCtx.visualWarningEnterMs = now;
     }
     nagCtx.visualWarningActive = visualWarningNow;
-    if (!scrollWarningWas && scrollWarningNow) {
-      nagCtx.scrollWarningEpoch++;
-      if (nagCtx.scrollWarningEpoch == 0u) nagCtx.scrollWarningEpoch = 1u;
-    }
-    nagCtx.scrollWarningActive = scrollWarningNow;
     if (ho == 2 && nagCtx.state2EnterMs == 0) nagCtx.state2EnterMs = now;
     if (ho != 2) nagCtx.state2EnterMs = 0;
     if (ho == 3 && nagCtx.state3EnterMs == 0) nagCtx.state3EnterMs = now;
@@ -1594,152 +1441,38 @@ static bool nagApInjectionGateOpen();
 static void nagApGateSnapshot(bool &validOut, bool &activeOut);
 // Explicit prototypes required here because NAG TX is defined before later modular definitions.
 
-static void nagTsl9RecordTx(bool ok, uint32_t nowMs, uint8_t injectedHo,
-                            bool handsOnModified, bool isaModified) {
-  if (handsOnModified) {
-    portENTER_CRITICAL(&nagTsl9Mux);
-    if (ok) nagTsl9TxOk++; else nagTsl9TxFail++;
-    portEXIT_CRITICAL(&nagTsl9Mux);
-    portENTER_CRITICAL(&nagDiagMux);
-    if (ok) {
-      nagTxOk++;
-      nagMaxTxGapMs = nagGapMaxUpdatePure(nagLastTxOkMs, nowMs, nagMaxTxGapMs);
-      nagLastTxOkMs = nowMs;
-      nagSessionTxOk++;
-    } else {
-      nagTxFail++;
-    }
-    portEXIT_CRITICAL(&nagDiagMux);
-    if (ok) {
-      nagEchoCount++;
-      nagLastInjectedHo = injectedHo;
-    }
-  }
-  if (isaModified) {
-    portENTER_CRITICAL(&isaSuppressionControlMux);
-    if (ok) isaSuppressionTxOk++; else isaSuppressionTxFail++;
-    portEXIT_CRITICAL(&isaSuppressionControlMux);
-  }
-}
-
-// Legacy Model 3/Y uses the gateway-translated DAS_status 0x39B on Body CAN A.
-struct NagTsl9TransformConfig {
-  bool enabled;
-  uint8_t method;
-  uint8_t sequence;
-  uint8_t downgradeWindow;
-  bool isaSuppression;
-  uint32_t isaSuppressionGenerationSnapshot;
-};
-static NagTsl9TransformConfig nagTsl9TransformConfigSnapshot() {
-  bool enabled;
-  uint8_t method;
-  uint8_t sequence;
-  uint8_t downgradeWindow;
-  bool isaSuppression;
-  uint32_t isaSuppressionGenerationSnapshot;
-  portENTER_CRITICAL(&nagCfgMux);
-  enabled = nagCfg.enabled;
-  method = nagMethodSanitizePure(nagCfg.method);
-  sequence = tsl9SequenceSanitizePure(nagCfg.tsl9Sequence);
-  downgradeWindow = tsl9DowngradeWindowSanitizePure(
-      nagCfg.tsl9DowngradeWindow);
-  portEXIT_CRITICAL(&nagCfgMux);
-  isaSuppressionControlSnapshot(
-      isaSuppression, isaSuppressionGenerationSnapshot);
-
-  return {enabled, method, sequence, downgradeWindow, isaSuppression,
-          isaSuppressionGenerationSnapshot};
-}
-
-static Tsl9DasTransformResultPure nagTsl9TransformStock(
-    const NagTsl9TransformConfig &config, bool handsOnRoute, bool isaRoute,
-    uint16_t expectedId, uint8_t *data, uint8_t dlc, uint32_t nowMs) {
-  Tsl9DasTransformResultPure result;
-  // ISA on a separate route must not start/reset the Nag downgrade window.
-  Tsl9HandsOnStatePure isaOnlyState = {};
-  portENTER_CRITICAL(&nagTsl9Mux);
-  if (handsOnRoute && config.method == NAG_METHOD_TSL9_PURE) nagTsl9Rx++;
-  result = tsl9ApplyDasTransformForCanIdPure(
-      handsOnRoute ? nagTsl9State : isaOnlyState,
-      handsOnRoute && config.enabled && config.method == NAG_METHOD_TSL9_PURE,
-      config.sequence, config.downgradeWindow, isaRoute && config.isaSuppression, expectedId,
-      data, dlc, nowMs);
-  if (result.handsOnModified) nagTsl9Modified++;
-  if (result.handsOnModified) nagTsl9HandsOnModified++;
-  portEXIT_CRITICAL(&nagTsl9Mux);
-  if (result.isaModified) {
-    portENTER_CRITICAL(&isaSuppressionControlMux);
-    isaSuppressionModified++;
-    portEXIT_CRITICAL(&isaSuppressionControlMux);
-  }
-  return result;
-}
-
-static bool nagProcessTsl9Mcp(const struct can_frame& rxf) {
-  const bool handsOnRoute = activeProfileNagTsl9Supported() &&
-      nagTsl9Body39BSelected();
-  const bool isaRoute = false;
-  if (!handsOnRoute) return false;
-  const uint16_t expectedId = 0x39Bu;
-  if ((rxf.can_id & 0xC0000000UL) != 0 ||
-      (rxf.can_id & 0x7FFu) != expectedId || rxf.can_dlc < 8u) return false;
-
-  const auto config = nagTsl9TransformConfigSnapshot();
-  struct can_frame out = rxf;
-  const uint32_t nowMs = (uint32_t)millis();
-  const auto result = nagTsl9TransformStock(config, handsOnRoute, isaRoute,
-      expectedId, out.data, out.can_dlc, nowMs);
-  if (!result.modified) return false;
-
-  const uint32_t txEpoch = canTxEpochSnapshot();
-  MCP2515::ERROR err = MCP2515::ERROR_FAIL;
-  McpTxResultReason txReason = MCP_TX_INVALID_MSG;
-  const bool attempted = canTxMcpSendTaggedGuarded(
-      &out, txEpoch, CAN_TX_TRACE_SOURCE_DEFAULT,
-      &isaSuppressionGeneration, config.isaSuppressionGenerationSnapshot,
-      err, &txReason);
-  const bool ok = attempted && err == MCP2515::ERROR_OK;
-  if (ok) {
-    mcpTxOk++;
-    mcpTxFailConsecutive = 0;
-  } else {
-    mcpTxFail++;
-    if (mcpTxFailConsecutive < 255) mcpTxFailConsecutive++;
-  }
-  nagTsl9RecordTx(ok, nowMs, (uint8_t)((out.data[5] >> 2) & 0x0Fu),
-                  result.handsOnModified, result.isaModified);
-  return ok;
-}
-
-// Standard profiles receive DAS_status 0x399 on Chassis CAN B. This transport
-// is available with either Body+Chassis or Party+Chassis wiring.
-static bool nagProcessTsl9Twai399(const twai_message_t &src) {
-  const bool handsOnRoute = nagTsl9Chassis399Selected();
-  const bool isaRoute = activeCanBIsChassis() &&
-      activeProfileIsaSuppressionSupported();
-  if ((!handsOnRoute && !isaRoute) || !activeCanBIsChassis()) return false;
+// Standalone ISA suppression: set DAS_suppressSpeedWarning on every active-AP
+// stock DAS_status 0x399 on Chassis CAN B and re-send it. Needs only CAN B
+// confirmed Chassis (CAN_TX_FRESH_VH); CAN A role is irrelevant.
+static bool isaProcessTwai399(const twai_message_t &src) {
+  if (!activeProfileIsaSuppressionSupported()) return false;
   if (src.extd || src.rtr || src.identifier != 0x399u ||
       src.data_length_code < 8u) return false;
+  bool enabled = false;
+  uint32_t generation = 0;
+  isaSuppressionControlSnapshot(enabled, generation);
+  if (!enabled) return false;
 
-  const auto config = nagTsl9TransformConfigSnapshot();
   twai_message_t out = src;
   out.flags = 0;
-  const uint32_t nowMs = (uint32_t)millis();
-  const auto result = nagTsl9TransformStock(config, handsOnRoute, isaRoute,
-      0x399u, out.data, out.data_length_code, nowMs);
-  if (!result.modified) return false;
+  if (!isaSuppressSpeedWarningPure(out.data, out.data_length_code)) return false;
+  const uint8_t counter = (uint8_t)(((out.data[6] >> 4) + 1u) & 0x0Fu);
+  out.data[6] = (uint8_t)((out.data[6] & 0x0Fu) | (counter << 4));
+  out.data[7] = teslaAdditiveChecksumPure(0x399u, out.data);
+  portENTER_CRITICAL(&isaSuppressionControlMux);
+  isaSuppressionModified++;
+  portEXIT_CRITICAL(&isaSuppressionControlMux);
 
   const uint32_t txEpoch = canTxEpochSnapshot();
-  // Independent ISA can modify every active-AP stock frame. Respect the
-  // shared Summon admission ceiling without changing Nag-only TX policy.
-  const esp_err_t err = result.isaModified && !twaiNonSummonAdmissionOpen()
+  // Respect the shared Summon admission ceiling.
+  const esp_err_t err = !twaiNonSummonAdmissionOpen()
       ? ESP_FAIL : canTxTwaiTransmitWithMaskTaggedGuarded(
-          &out, txEpoch, CAN_TX_FRESH_BOTH, CAN_TX_TRACE_SOURCE_DEFAULT,
-          &isaSuppressionGeneration, config.isaSuppressionGenerationSnapshot);
+          &out, txEpoch, CAN_TX_FRESH_VH, CAN_TX_TRACE_SOURCE_DEFAULT,
+          &isaSuppressionGeneration, generation);
   const bool ok = err == ESP_OK;
-  nagTsl9RecordTx(ok, nowMs, (uint8_t)((out.data[5] >> 2) & 0x0Fu),
-                  result.handsOnModified, result.isaModified);
+  portENTER_CRITICAL(&isaSuppressionControlMux);
+  if (ok) isaSuppressionTxOk++; else isaSuppressionTxFail++;
+  portEXIT_CRITICAL(&isaSuppressionControlMux);
   return ok;
 }
 
@@ -1753,13 +1486,7 @@ static void nagProcessMcpFrame(const struct can_frame& rxf) {
   const uint8_t dlc = rxf.can_dlc;
   if (dlc < 1) return;
 
-  (void)nagProcessTsl9Mcp(rxf);
-
-  // Standard 3/Y receives DAS/Summon status from Chassis CAN B regardless of
-  // whether CAN A is configured as Body or Party.
-
-  // The steering-torque method requires CAN A to be Party. TSL9 on standard
-  // Body+Chassis is handled independently on Chassis CAN B above.
+  // Torque injection requires detected CAN A == Party and CAN B == Chassis.
   if (!activeProfileNagTorqueSupported()) return;
 
   uint16_t targetId, apStateId, steeringId;
@@ -1774,12 +1501,6 @@ static void nagProcessMcpFrame(const struct can_frame& rxf) {
   // Standard Party+Chassis authorizes NAG from Chassis CAN B 0x399; do not
   // misparse a Party frame with the same numeric ID.
   if (id == steeringId) nagUpdateSteering(rxf.data, dlc);
-
-  uint8_t methodNow;
-  portENTER_CRITICAL(&nagCfgMux);
-  methodNow = nagMethodSanitizePure(nagCfg.method);
-  portEXIT_CRITICAL(&nagCfgMux);
-  if (methodNow != NAG_METHOD_TORQUE_PURE) return;
 
   if (id != targetId) return;
 

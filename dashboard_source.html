@@ -69,23 +69,12 @@ details+details{border-top:1px solid var(--line)}summary{list-style:none;cursor:
 @media(max-width:410px){.quickMini{padding-left:5px;padding-right:5px}.quickMini .qt{font-size:9px}.homeFeatureV{font-size:25px}.homeMetaK{font-size:6.2px}.homeMetaV{font-size:8.6px}.profileModel{font-size:19px}}
 
 
-/* Universal profile / first-boot demo additions */
-body.setup-active{overflow:hidden}
-body.setup-active>.app,body.setup-active>.panel{visibility:hidden}body.setup-active .sheet,body.setup-active .sheetback,body.setup-active .toast{display:none!important}
-.setupShell{position:fixed;z-index:120;inset:0;background:var(--bg);color:var(--ink);overflow:auto;padding:calc(env(safe-area-inset-top) + 18px) 16px calc(env(safe-area-inset-bottom) + 26px);display:none}
-body.setup-active .setupShell{display:block}
-.setupInner{width:min(520px,100%);margin:0 auto}
-.setupTop{display:flex;align-items:center;justify-content:space-between;padding:2px 1px 18px}.setupBrand{font-size:11px;font-weight:760;letter-spacing:.065em}.setupMode{font-size:8px;font-weight:760;letter-spacing:.08em;padding:5px 8px;border:1px solid var(--line);border-radius:999px;color:var(--muted)}
-.setupEyebrow{font-size:9px;font-weight:760;letter-spacing:.1em;color:var(--blue);margin-top:7px}.setupTitle{font-size:38px;line-height:.98;font-weight:650;letter-spacing:-.052em;margin-top:8px}.setupSub{font-size:12px;line-height:1.52;color:var(--muted);margin-top:12px;max-width:440px}.setupSafety{margin:18px 0 14px;padding:12px 13px;border:1px solid var(--line);border-radius:16px;background:var(--card);display:flex;gap:10px;align-items:flex-start}.setupSafetyDot{width:8px;height:8px;margin-top:3px;border-radius:50%;background:var(--green);flex:0 0 auto}.setupSafetyTitle{font-size:9px;font-weight:760;letter-spacing:.055em}.setupSafetyText{font-size:9px;line-height:1.45;color:var(--muted);margin-top:3px}
-.vehicleChooser{display:grid;grid-template-columns:1fr;gap:7px}.vehicleChoice{border:1px solid var(--line);border-radius:15px;background:var(--card);padding:10px 12px;text-align:left;min-height:66px;transition:.16s;position:relative;display:grid;grid-template-columns:minmax(116px,.9fr) minmax(0,1.15fr) auto;align-items:center;gap:10px}.vehicleChoice:hover{border-color:var(--muted2)}.vehicleChoice.selected{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue);background:rgba(52,120,246,.035)}.vehicleChoice.selected:after{content:'✓';position:absolute;right:10px;top:50%;transform:translateY(-50%);width:19px;height:19px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:800}.vehicleChoiceName{font-size:14px;font-weight:690;letter-spacing:-.025em;padding-right:0;white-space:nowrap}.vehicleChoiceMeta{font-size:8.3px;line-height:1.35;color:var(--muted);margin-top:0}.vehicleChoiceBadge{display:inline-block;margin:0 27px 0 0;font-size:7px;font-weight:760;letter-spacing:.055em;padding:4px 7px;border-radius:999px;background:rgba(52,120,246,.09);color:var(--blue);white-space:nowrap;justify-self:end}.topologyStep{display:none;margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.topologyStep.show{display:block}.topologyChoices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:11px}.topologyChoice{border:1px solid var(--line);border-radius:14px;padding:12px;background:transparent;text-align:left;transition:.16s}.topologyChoice.selected{border-color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue);background:rgba(52,120,246,.045)}.topologyChoice .t1{font-size:11px;font-weight:700}.topologyChoice .t2{font-size:8px;color:var(--muted);margin-top:3px}.capList{display:grid;gap:4px;margin-top:10px}.capLine{display:flex;justify-content:space-between;gap:8px;font-size:8px}.capLine .yes{color:var(--green);font-weight:760}.capLine .no{color:var(--muted);font-weight:700}.highlandTurnStep{display:none;margin-top:12px;padding:14px;border:1px solid var(--line);border-radius:18px;background:var(--card)}.highlandTurnStep.show{display:block}.stepTitle{font-size:12px;font-weight:690}.stepSub{font-size:9px;color:var(--muted);line-height:1.45;margin-top:4px}.turnChoices{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-top:11px}.turnChoice{border:1px solid var(--line);border-radius:13px;padding:10px;background:transparent;text-align:left}.turnChoice.selected{border-color:var(--blue);background:rgba(52,120,246,.055)}.turnChoice .t1{font-size:10px;font-weight:690}.turnChoice .t2{font-size:8px;color:var(--muted);margin-top:3px;line-height:1.35}
-.setupActions{display:grid;grid-template-columns:1fr;gap:8px;margin-top:14px}.setupPrimary{border:0;border-radius:15px;padding:13px 15px;background:var(--ink);color:var(--bg);font-size:11px;font-weight:720}.setupPrimary:disabled{opacity:.28}.setupSecondary{border:1px solid var(--line);border-radius:15px;padding:12px 15px;background:var(--card);font-size:10px;font-weight:650}.setupFine{font-size:8px;line-height:1.45;color:var(--muted);text-align:center;margin-top:10px}
-.rebootScreen{position:fixed;z-index:140;inset:0;background:var(--bg);display:none;place-items:center;text-align:center;padding:30px}.rebootScreen.show{display:grid}.rebootMark{width:35px;height:35px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ink);margin:0 auto 18px;animation:demoSpin .8s linear infinite}.rebootTitle{font-size:24px;font-weight:650;letter-spacing:-.04em}.rebootSub{font-size:10px;color:var(--muted);margin-top:8px;line-height:1.5;white-space:pre-line}@keyframes demoSpin{to{transform:rotate(360deg)}}.profileUnavailable .toggle{pointer-events:none}.profileUnavailable.clickable{pointer-events:none}.hiddenByProfile{display:none!important}
+.rebootScreen{position:fixed;z-index:140;inset:0;background:var(--bg);display:none;place-items:center;text-align:center;padding:30px}.rebootScreen.show{display:grid}.rebootMark{width:35px;height:35px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ink);margin:0 auto 18px;animation:demoSpin .8s linear infinite}.rebootTitle{font-size:24px;font-weight:650;letter-spacing:-.04em}.rebootSub{font-size:10px;color:var(--muted);margin-top:8px;line-height:1.5;white-space:pre-line}@keyframes demoSpin{to{transform:rotate(360deg)}}.hiddenByProfile{display:none!important}
 .dangerKey{color:var(--red)}.dangerDesc{color:var(--red)!important}.statusTag{display:inline-block;font-size:6.5px;font-weight:780;letter-spacing:.06em;padding:3px 6px;border-radius:999px;background:rgba(200,66,58,.12);color:var(--red);vertical-align:1px}.dangerZoneHead .sectiontitle,.dangerZoneHead .sectionnote{color:var(--red)}.warningModal{position:fixed;z-index:160;inset:0;background:rgba(0,0,0,.48);display:none;align-items:flex-end;justify-content:center;padding:18px}.warningModal.show{display:flex}.warningModal.fullDanger{background:linear-gradient(180deg,#7f1714 0%,#b12620 48%,#861915 100%);align-items:center;padding:20px}.warningCard{width:min(500px,100%);background:var(--card);border:1px solid rgba(200,66,58,.44);border-radius:24px;padding:18px 17px 16px;box-shadow:0 22px 70px rgba(0,0,0,.22)}.fullDanger .warningCard{background:#1b0d0c;color:#fff;border-color:rgba(255,255,255,.42);box-shadow:0 26px 90px rgba(0,0,0,.38)}.warningIcon{width:34px;height:34px;border-radius:50%;background:rgba(200,66,58,.11);color:var(--red);display:grid;place-items:center;font-size:18px;font-weight:800}.fullDanger .warningIcon{background:rgba(255,255,255,.14);color:#fff}.warningTitle{font-size:20px;font-weight:720;letter-spacing:-.035em;color:var(--red);margin-top:13px}.fullDanger .warningTitle,.fullDanger .warningLead{color:#fff}.warningLead{font-size:13px;line-height:1.45;font-weight:720;margin-top:10px}.warningText{font-size:10px;line-height:1.52;color:var(--muted);margin-top:8px}.fullDanger .warningText,.fullDanger .warningConfirm{color:rgba(255,255,255,.86)}.warningConfirm{display:flex;gap:9px;align-items:flex-start;padding:11px 0 3px;font-size:9px;line-height:1.45}.warningConfirm input{margin-top:1px}.warningBtns{display:grid;grid-template-columns:1fr 1.15fr;gap:8px;margin-top:13px}.warningBtn{border:1px solid var(--line);background:var(--card);border-radius:13px;padding:11px 9px;font-size:9px;font-weight:700}.warningBtn.danger{border-color:var(--red);background:var(--red);color:#fff!important;-webkit-text-fill-color:#fff!important;text-shadow:0 1px 0 rgba(0,0,0,.18)}.warningBtn.danger:disabled{opacity:.62;color:#fff!important;-webkit-text-fill-color:#fff!important}.fullDanger .warningBtn{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.26);color:#fff}.fullDanger .warningBtn.danger{background:#d63d35;border-color:#ff756d}.nvsDanger{color:var(--red)}
-@media(max-width:410px){.setupTitle{font-size:34px}.topologyChoices{grid-template-columns:1fr}.vehicleChoice{min-height:72px;grid-template-columns:1fr auto;gap:3px 8px;padding:10px 11px}.vehicleChoiceName{grid-column:1;grid-row:1}.vehicleChoiceMeta{grid-column:1;grid-row:2}.vehicleChoiceBadge{grid-column:2;grid-row:1/3;align-self:center;margin-right:26px}.turnChoices{grid-template-columns:1fr}.warningBtns{grid-template-columns:1fr}}
+@media(max-width:410px){.warningBtns{grid-template-columns:1fr}}
 
 
 .bottomnav.devicesHidden{grid-template-columns:repeat(2,1fr)}.bottomnav.labHidden.devicesHidden{grid-template-columns:repeat(2,1fr)}
-body:not(.setup-active) .setupShell{display:none}.setupShell{display:block}
 
 /* Keep telemetry tokens intact; only whole labels/values move to a new line. */
 body.t2-2027 .panel .r.rNote>span:last-child{flex-basis:100%;white-space:normal;text-align:left;overflow-wrap:anywhere}
@@ -453,7 +442,7 @@ body.t2-2027 .toast{bottom:calc(102px + env(safe-area-inset-bottom));background:
 body.t2-2027 .warningCard{background:var(--field);color:var(--field-ink);border:1px solid var(--line)}
 :root{--reconnect-bg:#e3e3e0;--reconnect-ink:#2b2b2e}
 :root[data-theme="dark"]{--reconnect-bg:#1d1d21;--reconnect-ink:#d2d2d7}
-body.t2-2027 .setupShell,body.t2-2027 .rebootScreen{background:var(--reconnect-bg);color:var(--reconnect-ink)}
+body.t2-2027 .rebootScreen{background:var(--reconnect-bg);color:var(--reconnect-ink)}
 /* Keep the browser safe area neutral while the full-screen reconnect view is visible. */
 html:has(.rebootScreen.show),body.t2-2027:has(.rebootScreen.show){background:var(--reconnect-bg);transition:none}
 
@@ -506,14 +495,10 @@ body.t2-2027 .panel .r>span:last-child{min-width:0;max-width:100%;font-family:"G
 body.t2-2027 .panel .rk2{min-width:0;flex:1 0 auto;color:var(--field-ink);opacity:.72}
 body.t2-2027 .panel .fieldgrid{gap:8px;padding:14px}
 body.t2-2027 .panel .field{min-width:0;padding:11px 12px;background:var(--field);border:1px solid var(--line);border-radius:16px}
+body.t2-2027 .card.modeHBusWarn{padding:12px 16px;border:1px solid rgba(200,66,58,.44);color:var(--red);font-size:12px;line-height:1.45;font-weight:600}
+body.t2-2027 .canDetectWarn{margin-top:10px;font-size:11px;line-height:1.45;color:var(--red)}
 body.t2-2027 .panel .field label{font-size:10px;color:var(--field-ink);opacity:.68}
 body.t2-2027 .panel .field input{font-size:14px}
-body.t2-2027 #torqueRightScrollIntervalField{display:flex;align-items:center;justify-content:space-between;gap:12px}
-body.t2-2027 #torqueRightScrollIntervalField label{margin-bottom:0}
-body.t2-2027 #torqueRightScrollInterval{width:80px;min-width:0;text-align:right}
-body.t2-2027 #tsl9RightPeriodicWrap .field{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:60px}
-body.t2-2027 #tsl9RightPeriodicWrap .field label{margin-bottom:0}
-body.t2-2027 #tsl9RightPeriodicInterval{width:80px;min-width:0;text-align:right}
 body.t2-2027 .panel .controlgrid{gap:8px;padding:14px}
 body.t2-2027 .panel .btn{min-height:42px;border:0;border-radius:16px;background:var(--field);font-size:12px;font-weight:600}
 body.t2-2027 .panel .btn.primary{background:var(--field-ink);color:var(--field)}
@@ -596,39 +581,7 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 </style>
 </head>
 <body class="t2-2027" data-ap="STANDBY">
-<section aria-label="Vehicle profile setup" class="setupShell" id="vehicleSetup">
-<div class="setupInner">
-<div class="setupTop"><div class="setupBrand">TESLA UNLOCK</div><div class="setupMode" id="setupModeLabel">PROFILE SETUP MODE</div></div>
-<div class="setupEyebrow" id="setupEyebrow">FIRST BOOT</div>
-<div class="setupTitle" id="setupTitle">Select your vehicle.</div>
-<div class="setupSub" id="setupSub">T-2CAN 必须先配置车型，才能初始化 CAN 功能。请在下方选择准确的车型系列。</div>
-<div class="setupSafety"><div class="setupSafetyDot"></div><div><div class="setupSafetyTitle">VEHICLE FUNCTIONS PAUSED</div><div class="setupSafetyText">只有保存配置并重启 T-2CAN 后，车辆功能才会启动。</div></div></div>
-<div class="vehicleChooser" id="vehicleChooser">
-<button class="vehicleChoice" data-vehicle="MODEL_Y_JUNIPER"><div class="vehicleChoiceName">Model Y Juniper</div><div class="vehicleChoiceMeta">Choose CAN connection next<br/>Body + Chassis or Party + Chassis</div><span class="vehicleChoiceBadge">YJ</span></button>
-<button class="vehicleChoice" data-vehicle="MODEL_Y_LEGACY"><div class="vehicleChoiceName">Model Y Legacy</div><div class="vehicleChoiceMeta">Choose CAN connection next<br/>Body + Chassis or Party + Chassis</div><span class="vehicleChoiceBadge">Y</span></button>
-<button class="vehicleChoice" data-vehicle="MODEL_3_HIGHLAND"><div class="vehicleChoiceName">Model 3 Highland</div><div class="vehicleChoiceMeta">Choose CAN connection next<br/>Body + Chassis or Party + Chassis</div><span class="vehicleChoiceBadge">3H</span></button>
-<button class="vehicleChoice" data-vehicle="MODEL_3_LEGACY"><div class="vehicleChoiceName">Model 3 Legacy</div><div class="vehicleChoiceMeta">Choose CAN connection next<br/>Body + Chassis or Party + Chassis</div><span class="vehicleChoiceBadge">3</span></button>
-</div>
-<div class="topologyStep" id="topologyStep">
-<div class="stepTitle">CAN Connection</div><div class="stepSub">请选择实际连接到 T-2CAN 的 CAN 总线。连接方式决定可用的功能。</div>
-<div class="topologyChoices">
-<button class="topologyChoice" data-topology="BODY_CHASSIS"><div class="t1">Body CAN + Chassis CAN</div><div class="t2">Standard 3/Y configuration</div><div class="capList"><div class="capLine"><span>NAG KILLER</span><span class="no">—</span></div><div class="capLine"><span>ADV EAP</span><span class="yes">✓ AVAILABLE</span></div><div class="capLine"><span>EU UNLOCK</span><span class="yes">✓ AVAILABLE</span></div></div></button>
-<button class="topologyChoice" data-topology="PARTY_CHASSIS"><div class="t1">Party CAN + Chassis CAN</div><div class="t2">Nag Killer configuration</div><div class="capList"><div class="capLine"><span>NAG KILLER</span><span class="yes">✓ AVAILABLE</span></div><div class="capLine"><span>ADV EAP</span><span class="no">—</span></div><div class="capLine"><span>EU UNLOCK</span><span class="yes">✓ AVAILABLE</span></div></div></button>
-</div></div>
-<div class="highlandTurnStep" id="highlandTurnStep">
-<div class="stepTitle">Model 3 Highland · Turn Signal Controls</div>
-<div class="stepSub">Highland 有两种配置，请选择车辆实际安装的控制方式。</div>
-<div class="turnChoices">
-<button class="turnChoice" data-turn="STALKLESS"><div class="t1">Steering wheel buttons</div><div class="t2">STALKLESS · turn signal transport 0x3C2</div></button>
-<button class="turnChoice" data-turn="STALK"><div class="t1">Turn stalk</div><div class="t2">STALK · turn signal transport 0x249</div></button>
-</div>
-</div>
-<div aria-live="polite" class="setupSub tuUiHidden" id="setupError" role="status"></div>
-<div class="setupActions"><button class="setupPrimary" disabled="" id="saveProfileBtn">Save Profile &amp; Reboot</button><button class="setupSecondary tuUiHidden" id="retryProfileStatusBtn">Retry Status</button><button class="setupSecondary tuUiHidden" id="setupFactoryResetBtn">Factory Reset</button><button class="setupSecondary" id="cancelProfileChangeBtn" style="display:none">Cancel Profile Change</button></div>
-<div class="setupFine">需要时可在此更改车型选择。</div>
-</div>
-</section>
-<div aria-modal="true" class="warningModal" id="migrationNoticeModal" role="dialog"><div class="warningCard"><div class="warningIcon">!</div><div class="warningTitle">MAJOR FIRMWARE UPDATE</div><div class="warningLead">T-2CAN 已升级到新的 Universal 固件架构。</div><div class="warningText"><strong>旧固件设置和已保存配置已清除，以防沿用不兼容的设置。</strong><br/><br/>请先选择准确的车型，再继续。<br/><br/>在选择车型并重启 T-2CAN 前，CAN 发送和注入保持禁用。</div><div class="warningBtns" style="grid-template-columns:1fr"><button class="warningBtn danger" id="migrationContinueBtn">Continue</button></div></div></div><div aria-modal="true" class="warningModal" id="profileConfirmModal" role="dialog"><div class="warningCard"><div class="warningIcon">✓</div><div class="warningTitle" style="color:var(--ink)">CONFIRM VEHICLE PROFILE</div><div class="warningLead">重启前请核对准确的车型和 CAN 拓扑。</div><div class="warningText" id="profileConfirmSummary" style="white-space:pre-line"></div><div class="warningBtns"><button class="warningBtn" id="cancelProfileSave">Back</button><button class="warningBtn danger" id="confirmProfileSave">Confirm &amp; Reboot</button></div></div></div><div class="rebootScreen" id="profileRebootScreen"><div><div class="rebootMark"></div><div class="rebootTitle" id="profileRebootTitle">Rebooting T-2CAN</div><div class="rebootSub" id="profileRebootSub">正在应用车型配置，随后初始化 CAN…</div></div></div>
+<div class="rebootScreen" id="profileRebootScreen"><div><div class="rebootMark"></div><div class="rebootTitle" id="profileRebootTitle">Rebooting T-2CAN</div><div class="rebootSub" id="profileRebootSub">Waiting for the dashboard access point…</div></div></div>
 
 
 <div class="app">
@@ -643,6 +596,7 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <section class="card quickStrip tuCols1" id="homeQuickStrip">
 <div class="quickMini" id="nagQuickTile"><div class="qt">Nag Killer</div><div class="qs" id="nagModeSub">Mode —</div><label class="toggle"><input id="nagToggle" type="checkbox"/><span class="track"></span></label></div>
 </section>
+<section class="card modeHBusWarn tuUiHidden" id="homeModeHWarn" role="alert" translate="no"></section>
 <div class="homeInjectionGrid">
 <section class="card homeBus homeCanACard"><div class="homeBusTop"><div class="homeBusName" data-role="PARTY" id="homeCanAName">CAN A</div><div class="badge" id="canABadge">—</div></div><div class="homeBusVal" id="canATraffic">WAITING</div><div class="homeBusMeta" id="canAAge">No frames yet</div></section>
 <section class="card homeBus homeCanBCard"><div class="homeBusTop"><div class="homeBusName" data-role="VH" id="homeCanBName">CAN B</div><div class="badge" id="canBBadge">—</div></div><div class="homeBusVal" id="canBTraffic">WAITING</div><div class="homeBusMeta" id="canBAge">No frames yet</div></section>
@@ -650,9 +604,10 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 </main>
 <main class="page" data-page="settings">
 <div class="pageTitle">功能</div><div class="pageSub">车辆功能与实验功能。</div>
-<section class="card profile profileCompact">
-<div class="profileCompactMain"><span class="profileBadge" id="activeProfileBadge">—</span><div class="profileIdentity"><div class="profileEyebrow">Vehicle profile · locked at boot</div><span class="profileModel" id="activeProfileModel">—</span><div class="profileVersion" id="profileVersion">T-2CAN · —</div></div><button class="profileChangeInline" id="changeProfileBtn">Change</button></div>
-<div class="profileChips"><span id="activeProfileCan">—</span><span id="activeProfileTurn">STALK · 0x249</span><span id="activeProfileCaps">NAG · ADV EAP · EU</span></div>
+<section class="card profile profileCompact" id="canDetectCard" translate="no">
+<div class="profileCompactMain"><span class="profileBadge" id="canDetectBadge">CAN</span><div class="profileIdentity"><div class="profileEyebrow">Auto-Detected CAN Bus Status</div><span class="profileModel" id="canDetectSummary">识别中…</span><div class="profileVersion" id="profileVersion">T-2CAN · —</div></div></div>
+<div class="profileChips"><span id="canDetectA">CAN A: 识别中…</span><span id="canDetectB">CAN B: 识别中…</span></div>
+<div class="canDetectWarn tuUiHidden" id="canDetectWarn" role="status"></div><div class="canDetectWarn tuUiHidden" id="canDetectNvs" role="alert">NVS storage unavailable · settings cannot be saved. Use Factory Reset to recover.</div>
 </section>
 <div class="sectionhead"><div class="sectiontitle">Features</div><div class="sectionnote">Vehicle functions</div></div>
 <section class="card">
@@ -903,20 +858,15 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <div class="softNote">按下 A–F 后立即测试：A 正视，B 短暂看屏幕，C 持续侧看，D 低头，E 视线移开并施加扭矩，F 正视且不施加扭矩。两路 CAN 均监测所有 ID。解析值仅供研究，原始字节和总线角色才是依据。记录器仅接收，不发送 CAN；重启后数据清除，请先下载。</div>
 </div></section>
 <nav aria-label="Dashboard" class="bottomnav" id="bottomNav"><button class="navbtn active" data-page="home">首页</button><button class="navbtn" data-page="settings">功能</button><button class="navbtn" data-page="wireless">无线</button><button class="navbtn" data-page="system">系统</button><button class="navbtn" data-page="lab" id="labNavBtn">LAB</button></nav>
+<div class="toast" id="nagToast" role="status" aria-live="polite"></div>
 <div class="sheetback selectSheetBack" id="selectSheetBack"></div>
 <section aria-labelledby="selectSheetTitle" aria-modal="true" class="sheet selectSheet" id="selectSheet" role="dialog"><div class="handle"></div><div class="sheett" id="selectSheetTitle">Choose Setting</div><div class="sheets">Select an option to apply it.</div><div class="selectSheetList" id="selectSheetList" role="listbox"></div><button class="sheetCancel" id="selectSheetCancel" type="button">Cancel</button></section>
 <!-- Settings detail panels -->
-<section class="panel" id="panelNag"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">功能</div></div><div class="panelHero">Nag Killer</div><div class="panelSub">选择方向盘扭矩输出或 TSL9 手握信号覆盖。</div>
+<section class="panel" id="panelNag"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">功能</div></div><div class="panelHero">Nag Killer</div><div class="panelSub">Mode H 方向盘扭矩输出 · 需要 CAN A=Party CAN、CAN B=Chassis CAN。</div>
+<section class="card modeHBusWarn tuUiHidden" id="nagModeHWarn" role="alert" translate="no"></section>
 <section class="card">
-<div class="settingToggleRow"><div><div class="listkey">Enabled</div><div class="listdesc" id="nagPanelState">—</div></div><label class="toggle"><input id="nagToggle2" type="checkbox"/><span class="track"></span></label></div>
-<div class="labControlRow"><div><div class="labControlTitle">NAG Method</div><div class="labControlSub" id="nagMethodDesc">Choose one method</div></div><select aria-label="NAG method" class="selectArrow labSelect" id="nagMethod"><option value="0">Torque · existing</option><option value="1">TSL9</option></select></div>
+<div class="settingToggleRow"><div><div class="listkey">Enabled</div><div class="listdesc" id="nagPanelState">—</div><div class="listdesc nvsDanger tuUiHidden" id="nagSaveError" role="alert"></div></div><label class="toggle"><input id="nagToggle2" type="checkbox"/><span class="track"></span></label></div>
 <div class="settingToggleRow" id="nagIgnoreApStateWrap"><div><div class="listkey">Ignore AP State</div><div class="listdesc">仅限扭矩 A/B/C/H · 默认关闭 · 其他安全门控仍然有效</div></div><label class="toggle"><input id="nagIgnoreApStateToggle" type="checkbox"/><span class="track"></span></label></div>
-<div id="torqueRightScrollWrap"><div class="settingToggleRow"><div><div class="listkey">Auto Speed Scroll</div><div class="listdesc">扭矩模式 · AP 期间及新警告出现时周期执行</div></div><label class="toggle"><input id="torqueRightScrollToggle" type="checkbox"/><span class="track"></span></label></div><div class="fieldgrid"><div class="field full" id="torqueRightScrollIntervalField"><label for="torqueRightScrollInterval">INTERVAL (S)</label><input aria-label="扭矩自动右滚轮间隔（秒）" id="torqueRightScrollInterval" title="1–600 seconds · default 30 seconds" inputmode="numeric" max="600" min="1" step="1" type="number" value="30"/></div></div><div class="labControlRow"><div><div class="labControlTitle">Waveform</div><div class="labControlSub">Choose the generated right-scroll sequence</div></div><select aria-label="Torque auto right scroll waveform" class="selectArrow labSelect" id="torqueRightScrollPattern"><option value="0">+1 → 0 → −1 → 0</option><option value="1">+1 → −1</option></select></div></div>
-<div class="labControlRow tuUiHidden" id="tsl9SequenceWrap"><div><div class="labControlTitle">TSL9 Sequence</div><div class="labControlSub">Choose warning states</div></div><select aria-label="TSL9 sequence" class="selectArrow labSelect" id="tsl9Sequence"><option value="0">V8.2 Original · 4 → 1</option><option value="1">Extended · 2 / 3 / 4 → 1</option></select></div>
-<div class="settingToggleRow tuUiHidden" id="tsl9WindowWrap"><div><div class="listkey">Entire AP session</div><div class="listdesc">Keep Hands-On downgrade active</div></div><label class="toggle"><input id="tsl9Window" type="checkbox"/><span class="track"></span></label></div>
-<div class="labControlRow tuUiHidden" id="tsl9InputModeWrap"><div><div class="labControlTitle">TSL9 Input Assist</div><div class="labControlSub">仅警告 · 随机 2–3 秒 · +1 / 0 / −1 / 0</div></div><select aria-label="TSL9 input assist mode" class="selectArrow labSelect" id="tsl9InputMode"><option value="0">Left Volume</option><option value="1">Right Speed</option></select></div>
-<div id="tsl9RightPeriodicWrap" class="tuUiHidden"><div class="settingToggleRow"><div><div class="listkey">Periodic Right Speed</div><div class="listdesc">保留警告辅助 · 添加常规 AP 激活注入</div></div><label class="toggle"><input id="tsl9RightPeriodicToggle" type="checkbox"/><span class="track"></span></label></div><div class="fieldgrid"><div class="field full"><label>PERIODIC INTERVAL (S)</label><input aria-label="TSL9 周期性右侧车速间隔（秒）" id="tsl9RightPeriodicInterval" inputmode="numeric" max="600" min="1" step="1" type="number" value="30"/></div></div></div>
-<div class="labControlRow tuUiHidden" id="tsl9LegacyRouteWrap"><div><div class="labControlTitle">Legacy TSL9 Route</div><div class="labControlSub">One route only · Chassis state observation remains active</div></div><select aria-label="Legacy TSL9 route" class="selectArrow labSelect" id="tsl9LegacyRoute"><option value="0">Body 0x39B</option><option value="1">Chassis 0x399</option></select></div>
 <div class="settingToggleRow"><div><div class="listkey">Pause While Stopped</div><div class="listdesc">Torque mode · pause at confirmed 0 km/h</div></div><label class="toggle"><input id="nagPauseZeroToggle" type="checkbox"/><span class="track"></span></label></div>
 </section>
 <div id="nagTorqueModeControls"><div class="nagSectionLabel">Mode</div>
@@ -936,7 +886,6 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <div class="r"><span class="rk2">AP state / validity</span><span id="nagDiagAp">—</span></div>
 <div class="r"><span class="rk2">Last TX / max gap</span><span id="nagDiagGap">—</span></div>
 <div class="r"><span class="rk2">Session TX OK</span><span id="nagDiagSessionTx">0</span></div>
-<div class="r"><span class="rk2">TSL9 RX / modified / TX OK / FAIL</span><span id="nagDiagTsl9">0 / 0 / 0 / 0</span></div>
 <div class="r"><span class="rk2">Last skip</span><span id="nagDiagLastSkip">—</span></div>
 <div class="r"><span class="rk2">Vehicle speed / gate</span><span id="nagDiagSpeed">—</span></div>
 <div class="r"><span class="rk2">Mode H phase / motion</span><span id="nagDiagHumanPhase">—</span></div>
@@ -1049,44 +998,51 @@ function renderNagModeSummary(mode){
   if(kicker)kicker.textContent=c.kicker;if(index)index.textContent='MODE '+(m===7?'H':m===3?'C':m===1?'B':'A');if(current)current.textContent=m===7?'MODE H':'MODE '+(m===3?'C':m===1?'B':'A');
   if(title)title.textContent=c.title;if(text)text.textContent=c.text;if(tags){tags.innerHTML='';c.tags.forEach((v,i)=>{const s=document.createElement('span');s.textContent=v;if(m===7&&(i===0||i===1))s.className='featured';tags.appendChild(s)});}
 }
-function nagTsl9RouteInfo(){
-  const p=Number(window.__t2ProfileId),t=Number(window.__t2TopologyId);
-  if(t===2&&(p===3||p===5))return Number(nagCfg?.tsl9LegacyRoute)===1
-    ?{route:'Chassis CAN B · 0x399',id:'0x399'}
-    :{route:'Body CAN A · 0x39B',id:'0x39B'};
-  if(window.__t2CanBName==='CHASSIS')return{route:'Chassis CAN B · 0x399',id:'0x399'};
-  return{route:'Party CAN A · 0x399',id:'0x399'};
+const CAN_ROLE_NAMES=['UNKNOWN','PARTY','BODY','CHASSIS'],CAN_ROLE_LABELS={PARTY:'Party CAN',BODY:'Body CAN',CHASSIS:'Chassis CAN'};
+function canRoleName(s,bus){const n=s?.['can'+bus+'DetectedRoleName'];return typeof n==='string'&&n?n:(CAN_ROLE_NAMES[Number(s?.['can'+bus+'DetectedRole'])]||'UNKNOWN')}
+function canRoleLabel(n){return CAN_ROLE_LABELS[n]||'识别中…'}
+function modeHBusWarning(s){
+  if(!s||s.modeHBusReady!==false)return'';
+  const a=canRoleLabel(canRoleName(s,'A')),b=canRoleLabel(canRoleName(s,'B'));
+  switch(s.modeHBusMismatchReason){
+    case'CAN_A_BODY':return'当前 CAN A 识别为 Body CAN，Mode H 需要接入 Party CAN（无 0x370 扭矩报文）';
+    case'WIRING_SWAPPED':return`检测到 CAN 接线可能接反（CAN A: ${a} / CAN B: ${b}），请检查 CAN A=Party、CAN B=Chassis`;
+    case'CAN_A_DETECTING':return'正在自动识别 CAN A（未收到 Party CAN 0x370 报文，Mode H 待命）';
+    case'CAN_B_DETECTING':return'正在自动识别 CAN B（未收到 Chassis CAN 报文，Mode H 待命）';
+    default:return`Mode H 待命（CAN A: ${a} / CAN B: ${b}），请检查 CAN A=Party、CAN B=Chassis`;
+  }
 }
+// Single renderer for bus detection: /api/profile/status, /api/features/status and /api/nag/stats all feed it.
+function renderBusStatus(s){
+  if(!s||typeof s.modeHBusReady!=='boolean')return;
+  const a=canRoleName(s,'A'),b=canRoleName(s,'B'),w=modeHBusWarning(s);
+  for(const id of ['homeModeHWarn','nagModeHWarn','canDetectWarn']){const e=$(id);if(e){e.textContent=w;e.classList.toggle('tuUiHidden',!w)}}
+  if($('canDetectA'))$('canDetectA').textContent='CAN A: '+canRoleLabel(a);if($('canDetectB'))$('canDetectB').textContent='CAN B: '+canRoleLabel(b);
+  if($('canDetectSummary'))$('canDetectSummary').textContent=s.modeHBusReady?'Mode H ready':(a==='UNKNOWN'||b==='UNKNOWN')?'识别中…':'Mode H standby';
+  const ha=$('homeCanAName'),hb=$('homeCanBName');if(ha)ha.dataset.role=a==='UNKNOWN'?'':a;if(hb)hb.dataset.role=b==='UNKNOWN'?'':b;
+  if('nvsError' in s)$('canDetectNvs')?.classList.toggle('tuUiHidden',!s.nvsError);
+}
+async function fetchBusStatus(){try{renderBusStatus(await jget('/api/profile/status'))}catch(e){}}
+// The only writer of the Home torque metric (fast snapshot and /api/nag/stats both call it).
+function renderNagSignal(v){v=Number(v)||0;$('torque').textContent=(v>=0?'+':'−')+Math.abs(v).toFixed(2);$('homeNagSignalLabel').textContent='Stock torque Nm'}
+function showNagError(msg){const e=$('nagSaveError');if(e){e.textContent=msg||'';e.classList.toggle('tuUiHidden',!msg)}const t=$('nagToast');if(t&&msg){t.textContent=msg;t.classList.add('show');clearTimeout(showNagError.timer);showNagError.timer=setTimeout(()=>t.classList.remove('show'),4500)}}
+async function nagPost(url,label){const r=await fetch(url,{method:'POST'});let j=null;try{j=await r.json()}catch(e){}if(!r.ok||!j||typeof j!=='object'||j.ok===false)throw new Error(j?.error||(label+' · HTTP '+r.status));ok();return j}
 function renderNagCfg(){
   if(!nagCfg)return;
   syncChecks(['nagToggle','nagToggle2'],nagCfg.enabled);
-  const ss=window.__t2NagTsl9Supported!==false,ts=window.__t2NagTorqueSupported!==false,tsl9=Number(nagCfg.method)===1&&ss,sq=Number(nagCfg.tsl9Sequence)===1?1:0,tw=Number(nagCfg.tsl9Window)===1?1:0,im=Number(nagCfg.tsl9InputMode)===1?1:0,lr=Number(nagCfg.tsl9LegacyRoute)===1?1:0,legacyRoute=!!nagCfg.tsl9LegacyRouteSelectable,tri=nagTsl9RouteInfo(),rt=tri.route,me=$('nagMethod');
-  if(me){me.value=tsl9?'1':'0';me.options[0].disabled=!ts;me.options[1].textContent='TSL9'+(tri.id?' · '+tri.id:'');me.options[1].disabled=!ss;me.options[1].hidden=!ss;me.disabled=!(ts&&ss)}
-  $('nagMethodDesc').textContent=tsl9?'TSL9 · '+rt:ts?'Torque · Party CAN A':'Unavailable';
-  $('tsl9SequenceWrap').classList.toggle('tuUiHidden',!tsl9||!ss);$('tsl9Sequence').value=String(sq);$('tsl9Sequence').disabled=!ss||!tsl9;
-  $('tsl9WindowWrap').classList.toggle('tuUiHidden',!tsl9||!ss);$('tsl9Window').checked=!!tw;$('tsl9Window').disabled=!ss||!tsl9;
-  $('tsl9InputModeWrap').classList.toggle('tuUiHidden',!tsl9||!ss);$('tsl9InputMode').value=String(im);$('tsl9InputMode').disabled=!ss||!tsl9;
-  $('torqueRightScrollWrap').classList.toggle('tuUiHidden',tsl9||!ts);$('torqueRightScrollToggle').checked=!!nagCfg.torqueRightScrollEnabled;$('torqueRightScrollToggle').disabled=tsl9||!ts;$('torqueRightScrollInterval').value=String(nagCfg.torqueRightScrollIntervalSeconds??30);$('torqueRightScrollInterval').disabled=tsl9||!ts;$('torqueRightScrollPattern').value=String(Number(nagCfg.torqueRightScrollPattern)===0?0:1);$('torqueRightScrollPattern').disabled=tsl9||!ts;
-  $('tsl9RightPeriodicWrap').classList.toggle('tuUiHidden',!tsl9||!ss||!im);$('tsl9RightPeriodicToggle').checked=!!nagCfg.tsl9RightPeriodicEnabled;$('tsl9RightPeriodicToggle').disabled=!tsl9||!ss||!im;$('tsl9RightPeriodicInterval').value=String(nagCfg.tsl9RightPeriodicIntervalSeconds??30);$('tsl9RightPeriodicInterval').disabled=!tsl9||!ss||!im;
-  $('tsl9LegacyRouteWrap').classList.toggle('tuUiHidden',!tsl9||!legacyRoute);$('tsl9LegacyRoute').value=String(lr);$('tsl9LegacyRoute').disabled=!tsl9||!legacyRoute;
-  $('nagTorqueModeControls').classList.toggle('tuUiHidden',tsl9);$('nagTorqueLinks').classList.toggle('tuUiHidden',tsl9);if(tsl9){$('nagAdvancedCard').classList.add('tuUiHidden');$('nagAdvancedOpen').setAttribute('aria-expanded','false')}
-  for(const id of ['nagToggle','nagToggle2'])$(id).disabled=!window.__t2NagSupported;
-  $('nagIgnoreApStateWrap').classList.toggle('tuUiHidden',tsl9||!ts);$('nagIgnoreApStateToggle').checked=!!nagCfg.ignoreApState;$('nagIgnoreApStateToggle').disabled=tsl9||!ts;
-  $('nagPauseZeroToggle').checked=!!nagCfg.pauseAtZeroSpeed;$('nagPauseZeroToggle').disabled=tsl9||!ts;
-  const rawMode=Number(nagCfg.mode),m=[0,1,3,7].includes(rawMode)?rawMode:7,isH=m===7,hi=nagModeHInfo(),ml=m===1?'Mode B · Burst / Pause':m===3?'Mode C · Random Walk':isH?hi.title:'Mode A';
-  const quickModeLabel=tsl9?(sq?'TSL9 · Extended':'TSL9 · V8.2'):m===0?'Mode A':m===1?'Mode B':m===3?'Mode C':isH?hi.quick:'Mode A';
-  $('nagModeSub').textContent=quickModeLabel;
+  $('nagIgnoreApStateToggle').checked=!!nagCfg.ignoreApState;
+  $('nagPauseZeroToggle').checked=!!nagCfg.pauseAtZeroSpeed;
+  const rawMode=Number(nagCfg.mode),m=[0,1,3,7].includes(rawMode)?rawMode:7,isH=m===7,hi=nagModeHInfo();
+  $('nagModeSub').textContent=m===0?'Mode A':m===1?'Mode B':m===3?'Mode C':hi.quick;
   $('setNagDesc').textContent="Reduce steering-wheel reminders during Autopilot.";
-  $('modeA').classList.toggle('primary',!tsl9&&m===0);$('modeB').classList.toggle('primary',!tsl9&&m===1);$('modeC').classList.toggle('primary',!tsl9&&m===3);$('modeH').classList.toggle('primary',!tsl9&&isH);
-  for(const id of ['modeA','modeB','modeC','modeH'])if($(id))$(id).disabled=tsl9||!ts;
+  $('modeA').classList.toggle('primary',m===0);$('modeB').classList.toggle('primary',m===1);$('modeC').classList.toggle('primary',m===3);$('modeH').classList.toggle('primary',isH);
   if($('modeHName'))$('modeHName').textContent='Human interaction';
   renderNagModeSummary(m);
-  $('nagHo').disabled=isH||tsl9;$('nagBurst').disabled=isH||tsl9;$('nagPause').disabled=isH||tsl9;$('nagApId').disabled=tsl9;$('nagSteerId').disabled=isH||tsl9;$('nagTarget').disabled=tsl9;$('torqueAdd').disabled=isH||tsl9;$('torqueDel').disabled=isH||tsl9;if($('nagApply'))$('nagApply').disabled=tsl9;if($('nagAdvancedOpen'))$('nagAdvancedOpen').disabled=tsl9;if($('nagModeHSettingsRow'))$('nagModeHSettingsRow').classList.toggle('tuUiHidden',tsl9);
+  $('nagHo').disabled=isH;$('nagBurst').disabled=isH;$('nagPause').disabled=isH;$('nagSteerId').disabled=isH;$('torqueAdd').disabled=isH;$('torqueDel').disabled=isH;
   $('nagHo').value=nagCfg.hoRatePct;$('nagBurst').value=nagCfg.burstMs;$('nagPause').value=nagCfg.pauseMs;$('nagTarget').value='0x'+Number(nagCfg.targetId).toString(16).toUpperCase();$('nagApId').value='0x'+Number(nagCfg.apStateId).toString(16).toUpperCase();$('nagSteerId').value='0x'+Number(nagCfg.steeringId).toString(16).toUpperCase();renderTorque();
 }
-function nm(b2,b3){return((((b2&15)<<8)|(b3&255))*.01-20.5)}function renderTorque(){const w=$('torqueRows'),fixedH=Number(nagCfg?.mode)===7||Number(nagCfg?.method)===1;w.innerHTML='';(nagCfg?.torque||[]).forEach((t,i)=>{const r=document.createElement('div');r.className='torqueRow';r.innerHTML=`<span>${i}</span><input ${fixedH?'disabled':''} data-i="${i}" data-k="b2" value="0x${Number(t.b2).toString(16).padStart(2,'0').toUpperCase()}"><input ${fixedH?'disabled':''} data-i="${i}" data-k="b3" value="0x${Number(t.b3).toString(16).padStart(2,'0').toUpperCase()}"><span id="tnm${i}">${nm(t.b2,t.b3).toFixed(2)} Nm</span>`;w.appendChild(r)});w.querySelectorAll('input').forEach(x=>x.oninput=e=>{const i=+e.target.dataset.i,k=e.target.dataset.k,v=parseInt(e.target.value,0);if(Number.isFinite(v)&&nagCfg?.torque?.[i]){nagCfg.torque[i][k]=v&255;$('tnm'+i).textContent=nm(nagCfg.torque[i].b2,nagCfg.torque[i].b3).toFixed(2)+' Nm'}})}
-async function fetchNag(prefetched=null){try{const s=lastNag=prefetched||await jget('/api/nag/stats');$('torque').textContent=(s.torque>=0?'+':'')+Number(s.torque).toFixed(2)+' Nm';const enabled=!!nagCfg?.enabled,m=Number(nagCfg?.mode),isH=m===7,stoppedPaused=enabled&&!!s.stoppedGate,stopCarrier=stoppedPaused&&!!s.stopCarrierActive,active=!!s.apActive,apBypass=enabled&&!active&&Number(nagCfg?.method)===0&&!!nagCfg?.ignoreApState;$('nagState').textContent=!enabled?'OFF':stopCarrier?'CARRIER':stoppedPaused?'PAUSED':active?'ACTIVE':apBypass?'BYPASS':'STANDBY';$('nagState').className='v '+(stoppedPaused||apBypass?'warn':active?'good':'');$('nagPanelState').textContent=!enabled?'Disabled':stopCarrier?'Paused · STOCK CARRIER':stoppedPaused?(isH?'Paused · '+(s.humanMotion||'speed gate'):'Paused · 0 km/h'):apBypass?'AP bypass · other gates apply':active?(isH?'Active · '+(s.humanPhase||'IDLE'):'Active'):'Standby';$('nagDiagAp').textContent=(s.dasStateValid?'VALID':'INVALID')+' · '+(s.dasState??'—')+' · age '+fmtMs(s.dasAgeMs);$('nagDiagGap').textContent=(Number(s.lastTxAgeMs)>=999999?'—':fmtMs(s.lastTxAgeMs))+' / '+fmtMs(s.maxTxGapMs||0);$('nagDiagSessionTx').textContent=s.sessionTxOk||0;$('nagDiagLastSkip').textContent=(s.lastSkip||'NONE')+' · '+(Number(s.lastSkipAgeMs)>=999999?'—':fmtMs(s.lastSkipAgeMs));$('nagDiagSpeed').textContent=(s.vehicleSpeedValid?(Number(s.vehicleSpeedKph).toFixed(2)+' km/h'):'INVALID')+' · '+(s.vehicleSpeedFresh?'FRESH':'STALE')+' · '+(s.stopCarrierActive?'PAUSED / CARRIER':s.stoppedGate?'BLOCKED':'ALLOW');$('nagDiagHumanPhase').textContent=isH?(s.humanPhase+' · '+s.humanMotion):'—';const hdir=Number(s.humanDirection)>0?'RIGHT(+)':Number(s.humanDirection)<0?'LEFT(-)':'—';$('nagDiagHumanEvent').textContent=isH?((s.humanEventType||'NONE')+' · #'+(s.humanEventCount||0)+' · '+hdir):'—';$('nagDiagHumanOutput').textContent=isH?(s.stopCarrierActive?('STOCK · STOP CARRIER · TX '+Number(s.stopCarrierTxOk||0)):((Number(s.humanOutputNm)>=0?'+':'')+Number(s.humanOutputNm||0).toFixed(2)+' Nm · '+(s.humanCarrier?'CARRIER':'EVENT')+' · '+fmtMs(s.humanSessionAgeMs||0))):'—';$('nagDiagStopped').textContent=(s.skipStopped||0)+' / '+(s.skipSpeedStale||0);$('nagDiagStateSkips').textContent=(s.skipApInvalid||0)+' / '+(s.skipApInactive||0)+' / '+(s.skipHandsOn||0);$('nagDiagBarrier').textContent=(s.blockFreshMask||0)+' / '+(s.blockEpoch||0)+' / '+(s.blockMutex||0);$('nagDiagTransport').textContent=(s.blockMcpNotReady||0)+' / '+(s.sendError||0);$('nagDiagLastBlock').textContent=(s.lastTxBlock||'NONE')+' · '+(Number(s.lastTxBlockAgeMs)>=999999?'—':fmtMs(s.lastTxBlockAgeMs));const st=['READY','RUNNING','BUS OFF','ERROR'][s.canAState]||String(s.canAState);$('canABadge').textContent=st;$('canABadge').className='badge '+((s.canAState===0||s.canAState===1)?'good':'bad')}catch(e){}}
-const fetchNagTorqueBase=fetchNag;fetchNag=async function(prefetched=null){await fetchNagTorqueBase(prefetched);const s=lastNag||{},tsl9=Number(nagCfg?.method)===1;if($('nagDiagTsl9'))$('nagDiagTsl9').textContent=(s.tsl9Rx||0)+' / '+(s.tsl9Modified||0)+' / '+(s.tsl9TxOk||0)+' / '+(s.tsl9TxFail||0);if(tsl9){$('nagDiagHumanPhase').textContent='—';$('nagDiagHumanEvent').textContent='—';$('nagDiagHumanOutput').textContent='—';$('nagPanelState').textContent=!nagCfg?.enabled?'Disabled':s.apActive?'TSL9 active'+(nagTsl9RouteInfo().id?' · '+nagTsl9RouteInfo().id:''):'TSL9 standby'}};
+function nm(b2,b3){return((((b2&15)<<8)|(b3&255))*.01-20.5)}function renderTorque(){const w=$('torqueRows'),fixedH=Number(nagCfg?.mode)===7;w.innerHTML='';(nagCfg?.torque||[]).forEach((t,i)=>{const r=document.createElement('div');r.className='torqueRow';r.innerHTML=`<span>${i}</span><input ${fixedH?'disabled':''} data-i="${i}" data-k="b2" value="0x${Number(t.b2).toString(16).padStart(2,'0').toUpperCase()}"><input ${fixedH?'disabled':''} data-i="${i}" data-k="b3" value="0x${Number(t.b3).toString(16).padStart(2,'0').toUpperCase()}"><span id="tnm${i}">${nm(t.b2,t.b3).toFixed(2)} Nm</span>`;w.appendChild(r)});w.querySelectorAll('input').forEach(x=>x.oninput=e=>{const i=+e.target.dataset.i,k=e.target.dataset.k,v=parseInt(e.target.value,0);if(Number.isFinite(v)&&nagCfg?.torque?.[i]){nagCfg.torque[i][k]=v&255;$('tnm'+i).textContent=nm(nagCfg.torque[i].b2,nagCfg.torque[i].b3).toFixed(2)+' Nm'}})}
+async function fetchNag(prefetched=null){try{const s=lastNag=prefetched||await jget('/api/nag/stats');renderNagSignal(s.torque);renderBusStatus(s);const enabled=!!nagCfg?.enabled,m=Number(nagCfg?.mode),isH=m===7,stoppedPaused=enabled&&!!s.stoppedGate,stopCarrier=stoppedPaused&&!!s.stopCarrierActive,active=!!s.apActive,apBypass=enabled&&!active&&!!nagCfg?.ignoreApState;$('nagState').textContent=!enabled?'OFF':stopCarrier?'CARRIER':stoppedPaused?'PAUSED':active?'ACTIVE':apBypass?'BYPASS':'STANDBY';$('nagState').className='v '+(stoppedPaused||apBypass?'warn':active?'good':'');$('nagPanelState').textContent=!enabled?'Disabled':stopCarrier?'Paused · STOCK CARRIER':stoppedPaused?(isH?'Paused · '+(s.humanMotion||'speed gate'):'Paused · 0 km/h'):apBypass?'AP bypass · other gates apply':active?(isH?'Active · '+(s.humanPhase||'IDLE'):'Active'):'Standby';$('nagDiagAp').textContent=(s.dasStateValid?'VALID':'INVALID')+' · '+(s.dasState??'—')+' · age '+fmtMs(s.dasAgeMs);$('nagDiagGap').textContent=(Number(s.lastTxAgeMs)>=999999?'—':fmtMs(s.lastTxAgeMs))+' / '+fmtMs(s.maxTxGapMs||0);$('nagDiagSessionTx').textContent=s.sessionTxOk||0;$('nagDiagLastSkip').textContent=(s.lastSkip||'NONE')+' · '+(Number(s.lastSkipAgeMs)>=999999?'—':fmtMs(s.lastSkipAgeMs));$('nagDiagSpeed').textContent=(s.vehicleSpeedValid?(Number(s.vehicleSpeedKph).toFixed(2)+' km/h'):'INVALID')+' · '+(s.vehicleSpeedFresh?'FRESH':'STALE')+' · '+(s.stopCarrierActive?'PAUSED / CARRIER':s.stoppedGate?'BLOCKED':'ALLOW');$('nagDiagHumanPhase').textContent=isH?(s.humanPhase+' · '+s.humanMotion):'—';const hdir=Number(s.humanDirection)>0?'RIGHT(+)':Number(s.humanDirection)<0?'LEFT(-)':'—';$('nagDiagHumanEvent').textContent=isH?((s.humanEventType||'NONE')+' · #'+(s.humanEventCount||0)+' · '+hdir):'—';$('nagDiagHumanOutput').textContent=isH?(s.stopCarrierActive?('STOCK · STOP CARRIER · TX '+Number(s.stopCarrierTxOk||0)):((Number(s.humanOutputNm)>=0?'+':'')+Number(s.humanOutputNm||0).toFixed(2)+' Nm · '+(s.humanCarrier?'CARRIER':'EVENT')+' · '+fmtMs(s.humanSessionAgeMs||0))):'—';$('nagDiagStopped').textContent=(s.skipStopped||0)+' / '+(s.skipSpeedStale||0);$('nagDiagStateSkips').textContent=(s.skipApInvalid||0)+' / '+(s.skipApInactive||0)+' / '+(s.skipHandsOn||0);$('nagDiagBarrier').textContent=(s.blockFreshMask||0)+' / '+(s.blockEpoch||0)+' / '+(s.blockMutex||0);$('nagDiagTransport').textContent=(s.blockMcpNotReady||0)+' / '+(s.sendError||0);$('nagDiagLastBlock').textContent=(s.lastTxBlock||'NONE')+' · '+(Number(s.lastTxBlockAgeMs)>=999999?'—':fmtMs(s.lastTxBlockAgeMs));const st=['READY','RUNNING','BUS OFF','ERROR'][s.canAState]||String(s.canAState);$('canABadge').textContent=st;$('canABadge').className='badge '+((s.canAState===0||s.canAState===1)?'good':'bad')}catch(e){}}
 // Confirmed settings are published only after validated GET/POST responses.
 // A write invalidates older polls; an unknown result requires a fresh GET.
 function createSettingsController({url,validate,render,status,settle=()=>{}}){
@@ -1261,18 +1217,13 @@ function renderPersistedBusOff(s){const a=s?.canABusOffRecord||{},b=s?.canBBusOf
 function fmtMs(v){v=Number(v)||0;return v>=1000?(v/1000).toFixed(v>=10000?1:2)+' s':v+' ms'}
 function esc(s){return String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 
-async function updateNagValue(k,v){if(!nagCfg)return;try{const r=await post('/api/nag/update?'+encodeURIComponent(k)+'='+encodeURIComponent(v)),j=await r.json();if(!r.ok)throw new Error(j?.error||'NAG update failed');nagCfg=j;ok();renderNagCfg();await fetchNag();}catch(e){renderNagCfg()}}
+async function updateNagValue(k,v){if(!nagCfg)return;try{nagCfg=await nagPost('/api/nag/update?'+encodeURIComponent(k)+'='+encodeURIComponent(v),'NAG update failed');showNagError('');renderNagCfg();await fetchNag();}catch(e){showNagError('Nag save failed: '+e.message);renderNagCfg()}}
 async function toggleNag(v,k='enabled'){return updateNagValue(k,v?'1':'0')}
 async function toggleNagPauseZero(v){return toggleNag(v,'pauseAtZeroSpeed')}
-async function updateNagMethod(){const method=Number($('nagMethod')?.value);if(method!==0&&method!==1)return;await updateNagValue('method',method)}
-async function updateTsl9Sequence(){const sequence=Number($('tsl9Sequence')?.value);if(sequence!==0&&sequence!==1)return;await updateNagValue('tsl9Sequence',sequence)}
 $('nagIgnoreApStateToggle').onchange=e=>toggleNag(e.target.checked,'ignoreApState');$('nagToggle').onchange=e=>toggleNag(e.target.checked);$('nagToggle2').onchange=e=>toggleNag(e.target.checked);$('nagPauseZeroToggle').onchange=e=>toggleNagPauseZero(e.target.checked);
-if($('nagMethod'))$('nagMethod').onchange=updateNagMethod;if($('tsl9Sequence'))$('tsl9Sequence').onchange=updateTsl9Sequence;if($('tsl9Window'))$('tsl9Window').onchange=e=>toggleNag(e.target.checked,'tsl9Window');
-if($('tsl9InputMode'))$('tsl9InputMode').onchange=e=>updateNagValue('tsl9InputMode',e.target.value);if($('torqueRightScrollToggle'))$('torqueRightScrollToggle').onchange=e=>updateNagValue('torqueRightScrollEnabled',e.target.checked?1:0);if($('torqueRightScrollInterval'))$('torqueRightScrollInterval').onchange=e=>{const v=Number(e.target.value);if(Number.isInteger(v)&&v>=1&&v<=600)updateNagValue('torqueRightScrollIntervalSeconds',v);else renderNagCfg()};if($('torqueRightScrollPattern'))$('torqueRightScrollPattern').onchange=e=>updateNagValue('torqueRightScrollPattern',e.target.value);if($('tsl9RightPeriodicToggle'))$('tsl9RightPeriodicToggle').onchange=e=>updateNagValue('tsl9RightPeriodicEnabled',e.target.checked?1:0);if($('tsl9RightPeriodicInterval'))$('tsl9RightPeriodicInterval').onchange=e=>{const v=Number(e.target.value);if(Number.isInteger(v)&&v>=1&&v<=600)updateNagValue('tsl9RightPeriodicIntervalSeconds',v);else renderNagCfg()};
-if($('tsl9LegacyRoute'))$('tsl9LegacyRoute').onchange=e=>updateNagValue('tsl9LegacyRoute',e.target.value);
-$('modeA').onclick=()=>setMode(0);$('modeB').onclick=()=>setMode(1);$('modeC').onclick=()=>setMode(3);$('modeH').onclick=()=>setMode(7);async function setMode(m){try{const r=await fetch('/api/nag/mode?m='+m,{method:'POST'});const v=await r.json();if(!r.ok)throw new Error(v?.error||'Mode update failed');nagCfg=v;ok();renderNagCfg();}catch(e){}}
+$('modeA').onclick=()=>setMode(0);$('modeB').onclick=()=>setMode(1);$('modeC').onclick=()=>setMode(3);$('modeH').onclick=()=>setMode(7);async function setMode(m){try{nagCfg=await nagPost('/api/nag/mode?m='+m,'Mode update failed');showNagError('');renderNagCfg();}catch(e){showNagError('Nag mode save failed: '+e.message);renderNagCfg()}}
 $('torqueAdd').onclick=()=>{if(!nagCfg)return;if(nagCfg.torque.length>=8)return ;nagCfg.torque.push({b2:0x08,b3:0xB6});renderTorque()};$('torqueDel').onclick=()=>{if(!nagCfg)return;if(nagCfg.torque.length<=1)return ;nagCfg.torque.pop();renderTorque()};
-$('nagApply').onclick=async()=>{if(!nagCfg)return;const p=new URLSearchParams({targetId:$('nagTarget').value,apStateId:$('nagApId').value,steeringId:$('nagSteerId').value,hoRatePct:$('nagHo').value,burstMs:$('nagBurst').value,pauseMs:$('nagPause').value,count:nagCfg.torque.length});nagCfg.torque.forEach((t,i)=>{p.set('b2_'+i,'0x'+Number(t.b2).toString(16));p.set('b3_'+i,'0x'+Number(t.b3).toString(16))});try{const r=await fetch('/api/nag/update?'+p,{method:'POST'}),j=await r.json();if(!r.ok)throw new Error(j?.error||'NAG update failed');nagCfg=j;ok();renderNagCfg();}catch(e){renderNagCfg();await loadNag()}};
+$('nagApply').onclick=async()=>{if(!nagCfg)return;const p=new URLSearchParams({targetId:$('nagTarget').value,apStateId:$('nagApId').value,steeringId:$('nagSteerId').value,hoRatePct:$('nagHo').value,burstMs:$('nagBurst').value,pauseMs:$('nagPause').value,count:nagCfg.torque.length});nagCfg.torque.forEach((t,i)=>{p.set('b2_'+i,'0x'+Number(t.b2).toString(16));p.set('b3_'+i,'0x'+Number(t.b3).toString(16))});try{nagCfg=await nagPost('/api/nag/update?'+p,'NAG update failed');showNagError('');renderNagCfg();}catch(e){showNagError('Nag save failed: '+e.message);renderNagCfg();await loadNag()}};
 $('nagReset').onclick=async()=>{if(!confirm('Reset NAG to Mode H defaults?'))return;try{const r=await fetch('/api/nag/reset',{method:'POST'}),j=await r.json();if(!r.ok)throw new Error(j?.error||'NAG reset failed');nagCfg=j;ok();renderNagCfg()}catch(e){renderNagCfg();await loadNag()}};
 for(const id of ['humanV1PeakMinNm','humanV1PeakMaxNm','humanV1WaitMin','humanV1WaitMax','humanV1RefMin','humanV1RefMax','humanV4CarrierMinNm','humanV4CarrierMaxNm','humanV4RescueDelay'])if($(id))$(id).oninput=markHumanPeakDirty;if($('humanV4VisualRescue'))$('humanV4VisualRescue').onchange=()=>{markHumanPeakDirty();renderHumanPeakEdit()};if($('humanStopBehavior'))$('humanStopBehavior').onchange=updateModeHStopBehavior;$('humanPeakApply').onclick=applyNagHumanPeak;$('humanPeakReset').onclick=resetNagHumanPeak;
 for(const id of ['humanV4Ho1Nm','humanV4Ho2Nm'])if($(id))$(id).oninput=markHumanPeakDirty;
@@ -1307,8 +1258,8 @@ async function fetchPageSnapshot(group){if(pageSnapshotBusy)return null;pageSnap
 function renderHomeFast(s){
   const n=s?.nag||{},ap=s?.ap||{},sum=s?.summon||{},t=s?.cantraffic||{};
   // HOME-only fast telemetry. Never mutates hidden Settings/LAB/feature-panel DOM.
-  const tsl9=Number(nagCfg?.method)===1,signal=$('torque'),signalLabel=$('homeNagSignalLabel');if(tsl9){signal.textContent=String(n.handsOnState??'—');signalLabel.textContent='Hands-On state'}else{signal.textContent=(Number(n.torque)>=0?'+':'−')+Math.abs(Number(n.torque||0)).toFixed(2);signalLabel.textContent='Stock torque Nm'}
-  const nagEnabled=!!nagCfg?.enabled,stoppedPaused=nagEnabled&&!!n.stoppedGate,stopCarrier=stoppedPaused&&!!n.stopCarrierActive,nagActive=!!n.apActive,apBypass=nagEnabled&&!nagActive&&Number(nagCfg?.method)===0&&!!nagCfg?.ignoreApState;
+  renderNagSignal(n.torque);
+  const nagEnabled=!!nagCfg?.enabled,stoppedPaused=nagEnabled&&!!n.stoppedGate,stopCarrier=stoppedPaused&&!!n.stopCarrierActive,nagActive=!!n.apActive,apBypass=nagEnabled&&!nagActive&&!!nagCfg?.ignoreApState;
   $('nagState').textContent=!nagEnabled?'OFF':stopCarrier?'CARRIER':stoppedPaused?'PAUSED':nagActive?'ACTIVE':apBypass?'BYPASS':'STANDBY';$('nagState').className='v '+(stoppedPaused||apBypass?'warn':nagActive?'good':'');
   const aState=['READY','RUNNING','BUS OFF','ERROR'][n.canAState]||String(n.canAState??'—');$('canABadge').textContent=aState;$('canABadge').className='badge '+((n.canAState===0||n.canAState===1)?'good':'bad');
 
@@ -1688,12 +1639,13 @@ setInterval(()=>{
   if(preheatSaved&&preheatSaved.packSeen===true)renderPreheatBms(preheatSaved);
 },3000);
 
-const pollLast={wifi:0,preheat:0,driverMonitoringRecovery:0,isaSuppressionRecovery:0,nag:0,turn:0,sum:0,sys:0,country:0,visionControl:0,humanLab:0,lab:0,driverMon:0,homeSnap:0,labSnap:0,settingsSnap:0,heartbeat:0};
+const pollLast={busStatus:0,wifi:0,preheat:0,driverMonitoringRecovery:0,isaSuppressionRecovery:0,nag:0,turn:0,sum:0,sys:0,country:0,visionControl:0,humanLab:0,lab:0,driverMon:0,homeSnap:0,labSnap:0,settingsSnap:0,heartbeat:0};
 function activePanelId(){return document.querySelector('.panel.show')?.id||''}
 function pollDue(k,ms,fn,now,force=false){if(force||now-pollLast[k]>=ms){pollLast[k]=now;fn()}}
 function pollTick(force=false){
   if(otaUploading||downloadInProgress||document.hidden)return;
   const now=Date.now(),p=activePanelId();
+  pollDue('busStatus',2000,fetchBusStatus,now,force);
   if(p){
     if(p==='panelNag')pollDue('nag',800,fetchNag,now,force);
     else if(p==='panelTurnObservation')pollDue('turn',800,fetchTurnObservation,now,force);
@@ -1757,31 +1709,8 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
 
 <script>(() => {
   const q=id=>document.getElementById(id);
-  const PROFILES={
-    2:{id:2,key:'MODEL_Y_JUNIPER',name:'Model Y Juniper',badge:'YJ',target:'Model Y Juniper'},
-    3:{id:3,key:'MODEL_Y_LEGACY',name:'Model Y Legacy',badge:'Y',target:'Model Y Legacy'},
-    4:{id:4,key:'MODEL_3_HIGHLAND',name:'Model 3 Highland',badge:'3H',target:'Model 3 Highland'},
-    5:{id:5,key:'MODEL_3_LEGACY',name:'Model 3 Legacy',badge:'3',target:'Model 3 Legacy'}
-  };
-  const TOPOLOGIES={
-    2:{id:2,key:'BODY_CHASSIS',name:'Body + Chassis',canA:'CAN A · BODY',canB:'CAN B · CHASSIS',nag:false,adv:true,eu:true,body:true},
-    3:{id:3,key:'PARTY_CHASSIS',name:'Party + Chassis',canA:'CAN A · PARTY',canB:'CAN B · CHASSIS',nag:true,adv:false,eu:true,body:false}
-  };
-  const KEY_TO_ID=Object.fromEntries(Object.values(PROFILES).map(p=>[p.key,p.id]));
-  const TOPOLOGY_KEY_TO_ID={BODY_CHASSIS:2,PARTY_CHASSIS:3};
-  let profileStatus=null,featureStatus=null,pendingProfile=0,pendingTopology=0,pendingTurn=0,profileChange=false;
-  let profileStatusReady=false,profileReadBusy=false,profileSaveBusy=false,profileSaveUncertain=false,profileRebootPending=false,profileRetryTimer=0;
-  const choices=[...document.querySelectorAll('.vehicleChoice')],topologyChoices=[...document.querySelectorAll('.topologyChoice')],turnChoices=[...document.querySelectorAll('.turnChoice')];
+  let profileRetryTimer=0;
   function openModal(id){q(id)?.classList.add('show')} function closeModal(id){q(id)?.classList.remove('show')}
-  function turnText(t){return Number(t)===2?'STALKLESS · 0x3C2':Number(t)===1?'STALK · 0x249':'N/A';}
-  function capabilityText(t){return `NAG ${t?.nag?'✓':'—'} · ADV EAP ${t?.adv?'✓':'—'} · EU UNLOCK ${t?.eu?'✓':'—'}`;}
-  function resolvedSetupTurn(){if(pendingTopology===3)return 0;if(pendingProfile===4&&pendingTopology===2)return pendingTurn;return pendingProfile&&pendingTopology?1:0;}
-  function setupMessage(text='',retry=false){
-    q('setupError').textContent=text;q('setupError').classList.toggle('tuUiHidden',!text);
-    q('retryProfileStatusBtn').classList.toggle('tuUiHidden',!retry);
-    q('retryProfileStatusBtn').textContent=profileSaveUncertain?'Check Status':'Retry Status';
-    q('setupFactoryResetBtn').classList.toggle('tuUiHidden',!profileStatus?.nvsError);
-  }
   async function profileRequest(url,method='GET'){
     const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),4000);
     try{
@@ -1792,109 +1721,31 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
       ok();return body;
     }finally{clearTimeout(timer)}
   }
-  function setupUpdate(){
-    choices.forEach(b=>b.classList.toggle('selected',KEY_TO_ID[b.dataset.vehicle]===pendingProfile));
-    topologyChoices.forEach(b=>b.classList.toggle('selected',TOPOLOGY_KEY_TO_ID[b.dataset.topology]===pendingTopology));
-    turnChoices.forEach(b=>b.classList.toggle('selected',(b.dataset.turn==='STALKLESS'?2:1)===pendingTurn));
-    const p=PROFILES[pendingProfile],t=TOPOLOGIES[pendingTopology];
-    q('topologyStep')?.classList.toggle('show',!!p);
-    const highlandBody=pendingProfile===4&&pendingTopology===2;
-    q('highlandTurnStep')?.classList.toggle('show',highlandBody);
-    const ready=!!p&&!!t&&(!highlandBody||(pendingTurn===1||pendingTurn===2));q('saveProfileBtn').disabled=!ready||!profileStatusReady||!!profileStatus?.nvsError||profileReadBusy||profileSaveBusy||profileSaveUncertain||profileRebootPending;
-    q('confirmProfileSave').disabled=q('saveProfileBtn').disabled;
-    [...choices,...topologyChoices,...turnChoices].forEach(b=>b.disabled=profileSaveBusy);
-  }
-  function enterSetup(change=false,preserve=false){
-    profileChange=change;
-    if(change&&profileStatus?.profile){
-      pendingProfile=Number(profileStatus.profile);pendingTopology=Number(profileStatus.topology)||2;pendingTurn=Number(profileStatus.turn)||0;
-    }else if(!preserve){pendingProfile=0;pendingTopology=0;pendingTurn=0}
-    q('setupEyebrow').textContent=change?'FIRMWARE PROFILE':'FIRST BOOT';q('setupTitle').textContent=change?'Change vehicle profile.':'Select your vehicle.';
-    q('setupSub').textContent=change?'Changing the vehicle profile is applied only at the next boot. CAN TX is blocked before the new profile is committed and T-2CAN reboots.':'Select the exact vehicle family, then choose the CAN topology physically connected to T-2CAN.';
-    q('setupModeLabel').textContent=change?'PROFILE CHANGE':'PROFILE SETUP MODE';q('cancelProfileChangeBtn').style.display=change?'block':'none';
-    document.body.classList.add('setup-active');setupMessage(profileStatus?.nvsError?'NVS storage is unavailable. Profile saving is blocked. Use Factory Reset to recover; this erases all settings.':profileSaveUncertain?'Save result could not be confirmed. Reconnect to T-2CAN Wi-Fi and use Check Status before retrying. The controller may already be rebooting.':'',profileSaveUncertain&&!profileStatus?.nvsError);setupUpdate();window.scrollTo(0,0);
-  }
-  function applyProfile(s){
-    profileStatus=s;window.__t2ProfileId=Number(s.profile);window.__t2TopologyId=Number(s.topology);window.__t2PreheatSupported=!!s.preheatSupported;window.__t2TurnSignalSupported=Number(s.turn)!==0;window.__t2NagSupported=!!s.nagSupported;window.__t2NagTorqueSupported=!!s.nagTorqueSupported;window.__t2NagTsl9Supported=!!s.nagTsl9Supported;window.__t2CanBName=s.canB||'';const p=PROFILES[Number(s.profile)],t=TOPOLOGIES[Number(s.topology)];if(!p||!t)return;
-    q('activeProfileModel').textContent=p.name;q('activeProfileBadge').textContent=p.badge;q('activeProfileCan').textContent=s.topologyName||t.name;q('activeProfileTurn').textContent=turnText(s.turn);q('activeProfileCaps').textContent=[s.nagSupported?'✓ NAG':'— NAG',s.advancedEapSupported?'✓ ADV EAP':'— ADV EAP',s.euUnlockSupported?'✓ EU UNLOCK':'— EU UNLOCK'].join(' · ');
-    const a=q('homeCanAName'),b=q('homeCanBName');if(a){a.textContent='CAN A';a.dataset.role=s.canA||t.canA.replace('CAN A · ','')}if(b){b.textContent='CAN B';b.dataset.role=s.canB||t.canB.replace('CAN B · ','')}
-    const nagSupported=!!s.nagSupported;
-    q('nagQuickTile')?.classList.toggle('hiddenByProfile',!nagSupported);q('homeNagMetric')?.classList.toggle('hiddenByProfile',!nagSupported);q('nagSettingsRow')?.classList.toggle('hiddenByProfile',!nagSupported);q('nagModeHSettingsRow')?.classList.toggle('hiddenByProfile',!nagSupported);
-    q('homeQuickStrip')?.classList.toggle('hiddenByProfile',!nagSupported);
-    if(q('nagToggle'))q('nagToggle').disabled=!nagSupported;if(q('nagToggle2'))q('nagToggle2').disabled=!nagSupported;if(q('nagPauseZeroToggle'))q('nagPauseZeroToggle').disabled=!nagSupported;
-  }
-  async function saveProfile(){
-    if(q('saveProfileBtn').disabled)return;
-    const p=PROFILES[pendingProfile],t=TOPOLOGIES[pendingTopology];if(!p||!t)return;const highlandBody=pendingProfile===4&&pendingTopology===2;const turn=resolvedSetupTurn();if(highlandBody&&turn!==1&&turn!==2)return;
-    q('profileConfirmSummary').textContent=p.name+'\n'+t.canA+' / '+t.canB+'\n'+capabilityText(t)+'\nTURN · '+turnText(turn,pendingProfile);openModal('profileConfirmModal');
-  }
-  q('cancelProfileSave').onclick=()=>closeModal('profileConfirmModal');
-  q('confirmProfileSave').onclick=async()=>{
-    if(profileSaveBusy||q('saveProfileBtn').disabled)return;
-    const p=PROFILES[pendingProfile],t=TOPOLOGIES[pendingTopology];if(!p||!t)return;
-    const turn=resolvedSetupTurn();profileSaveBusy=true;setupMessage();setupUpdate();
-    closeModal('profileConfirmModal');q('profileRebootSub').textContent=`Saving ${p.name} · ${t.name} and rebooting before CAN initialization…`;q('profileRebootScreen').classList.add('show');
-    try{
-      const result=await profileRequest('/api/profile/select?profile='+pendingProfile+'&topology='+pendingTopology+'&turn='+turn,'POST');
-      if(result.ok!==true||result.rebooting!==true)throw new Error('Save response not confirmed');
-      profileRebootPending=true;
-      waitForT2CanReconnect({title:'Rebooting T-2CAN',sub:'Applying '+p.name+' · '+t.name+' before CAN initialization.\nReconnect to T-2CAN Wi-Fi manually if Auto-Join is disabled.'});
-    }catch(e){
-      q('profileRebootScreen').classList.remove('show');
-      if(e.httpStatus){
-        if(e.message==='nvs unavailable; factory reset required')profileStatus.nvsError=true;
-        setupMessage('Profile save failed: '+e.message+'. '+(profileStatus?.nvsError?'NVS storage is unavailable. Use Factory Reset to recover; this erases all settings.':'Your selection is kept. Retry Save Profile & Reboot.'));
-      }else{
-        profileSaveUncertain=true;
-        setupMessage('Save result could not be confirmed. Reconnect to T-2CAN Wi-Fi and use Check Status before retrying. The controller may already be rebooting.',true);
-      }
-    }finally{profileSaveBusy=false;setupUpdate()}
-  };
-  q('setupFactoryResetBtn').onclick=()=>{if(profileStatus?.nvsError)openModal('factoryWarningModal')};
-  q('retryProfileStatusBtn').onclick=()=>boot();
-  choices.forEach(b=>b.onclick=()=>{pendingProfile=KEY_TO_ID[b.dataset.vehicle];pendingTopology=0;pendingTurn=0;setupUpdate()});
-  topologyChoices.forEach(b=>b.onclick=()=>{pendingTopology=TOPOLOGY_KEY_TO_ID[b.dataset.topology]||0;if(pendingTopology===2)pendingTurn=pendingProfile===4?0:1;else pendingTurn=0;setupUpdate()});
-  turnChoices.forEach(b=>b.onclick=()=>{pendingTurn=b.dataset.turn==='STALKLESS'?2:1;setupUpdate()});q('saveProfileBtn').onclick=saveProfile;q('cancelProfileChangeBtn').onclick=()=>{document.body.classList.remove('setup-active');pendingProfile=0;pendingTopology=0;pendingTurn=0};q('changeProfileBtn').onclick=()=>enterSetup(true);
+  function applyProfile(s){renderBusStatus(s)}
 
   function applyFeatures(f){
-    featureStatus=f;labEnabled=!!f.lab;if(visionControlSaved)renderVisionControlLab(visionControlSaved);
+    labEnabled=!!f.lab;if(visionControlSaved)renderVisionControlLab(visionControlSaved);
     q('labMenuToggle').checked=labEnabled;q('labMenuDesc').textContent="Show experimental controls and capture tools.";
 
-    q('batteryPreheatSettingsRow')?.classList.toggle('hiddenByProfile',!f.preheatSupported);
+    q('batteryPreheatSettingsRow')?.classList.toggle('hiddenByProfile',!f.preheatSupported);renderBusStatus(f);
   }
   async function refreshFeatures(){try{applyFeatures(await jget('/api/features/status'))}catch(e){}}
   q('labMenuToggle').onchange=async e=>{const v=e.target.checked;try{const r=await post('/api/features/lab?enabled='+(v?1:0));applyFeatures(await r.json());}catch(x){e.target.checked=!v;}};
 
 
   q('resetSettingsBtn').onclick=()=>openModal('resetSettingsWarningModal');q('cancelResetSettings').onclick=()=>closeModal('resetSettingsWarningModal');q('confirmResetSettings').onclick=async()=>{showReconnectScreen('Resetting Firmware Settings','Preserving vehicle profile and Wi-Fi settings.\nReconnect to T-2CAN Wi-Fi manually if Auto-Join is disabled.');try{await post('/api/system/reset-settings');waitForT2CanReconnect({title:'Resetting Firmware Settings'})}catch(e){q('profileRebootScreen').classList.remove('show');otaUiPhase='idle';}};
-  q('factoryResetBtn').onclick=()=>openModal('factoryWarningModal');q('cancelFactoryReset').onclick=()=>closeModal('factoryWarningModal');q('confirmFactoryReset').onclick=async()=>{showReconnectScreen('Factory Reset · Rebooting','Erasing all NVS, including Wi-Fi credentials, then returning to Profile Setup Mode.\nReconnect to the default T2CAN Wi-Fi if Auto-Join is disabled.');try{await post('/api/system/factory-reset');waitForT2CanReconnect({title:'Factory Reset · Rebooting',minWaitMs:2600})}catch(e){q('profileRebootScreen').classList.remove('show');otaUiPhase='idle';}};
-  q('migrationContinueBtn').onclick=()=>closeModal('migrationNoticeModal');
+  q('factoryResetBtn').onclick=()=>openModal('factoryWarningModal');q('cancelFactoryReset').onclick=()=>closeModal('factoryWarningModal');q('confirmFactoryReset').onclick=async()=>{showReconnectScreen('Factory Reset · Rebooting','Erasing all NVS, including Wi-Fi credentials, then rebooting.\nReconnect to the default T2CAN Wi-Fi if Auto-Join is disabled.');try{await post('/api/system/factory-reset');waitForT2CanReconnect({title:'Factory Reset · Rebooting',minWaitMs:2600})}catch(e){q('profileRebootScreen').classList.remove('show');otaUiPhase='idle';}};
 
   async function boot(){
-    if(profileReadBusy||profileSaveBusy||profileRebootPending)return;
-    clearTimeout(profileRetryTimer);profileReadBusy=true;profileStatusReady=false;
-    q('retryProfileStatusBtn').disabled=true;q('setupTitle').textContent='Checking vehicle profile.';setupUpdate();
+    clearTimeout(profileRetryTimer);
     let s;
-    try{
-      s=await profileRequest('/api/profile/status');
-      if(typeof s.setupMode!=='boolean')throw new Error('Invalid profile status');
-    }catch(e){
-      universalBootReady=false;document.body.classList.add('setup-active');
-      q('setupTitle').textContent='Profile status unavailable.';
-      q('setupSub').textContent='Reconnect to T-2CAN Wi-Fi. The dashboard will retry automatically.';
-      setupMessage('Could not read the profile status. This does not confirm an NVS storage fault. Retry Status to check again.',true);
-      profileRetryTimer=setTimeout(()=>boot(),1500);
-      return;
-    }finally{profileReadBusy=false;q('retryProfileStatusBtn').disabled=false}
-    profileStatus=s;profileStatusReady=true;profileSaveUncertain=false;
-    if(s.setupMode||s.nvsError){
-      universalBootReady=false;enterSetup(false,true);
-      if(s.migrationNotice)openModal('migrationNoticeModal');return;
-    }
-    setupMessage();applyProfile(s);document.body.classList.remove('setup-active');
+    // Profile status only feeds the CAN detection card; it never gates the main UI.
+    try{s=await profileRequest('/api/profile/status')}catch(e){setConn(false);profileRetryTimer=setTimeout(boot,1500);return}
+    applyProfile(s);
     await refreshFeatures();await fetchDriverMonitoringControl();await fetchIsaSuppressionControl();await fetchVisionControlLab();
-    universalBootReady=true;otaUiPhase='idle';if(s.nagSupported){try{await loadNag()}catch(e){}}
-    forceHomeTop();forcePoll();
+    otaUiPhase='idle';try{await loadNag()}catch(e){}
+    // Ready only after the last await, so a panel opened on ready is not closed by forceHomeTop.
+    universalBootReady=true;forceHomeTop();forcePoll();
     if(otaJustUpdated)history.replaceState(null,'',location.pathname);
   }
   boot();
@@ -2012,53 +1863,16 @@ configured	已配置
 ms delay	毫秒延迟
 ms retry	毫秒后重试
 retries	重试
-FIRST BOOT	首次启动
-PROFILE SETUP MODE	车型配置模式
-PROFILE CHANGE	更改车型
-FIRMWARE PROFILE	固件车型配置
-Select your vehicle.	请选择您的车型。
-Change vehicle profile.	更改车型配置。
-Checking vehicle profile.	正在检查车型配置。
-Profile status unavailable.	无法获取车型配置状态。
-Select the exact vehicle family, then choose the CAN topology physically connected to T-2CAN.	请先选择准确的车型系列，再选择实际连接到 T-2CAN 的 CAN 拓扑。
-Changing the vehicle profile is applied only at the next boot. CAN TX is blocked before the new profile is committed and T-2CAN reboots.	车型配置只会在下次启动时生效。提交新配置并重启前，CAN 发送保持禁用。
-VEHICLE FUNCTIONS PAUSED	车辆功能已暂停
-Choose CAN connection next	下一步选择 CAN 连接
-Body + Chassis or Party + Chassis	车身 + 底盘，或 Party + 底盘
-CAN Connection	CAN 连接
-Body CAN + Chassis CAN	车身 CAN + 底盘 CAN
-Party CAN + Chassis CAN	Party CAN + 底盘 CAN
-Standard 3/Y configuration	标准 Model 3/Y 配置
-Nag Killer configuration	方向盘提醒抑制配置
-✓ AVAILABLE	✓ 可用
-Model 3 Highland · Turn Signal Controls	Model 3 Highland · 转向灯控制
-Steering wheel buttons	方向盘按钮
-Turn stalk	转向灯拨杆
-STALKLESS · turn signal transport 0x3C2	无拨杆 · 转向灯通道 0x3C2
-STALK · turn signal transport 0x249	拨杆 · 转向灯通道 0x249
-Save Profile & Reboot	保存车型并重启
-Retry Status	重试获取状态
-Check Status	检查状态
 Factory Reset	恢复出厂设置
-Cancel Profile Change	取消车型更改
-MAJOR FIRMWARE UPDATE	重大固件更新
 Continue	继续
-CONFIRM VEHICLE PROFILE	确认车型配置
 Back	返回
 Confirm & Reboot	确认并重启
 Rebooting T-2CAN	正在重启 T-2CAN
-Reconnect to T-2CAN Wi-Fi. The dashboard will retry automatically.	请重新连接 T-2CAN Wi-Fi，页面会自动重试。
-Could not read the profile status. This does not confirm an NVS storage fault. Retry Status to check again.	无法读取车型配置状态，但这并不代表 NVS 存储故障。请重试获取状态。
-NVS storage is unavailable. Profile saving is blocked. Use Factory Reset to recover; this erases all settings.	NVS 存储不可用，已阻止保存车型。请通过恢复出厂设置修复；这会清除所有设置。
-Save result could not be confirmed. Reconnect to T-2CAN Wi-Fi and use Check Status before retrying. The controller may already be rebooting.	无法确认保存结果。请重新连接 T-2CAN Wi-Fi，先检查状态再重试；控制器可能已经正在重启。
-Profile save failed: 	车型保存失败：
-Your selection is kept. Retry Save Profile & Reboot.	您的选择已保留，请重新保存车型并重启。
 Connecting…	正在连接…
 Autopilot off	Autopilot 未启用
 Standby	待机
 Waiting for Autopilot to engage.	等待 Autopilot 启用。
 Stock torque Nm	原厂扭矩 Nm
-Hands-On state	手握方向盘状态
 Nag Killer	提醒抑制
 AP only	仅限 AP
 Waiting for CAN data	等待 CAN 数据
@@ -2069,7 +1883,6 @@ Fail	失败
 No frames yet	尚未收到帧
 Devices	设备
 Settings	设置
-Vehicle profile · locked at boot	车型配置 · 启动时锁定
 Change	更改
 Features	功能
 Vehicle functions	车辆功能
@@ -2364,30 +2177,10 @@ SIDE LOOK	侧看
 LOOK DOWN	低头
 TORQUE + LOOK AWAY	扭矩 + 视线移开
 NAG Continuity Monitor	NAG 连续性监控
-Choose one method	选择一种方式
-Auto Speed Scroll	自动车速滚轮
-Periodic Right Speed	周期性右侧车速
-Right Speed	右侧车速
-Left Volume	左侧音量
-TSL9 Input Assist	TSL9 输入辅助
-TSL9 input assist mode	TSL9 输入辅助模式
-TSL9 Sequence	TSL9 序列
-TSL9 sequence	TSL9 序列
-Waveform	波形
-Torque auto right scroll waveform	扭矩自动右滚轮波形
-INTERVAL (S)	间隔（秒）
-PERIODIC INTERVAL (S)	周期间隔（秒）
-1–600 seconds · default 30 seconds	1–600 秒 · 默认 30 秒
-Keep Hands-On downgrade active	保持手握检测降级激活
-V8.2 Original · 4 → 1	V8.2 原始 · 4 → 1
-Extended · 2 / 3 / 4 → 1	扩展 · 2 / 3 / 4 → 1
-Choose warning states	选择警告状态
 Peak, wait, refractory and HO policy	峰值、等待、不应期和 HO 策略
 Timing, CAN IDs and torque values	时序、CAN ID 和扭矩值
 ADVANCED PARAMETERS	高级参数
 Advanced Parameters	高级参数
-NAG Method	NAG 方式
-NAG method	NAG 方式
 Mode A	Mode A
 Mode B	Mode B
 Mode C	Mode C
@@ -2398,7 +2191,6 @@ Pause While Stopped	停止时暂停
 Torque mode · pause at confirmed 0 km/h	扭矩模式 · 确认 0 km/h 时暂停
 Add Torque	添加扭矩
 Del Torque	删除扭矩
-Torque · existing	扭矩 · 现有
 Steering torque	方向盘扭矩
 AP STATE ID	AP 状态 ID
 STEERING ID	方向盘 ID
@@ -2475,9 +2267,6 @@ Mode H event	Mode H 事件
 Mode H output	Mode H 输出
 Skip AP invalid / inactive / HO>1	跳过 AP 无效 / 未激活 / HO>1
 Skip stopped / speed stale	跳过停止 / 车速过期
-TSL9 RX / modified / TX OK / FAIL	TSL9 接收 / 修改 / 发送成功 / 失败
-Body 0x39B	车身 0x39B
-Chassis 0x399	底盘 0x399
 0x249 checksum	0x249 校验和
 0x249 raw	0x249 原始数据
 0x24A freshness	0x24A 有效状态
@@ -2565,8 +2354,6 @@ Completed	已完成
 Cancelled	已取消
 Canceled	已取消
 Invalid response	无效响应
-Invalid profile status	无效车型状态
-Save response not confirmed	无法确认保存响应
 Update error	更新错误
 received	已接收
 bytes	字节
@@ -2599,7 +2386,7 @@ function translate(value){
  return raw.replace(pattern,(match,prefix,text)=>prefix+(exact[text]||text));
 }
 function textNode(node){
- if(!node.parentElement||node.parentElement.closest('script,style'))return;
+ if(!node.parentElement||node.parentElement.closest('script,style,[translate="no"]'))return;
  const next=translate(node.nodeValue);if(next!==node.nodeValue)node.nodeValue=next;
 }
 function attributes(el){

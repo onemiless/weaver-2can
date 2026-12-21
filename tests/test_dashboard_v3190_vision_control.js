@@ -7,11 +7,11 @@ const page=await browser.newPage({viewport:{width:320,height:844}}),errors=[];pa
 let disabled=false,bus=0,profile=1,topology=1,lab=true,ap=true,fresh=true,stock=1,stockFresh=true,reject=false,failRead=false,holdNext=false,release,started;const posts=[];
 const stats=()=>{const supported=profile===1?topology===1:[2,3,4,5].includes(profile)&&[2,3].includes(topology),body=supported&&profile!==1&&topology===2,busSupported=supported&&(bus===0||body),gate=disabled&&busSupported&&ap&&fresh&&stock>=0&&stockFresh;return{requestDisabled:disabled,bus,busSelectorVisible:profile!==1,supported,bodySupported:body,busSupported,labEnabled:lab,apActive:ap,apFresh:fresh,stockValid:stock>=0,stockBit:stock,rxAgeMs:stockFresh?50:5000,rxCount:4,gateOpen:gate,txOk:12,txFail:1,state:!busSupported?'UNSUPPORTED':!disabled?'OFF':stock<0||!stockFresh?'WAIT_STOCK':!ap||!fresh?'WAIT_AP':stock===0?'STOCK_ZERO':'READY'};};
 await page.route('http://v319.test/**',async route=>{const u=new URL(route.request().url());if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html});let body={},status=200;
-if(u.pathname==='/api/features/status')body={lab};if(u.pathname==='/api/profile/status')body={setupMode:false,profile,topology,turn:1};
+if(u.pathname==='/api/features/status')body={lab};if(u.pathname==='/api/profile/status')body={profile,topology,turn:1};
 if(u.pathname==='/api/vision-control/stats'){body=stats();if(failRead){status=503;body={error:'unavailable'};}if(holdNext){holdNext=false;await new Promise(resolve=>{release=resolve;started();});}}
 if(u.pathname==='/api/vision-control/update'){posts.push(u.searchParams.toString());if(reject){status=503;body={error:'save-failed'};}else{if(u.searchParams.has('disabled'))disabled=u.searchParams.get('disabled')==='1';if(u.searchParams.has('bus'))bus=Number(u.searchParams.get('bus'));body=stats();}}
 await route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)});});
-const boot=async()=>{await page.waitForFunction(()=>universalBootReady);await page.evaluate(()=>{universalBootReady=false;labEnabled=true;document.body.classList.remove('setup-active');});};
+const boot=async()=>{await page.waitForFunction(()=>universalBootReady);await page.evaluate(()=>{universalBootReady=false;labEnabled=true;});};
 await page.goto('http://v319.test/',{waitUntil:'domcontentloaded'});await boot();
 assert.equal(await page.locator('main[data-page="settings"] [data-panel="panelVisionControl"]').count(),1,'Settings must expose Visual Speed Control');
 assert.equal(await page.locator('main[data-page="lab"] [data-panel="panelVisionControl"], [data-panel="panelLabVisionControl"]').count(),0,'LAB must not own the production feature');

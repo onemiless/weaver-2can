@@ -73,7 +73,7 @@ void researchCaptureObserveTxVh(uint16_t, uint8_t, const uint8_t*, bool) {}
 bool canTxAdministrativeHold=false, mcpReady=true, twaiReady=true;
 bool labMenuEnabled=true, admission=true;
 uint32_t mux1Cancels=0;
-uint8_t activeVehicleProfile=2, activeVehicleTopology=3;
+uint8_t activeVehicleProfile=2, activeVehicleTopologyValue=3; uint8_t activeVehicleTopology(){return activeVehicleTopologyValue;}
 uint32_t mcpTxOk=0, mcpTxFail=0;
 uint8_t mcpTxFailConsecutive=0;
 uint32_t millis() { return 100; }
@@ -133,7 +133,7 @@ int main() {
           twai_message_t b{id,false,false,8,{}};
           memcpy(a.data,message ? carConfig : mapData,8);
           memcpy(b.data,a.data,8);
-          activeVehicleProfile=profile; activeVehicleTopology=topology;
+          activeVehicleProfile=profile; activeVehicleTopologyValue=topology;
           for (int scenario=0; scenario<14; ++scenario) {
             reset();
             if(scenario==1) exitHook=switchKorea;

@@ -7,7 +7,7 @@ async function check(html,label){
  let attempt=1,failBaseline=false;
  const page=await browser.newPage({viewport:{width:390,height:844}});
  await page.addInitScript(()=>{window.setInterval=()=>0;});
- await page.route('http://ota.test/**',route=>{const p=new URL(route.request().url()).pathname;if(p.startsWith('/fonts/'))return route.fulfill({contentType:'font/woff2',body:fs.readFileSync(path.join(root,p))});if(p==='/api/ota/status'&&failBaseline)return route.fulfill({status:503,body:'{}'});return route.fulfill({contentType:p==='/'?'text/html':'application/json',body:p==='/'?html:p==='/api/ota/status'?JSON.stringify({attempt,inProgress:false,ok:false,error:'Aborted',stage:'abort',updateError:12,receivedBytes:4099}):p==='/api/profile/status'?JSON.stringify({setupMode:false,profile:4,topology:2,turn:1,nagSupported:true,nagTorqueSupported:true,nagTsl9Supported:true}):'{}'});});
+ await page.route('http://ota.test/**',route=>{const p=new URL(route.request().url()).pathname;if(p.startsWith('/fonts/'))return route.fulfill({contentType:'font/woff2',body:fs.readFileSync(path.join(root,p))});if(p==='/api/ota/status'&&failBaseline)return route.fulfill({status:503,body:'{}'});return route.fulfill({contentType:p==='/'?'text/html':'application/json',body:p==='/'?html:p==='/api/ota/status'?JSON.stringify({attempt,inProgress:false,ok:false,error:'Aborted',stage:'abort',updateError:12,receivedBytes:4099}):p==='/api/profile/status'?JSON.stringify({ok:true,nvsError:false,profile:4,topology:2,turn:1,canADetectedRole:2,canBDetectedRole:3,canADetectedRoleName:'BODY',canBDetectedRoleName:'CHASSIS',modeHBusReady:false,modeHBusMismatchReason:'CAN_A_BODY',chassisFeaturesReady:true,nagTorqueSupported:false,bodyControlsSupported:true,preheatSupported:true}):'{}'});});
  await page.goto('http://ota.test/');await page.waitForFunction(()=>universalBootReady);
  await page.locator('#otaFile').setInputFiles({name:'fw.bin',mimeType:'application/octet-stream',buffer:Buffer.from([1,2,3])});
  await page.evaluate(()=>{waitForT2CanReconnect=()=>{};window.XMLHttpRequest=class {constructor(){this.upload={};window.otaTestXHR=this;}open(){}send(){window.otaTestSends=(window.otaTestSends||0)+1;window.otaTestSent=true;}};});
@@ -30,7 +30,7 @@ async function check(html,label){
  }
  failBaseline=false;
  // Render the longest production error with detail and the unchanged warning.
- await page.evaluate(async()=>{await document.getElementById('otaUpload').onclick();otaTestXHR.status=200;otaTestXHR.responseText=JSON.stringify({ok:false,error:'Upload interrupted (connection closed or receive timeout)',stage:'abort',updateError:12,receivedBytes:3145728});otaTestXHR.onload();document.body.classList.remove('setup-active');document.getElementById('profileRebootScreen').classList.remove('show');showPage('settings');openPanel('panelOta');});
+ await page.evaluate(async()=>{await document.getElementById('otaUpload').onclick();otaTestXHR.status=200;otaTestXHR.responseText=JSON.stringify({ok:false,error:'Upload interrupted (connection closed or receive timeout)',stage:'abort',updateError:12,receivedBytes:3145728});otaTestXHR.onload();document.getElementById('profileRebootScreen').classList.remove('show');showPage('settings');openPanel('panelOta');});
  const screens=require('node:os').tmpdir()+'/t2can-v3283-ota-ui';fs.mkdirSync(screens,{recursive:true});
  for(const width of [320,390,430])for(const theme of ['light','dark']){
   await page.setViewportSize({width,height:844});

@@ -35,12 +35,18 @@ assert "labMenuEnabled && enabled && apActive" not in logic
 # Pedal Response (0x334) was removed.
 assert "/api/pedalmap/" not in api
 assert 'server.on("/api/ap-right-scroll' not in api
-assert 'hasArg("tsl9InputMode")' in api
-assert 'hasArg("tsl9IsaChimeSuppress")' not in api
+# TSL9 (method, hands-on downgrade, scroll input) and manual profile setup were removed.
+assert "tsl9" not in api.lower()
+assert 'hasArg("method")' not in api
+assert 'server.on("/api/profile/select"' not in api
+# Nag routes are always registered; Mode H TX is gated by detected bus roles.
+assert "activeProfileNagSupported" not in api
+assert '"modeHBusReady"' in api and '"modeHBusMismatchReason"' in api
+assert '"canADetectedRole"' in api and '"canBDetectedRole"' in api
 assert 'server.on("/api/isa-suppression/config", HTTP_GET' in api
 assert 'server.on("/api/isa-suppression/config", HTTP_POST' in api
 assert 'server.on("/api/driver-monitoring/config", HTTP_GET' in api
 assert 'server.on("/api/driver-monitoring/config", HTTP_POST' in api
 assert 'hasArg("dmsControlEnabled")' not in api
 
-print("promoted Mode H, standalone DMS/ISA, and TSL9 API contract: PASS")
+print("promoted Mode H, standalone DMS/ISA, bus auto-detect API contract: PASS")

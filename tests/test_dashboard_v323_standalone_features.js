@@ -12,7 +12,7 @@ async function check(html,label){
       requests.push(`${request.method()} ${url.pathname}${url.search}`);
       if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
       let body={};
-      if(url.pathname==='/api/profile/status')body={setupMode:false,profile:1,topology:1,turn:1,nagSupported:false,nagTorqueSupported:false,nagTsl9Supported:false,advancedEapSupported:true,euUnlockSupported:true};
+      if(url.pathname==='/api/profile/status')body={ok:true,nvsError:false,profile:1,topology:1,turn:1,canADetectedRole:2,canBDetectedRole:3,canADetectedRoleName:'BODY',canBDetectedRoleName:'CHASSIS',modeHBusReady:false,modeHBusMismatchReason:'CAN_A_BODY',chassisFeaturesReady:true,nagTorqueSupported:false,bodyControlsSupported:true,preheatSupported:false};
       else if(url.pathname==='/api/features/status')body={lab:false,s3xy:false,doorCancel:false};
       else if(url.pathname==='/api/driver-monitoring/config'){
         if(request.method()==='POST'&&url.searchParams.has('enabled'))enabled=url.searchParams.get('enabled')==='1';
@@ -30,7 +30,6 @@ async function check(html,label){
     await page.locator('#driverMonitoringRow label.toggle').click();
     await page.waitForFunction(()=>document.querySelector('#driverMonitoringToggle')?.checked===true);
     assert(requests.includes('POST /api/driver-monitoring/config?enabled=1'));
-    assert.equal(requests.some(item=>item.startsWith('GET /api/nag/config')),false,'standalone DMS must not require Nag config');
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
     await page.locator('#bottomNav [data-page="settings"]').click();

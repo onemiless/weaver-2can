@@ -8,9 +8,11 @@ async function check(html,variant){
   await page.addInitScript(()=>{window.setInterval=()=>0});
   await page.route('http://reconnect.test/**',route=>route.fulfill({contentType:route.request().url()==='http://reconnect.test/'?'text/html':'application/json',body:route.request().url()==='http://reconnect.test/'?html:'{}'}));
   await page.goto('http://reconnect.test/');
+  // Boot is no longer gated by profile setup; let its first poll settle before driving AP state.
+  await page.waitForFunction(()=>universalBootReady);await page.waitForTimeout(300);
   for(const width of [320,390,430])for(const theme of ['light','dark'])for(const ap of [3,5]){
    await page.setViewportSize({width,height:844});
-   await page.evaluate(({theme,ap})=>{document.body.classList.remove('setup-active');document.getElementById('profileRebootScreen').classList.remove('show');window.t2Theme.setMode(theme);renderApPresentation(ap,true)}, {theme,ap});
+   await page.evaluate(({theme,ap})=>{document.getElementById('profileRebootScreen').classList.remove('show');window.t2Theme.setMode(theme);renderApPresentation(ap,true)}, {theme,ap});
    await page.waitForTimeout(650);
    const original=await page.evaluate(()=>getComputedStyle(document.body).backgroundColor);
    await page.evaluate(()=>showReconnectScreen('OTA Complete · Rebooting','Firmware update succeeded. Waiting for T-2CAN Wi-Fi to return.\nThe dashboard will reopen at HOME automatically.'));

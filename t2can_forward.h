@@ -34,9 +34,6 @@ static esp_err_t canTxTwaiTransmitWithMaskTaggedGuarded(
     uint8_t requiredFreshMask, uint8_t traceSource,
     const volatile uint32_t *generation, uint32_t expectedGeneration);
 static esp_err_t canTxTwaiTransmit(const twai_message_t *msg, uint32_t expectedEpoch);
-static esp_err_t canTxTwaiTransmitValidated(
-    twai_message_t *msg, uint32_t expectedEpoch, uint8_t requiredFreshMask,
-    bool (*validate)(twai_message_t *, void *), void *context);
 static bool canTxMcpSendTagged(const struct can_frame *msg,
                                uint32_t expectedEpoch, uint8_t traceSource,
                                MCP2515::ERROR &errOut,
@@ -54,7 +51,6 @@ static void nagCfgDefaultsModeB(NagConfig& c);
 static void nagCfgDefaultsModeC(NagConfig& c);
 static void nagCfgDefaultsModeH(NagConfig& c);
 static void nagCfgClampAll(NagConfig& c);
-static bool nagCfgApplyActiveProfilePolicy(NagConfig& c, bool disableIfFallback);
 static void nagCfgLoad();
 static bool nagCfgSave();
 static bool nagDecideInjection(uint8_t dlc, uint8_t& out_b2, uint8_t& out_b3, bool& out_setHo);
@@ -106,15 +102,6 @@ static uint8_t canPhysicalFreshMaskNow(uint32_t now);
 static esp_err_t canTxTwaiTransmitWithMask(const twai_message_t *msg, uint32_t expectedEpoch, uint8_t requiredFreshMask);
 static inline uint32_t readBitsLE(const uint8_t *data, int startBit, int len);
 static inline void writeBitsLE(uint8_t *data, int startBit, int len, uint32_t value);
-static void tsl9InputObserveCanA(const struct can_frame &incoming);
-static void tsl9InputObserveCanB(const twai_message_t &incoming);
-static void tsl9InputServiceCanA();
-static void tsl9InputServiceCanB();
-static void tsl9InputRequestCancel(Tsl9InputFailurePure reason,
-                                   bool invalidateTemplates = false);
-static void tsl9InputHardResetAfterQuiesce(bool resetCounters = false);
-static void tsl9InputResetCounters();
-static bool tsl9InputQuiesceForConfig();
 static bool nagApInjectionGateOpen();
 static void nagApGateSnapshot(bool &validOut, bool &activeOut);
 static void handle280(const uint8_t *data);

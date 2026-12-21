@@ -14,7 +14,7 @@ async function checkDriverMonitoring(html,label){
       requests.push(`${request.method()} ${url.pathname}${url.search}`);
       if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
       let body={};
-      if(url.pathname==='/api/profile/status')body={setupMode:false,profile:1,topology:1,turn:1,nagSupported:false,nagTorqueSupported:false,nagTsl9Supported:false,advancedEapSupported:true,euUnlockSupported:true};
+      if(url.pathname==='/api/profile/status')body={ok:true,nvsError:false,profile:1,topology:1,turn:1,canADetectedRole:2,canBDetectedRole:3,canADetectedRoleName:'BODY',canBDetectedRoleName:'CHASSIS',modeHBusReady:false,modeHBusMismatchReason:'CAN_A_BODY',chassisFeaturesReady:true,nagTorqueSupported:false,bodyControlsSupported:true,preheatSupported:true};
       else if(url.pathname==='/api/features/status')body={lab:false,s3xy:false,doorCancel:false};
       else if(url.pathname==='/api/driver-monitoring/config'){
         if(request.method()==='POST'&&url.searchParams.has('enabled'))enabled=url.searchParams.get('enabled')==='1';
@@ -32,7 +32,6 @@ async function checkDriverMonitoring(html,label){
     await page.locator('#driverMonitoringRow label.toggle').click();
     await page.waitForFunction(()=>document.querySelector('#driverMonitoringToggle')?.checked===true);
     assert(requests.includes('POST /api/driver-monitoring/config?enabled=1'));
-    assert.equal(requests.some(item=>item.startsWith('GET /api/nag/config')),false,'standalone DMS must not require Nag config');
     await page.reload({waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
     await page.locator('#bottomNav [data-page="settings"]').click();
@@ -60,7 +59,7 @@ async function checkIsaSuppression(html,label){
       requests.push(`${request.method()} ${url.pathname}${url.search}`);
       if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
       let body={};
-      if(url.pathname==='/api/profile/status')body={setupMode:false,profile:3,topology:3,turn:0,nagSupported:true,nagTorqueSupported:true,nagTsl9Supported:false,advancedEapSupported:false,euUnlockSupported:true};
+      if(url.pathname==='/api/profile/status')body={ok:true,nvsError:false,profile:3,topology:3,turn:0,canADetectedRole:1,canBDetectedRole:3,canADetectedRoleName:'PARTY',canBDetectedRoleName:'CHASSIS',modeHBusReady:true,modeHBusMismatchReason:'NONE',chassisFeaturesReady:true,nagTorqueSupported:true,bodyControlsSupported:false,preheatSupported:false};
       else if(url.pathname==='/api/features/status')body={lab:false,s3xy:false,doorCancel:false};
       else if(url.pathname==='/api/driver-monitoring/config')body={enabled:false,supported:true,active:false};
       else if(url.pathname==='/api/isa-suppression/config'){
@@ -75,7 +74,7 @@ async function checkIsaSuppression(html,label){
     await page.locator('#bottomNav [data-page="settings"]').click();
     assert.equal(await page.locator('#isaSuppressionRow').count(),1,'standalone Settings row missing');
     assert.equal(await page.locator('#panelNag #tsl9IsaWrap').count(),0,'Nag panel still owns ISA Suppression');
-    assert.equal(await page.locator('#isaSuppressionToggle').isDisabled(),false,'Party+Chassis ISA must work with TSL9 unavailable');
+    assert.equal(await page.locator('#isaSuppressionToggle').isDisabled(),false,'Party+Chassis ISA must work independently of Nag');
     assert.equal(await page.locator('#isaSuppressionToggle').isChecked(),false);
     await page.locator('#isaSuppressionRow label.toggle').click();
     await page.waitForFunction(()=>document.querySelector('#isaSuppressionToggle')?.checked===true);
@@ -127,7 +126,7 @@ async function checkSettingsTransactions(html,label){
    if(fonts[u.pathname])return route.fulfill({contentType:'font/woff2',body:fonts[u.pathname]});
    if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
    let body={};
-   if(u.pathname==='/api/profile/status')body={setupMode:false,profile:4,topology:2,turn:1,nagSupported:true,nagTorqueSupported:true,nagTsl9Supported:true,advancedEapSupported:true,euUnlockSupported:true};
+   if(u.pathname==='/api/profile/status')body={ok:true,nvsError:false,profile:4,topology:2,turn:1,canADetectedRole:2,canBDetectedRole:3,canADetectedRoleName:'BODY',canBDetectedRoleName:'CHASSIS',modeHBusReady:false,modeHBusMismatchReason:'CAN_A_BODY',chassisFeaturesReady:true,nagTorqueSupported:false,bodyControlsSupported:true,preheatSupported:true};
    if(u.pathname==='/api/features/status')body={lab:false,s3xy:false};
    if(u.pathname==='/api/driver-monitoring/config'){
     if(r.method()==='POST'&&failPost||r.method()==='GET'&&failGet)return route.fulfill({status:503,contentType:'application/json',body:'{"error":"unavailable"}'});
@@ -174,7 +173,7 @@ async function checkSettingsTransactions(html,label){
    }
    // Leave DMS/ISA in the longest uncertain state for actual mobile layout checks.
    for(const f of features.slice(0,2)){jget=async()=>f.response();await f.fetch();featurePostJson=fail;jget=fail;f.choose(true);await f.update();}
-   document.body.classList.remove('setup-active');showPage('settings');
+   showPage('settings');
    let recoveryPosts=0;featurePostJson=async()=>{recoveryPosts++;throw new Error('unexpected write')};
    jget=async url=>url==='/api/driver-monitoring/config'||url==='/api/isa-suppression/config'?{enabled:false,supported:true}:{};
    pollLast.driverMonitoringRecovery=0;pollLast.isaSuppressionRecovery=0;pollTick(false);

@@ -21,8 +21,8 @@ class DashboardProfilesContracts(unittest.TestCase):
         assert "profileCompact" in dashboard
         assert dashboard.count('class="profileCompactMain"') == 1
         assert dashboard.count('class="profileChips"') == 1
-        assert 'class="profileChangeInline" id="changeProfileBtn"' in dashboard
-        assert "activeProfileCaps" in dashboard
+        assert 'id="canDetectCard"' in dashboard and "Auto-Detected CAN Bus Status" in dashboard
+        assert "changeProfileBtn" not in dashboard and "activeProfileCaps" not in dashboard
         assert "activeProfileTarget" not in dashboard
         assert ".profileCell" not in dashboard
         assert "profileGrid" not in dashboard
@@ -41,7 +41,7 @@ class DashboardProfilesContracts(unittest.TestCase):
         dashboard = (root / "dashboard_source.html").read_text()
 
         for required in [
-            "tsl9InputMode", "/api/nag/h-profile/stats",
+            "/api/nag/h-profile/stats", "homeModeHWarn", "nagModeHWarn",
             "turnIntent", "/api/turn/stats", "向左 · 原始值 2", "向右 · 原始值 3",
             "panelRoad238", "road238Raw", "road238Country",
             "blindSpotLeft", "blindSpotRight", "1 级 · 原始值 1", "2 级 · 原始值 2",
@@ -65,6 +65,7 @@ class DashboardProfilesContracts(unittest.TestCase):
             "ACC Follow Distance", "TLSSC Green-Light Experiment",
             "nagDmsToggle", "panelLabVisionControl",
             "tsl9IsaToggle", "tsl9IsaChimeSuppress",
+            "tsl9InputMode", "nagMethod", "torqueRightScroll", "nagDiagTsl9", "vehicleSetup", "/api/profile/select",
         ]:
             assert removed not in dashboard, f"obsolete dashboard feature remains: {removed}"
 
@@ -142,57 +143,24 @@ class DashboardProfilesContracts(unittest.TestCase):
         print("PASS removed LAB surfaces (incl. ULC blind-spot injection) and production Visual Speed Control")
 
     def test_party_chassis_tsl9_hidden(self):
-        """Retained from test_party_chassis_tsl9_hidden.py."""
+        """TSL9 nag method and the manual profile wizard were removed (bus auto-detect)."""
         from pathlib import Path
 
-        root = Path(__file__).resolve().parents[1]
-        dashboard = (root / "dashboard_source.html").read_text()
-        profile = (root / "vehicle_profile.h").read_text()
-        preview = (root / "tools" / "v38_preview_mock.js").read_text()
-        api = (root / "web_api.h").read_text()
-        core = (root / "can_core.h").read_text().replace('#include "mode_h_runtime.h"', (root / "mode_h_runtime.h").read_text())
-
-        support = profile.split("static inline bool vehicleProfileNagTsl9Supported", 1)[1].split("\n}", 1)[0]
-        assert "vehicleProfileCanAIsBody(id, topology)" in support
-        assert "vehicleProfileCanBIsChassis(id, topology)" not in support
-        assert "me.options[1].hidden=!ss" in dashboard
-        assert "$('tsl9SequenceWrap').classList.toggle('tuUiHidden',!tsl9||!ss)" in dashboard
-        assert "nagTsl9Supported=topology!==3" in preview
-        assert "requested == NAG_METHOD_TSL9_PURE && !activeProfileNagTsl9Supported()" in api
-        assert "nagCfgApplyActiveProfilePolicy(nagCfg, true)" in core
-
-        print("PASS Party + Chassis TSL9 option hidden")
+        dashboard = (Path(__file__).resolve().parents[1] / "dashboard_source.html").read_text()
+        for token in ("nagTsl9Supported", "nagTsl9RouteInfo", "tsl9SequenceWrap", 'id="tsl9Window"',
+                      "__t2NagSupported", "nagSupported", "advancedEapSupported", "euUnlockSupported",
+                      "setupMode", "setup-active", "saveProfileBtn"):
+            assert token not in dashboard, token
+        print("PASS TSL9 and profile setup UI removed")
 
     def test_body_tsl9_ui(self):
-        """Retained from test_v382_body_tsl9_ui_regression.py."""
+        """Android/mobile LAB gear layout regression (TSL9 part retired)."""
         from pathlib import Path
 
-        ROOT = Path(__file__).resolve().parents[1]
-        CORE = (ROOT / "can_core.h").read_text(encoding="utf-8").replace('#include "mode_h_runtime.h"', (ROOT / "mode_h_runtime.h").read_text())
-        API = (ROOT / "web_api.h").read_text(encoding="utf-8")
-        DASH = (ROOT / "dashboard_source.html").read_text(encoding="utf-8")
-        PURE = (ROOT / "tsl9_hands_on_0x399_pure.h").read_text(encoding="utf-8")
-
-        assert "nagMethodResolveForCapabilitiesPure" in PURE
-        assert "static bool nagCfgApplyActiveProfilePolicy" in CORE
-        assert "profileMethodMigrated = nagCfgApplyActiveProfilePolicy(nagCfg, true)" in CORE
-        assert 'stored.config = config;' in CORE
-        assert "nagCfgApplyActiveProfilePolicy(nc, false);" in API
-        assert "nagCfgApplyActiveProfilePolicy(nc, true);" in API
-
-        # Backend resolves stale Torque before the dashboard config is loaded; the UI
-        # must lock the single valid method without disabling the master toggle.
-        assert "me.disabled=!(ts&&ss)" in DASH
-        assert "$(id).disabled=!window.__t2NagSupported" in DASH
-        assert "function nagTsl9RouteInfo()" in DASH
-        assert "Body CAN A · 0x39B" in DASH
-        assert "id=\"tsl9Window\"" in DASH
-
-        # Android/mobile LAB regression: gear column stays compact and cannot overlap.
+        DASH = (Path(__file__).resolve().parents[1] / "dashboard_source.html").read_text(encoding="utf-8")
         assert ".labGear{flex:0 0 54px" in DASH
         assert "text-overflow:ellipsis" in DASH
-
-        print("PASS v3.8.2 Body+Chassis TSL9 recovery and LAB gear layout regression")
+        print("PASS LAB gear layout regression")
 
     def test_nag_right_scroll_relocation(self):
         """Retained from test_v382_nag_right_scroll_relocation.py."""
@@ -211,7 +179,7 @@ class DashboardProfilesContracts(unittest.TestCase):
         assert 'data-panel="panelApRightScroll"' not in settings
         assert 'data-panel="panelApRightScroll"' not in nag
         assert 'id="panelApRightScroll"' not in DASH
-        assert 'id="tsl9InputMode"' in nag
+        assert 'id="tsl9InputMode"' not in nag and 'id="nagModeHWarn"' in nag
         assert 'id="tsl9IsaToggle"' not in nag
         assert 'id="isaSuppressionToggle"' in settings
         assert 'id="nagDmsToggle"' not in nag

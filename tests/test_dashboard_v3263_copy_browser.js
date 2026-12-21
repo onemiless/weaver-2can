@@ -105,42 +105,24 @@ async function geometry(page, target) {
     return issues;
   }, target);
 }
-async function intervalMetrics(page) {
-  return page.locator('#torqueRightScrollInterval').evaluate(input => {
-    const field = input.closest('.field'), label = field.querySelector('label');
-    const ir = input.getBoundingClientRect(), fr = field.getBoundingClientRect(), lr = label.getBoundingClientRect();
-    return { height: fr.height, inputWidth: ir.width, textAlign: getComputedStyle(input).textAlign, rightInset: fr.right-ir.right,
-      sameLine: lr.top < ir.bottom && lr.bottom > ir.top, overlap: lr.right > ir.left, min: input.min, max: input.max, step: input.step };
-  });
-}
 async function saveChecks(page, variant) {
   await navigate(page, 'panelNag');
-  for (const [method, input, key] of [
-    [0,'torqueRightScrollInterval','torqueRightScrollIntervalSeconds'],
-    [1,'tsl9RightPeriodicInterval','tsl9RightPeriodicIntervalSeconds'],
-  ]) {
-    await page.locator('#nagMethod').selectOption(String(method));
-    await page.waitForFunction(expected => nagCfg.method === expected, method);
-    if (method === 1) { await page.locator('#tsl9InputMode').selectOption('1'); await page.waitForFunction(() => nagCfg.tsl9InputMode === 1); }
-    const inputEl = page.locator('#'+input);
-    assert.equal(await inputEl.getAttribute('min'), '1'); assert.equal(await inputEl.getAttribute('max'), '600');
-    assert.equal(await inputEl.getAttribute('step'), '1');
-    for (const value of [1,600,45,30]) {
-      await page.evaluate(() => window.__t2CopyRequests = []);
-      await inputEl.fill(String(value)); await inputEl.dispatchEvent('change');
-      await page.waitForFunction(({key,value,input}) => nagCfg[key] === value && document.getElementById(input).value === String(value), {key,value,input});
-      const requests = await page.evaluate(() => window.__t2CopyRequests.filter(r => r.method === 'POST'));
-      assert.deepEqual(requests, [{method:'POST',url:'/api/nag/update?'+key+'='+value}], 'Each valid interval sends its existing API field once');
-      await refresh(page); assert.equal(await inputEl.inputValue(), String(value));
-      report.requests.push({variant,input,value,requests});
-    }
-    for (const value of ['0','601','1.5','']) {
-      await page.evaluate(() => window.__t2CopyRequests = []);
-      await inputEl.fill(value); await inputEl.dispatchEvent('change');
-      assert.equal(await inputEl.inputValue(), '30', 'Invalid interval restores saved value');
-      assert.deepEqual(await page.evaluate(() => window.__t2CopyRequests.filter(r => r.method === 'POST')), []);
-    }
+  const toggle = page.locator('#nagPauseZeroToggle');
+  for (const value of [true, false]) {
+    await page.evaluate(() => window.__t2CopyRequests = []);
+    await page.locator('#nagPauseZeroToggle').evaluate((input, value) => { input.checked = value; input.dispatchEvent(new Event('change', { bubbles: true })); }, value);
+    await page.waitForFunction(value => nagCfg.pauseAtZeroSpeed === value, value);
+    const requests = await page.evaluate(() => window.__t2CopyRequests.filter(r => r.method === 'POST'));
+    assert.deepEqual(requests, [{method:'POST',url:'/api/nag/update?pauseAtZeroSpeed='+(value?1:0)}], 'Each toggle sends its API field once');
+    await refresh(page); assert.equal(await toggle.isChecked(), value);
+    report.requests.push({variant,input:'nagPauseZeroToggle',value,requests});
   }
+  // Rejected saves (non-2xx / ok:false) must be visible, not a silent rollback.
+  await page.evaluate(() => updateNagValue('hoRatePct', 999));
+  assert.equal(await page.locator('#nagSaveError').isVisible(), true);
+  assert.match(await page.locator('#nagSaveError').textContent(), /Invalid hoRatePct/);
+  await page.evaluate(() => toggleNagPauseZero(false));
+  assert.equal(await page.locator('#nagSaveError').isVisible(), false);
 }
 async function validate(browser, base, variant) {
   const page = await browser.newPage({viewport:{width:390,height:1100}});
@@ -183,12 +165,6 @@ async function validate(browser, base, variant) {
         const issues = await geometry(page,target);
         assert.deepEqual(issues, [], variant+'/'+width+'/'+theme+'/'+target);
         const item = {variant,width,theme,target,issues};
-        if (target === 'panelNag') {
-          const metrics = await intervalMetrics(page); item.interval = metrics;
-          assert(Math.abs(metrics.height-43)<=1,'Compact Interval field height '+metrics.height); // ±1 px for platform font metrics
-          assert.equal(metrics.textAlign,'right'); assert(metrics.sameLine && !metrics.overlap,'Label/value must share one line without overlap');
-          assert(metrics.inputWidth >= 60 && metrics.rightInset <= 14,'Right aligned usable input');
-        }
         report.rendering.push(item);
         await page.screenshot({path:path.join(output,variant+'-'+target+'-'+width+'-'+theme+'.png'),fullPage:false});
       }
@@ -198,7 +174,7 @@ async function validate(browser, base, variant) {
     await page.reload(); await page.waitForFunction(() => typeof universalBootReady !== 'undefined' && universalBootReady);
     await refresh(page); await assertDescriptions(page);
     assert.deepEqual(await page.evaluate(() => window.__t2DemoUnhandled),[],'All dashboard APIs handled by fixture');
-    report.variants[variant] = {fixedDescriptions:9,apStates:3,featureToggles:2,layoutScreens:18,validIntervalSaves:8,invalidIntervalEdits:8,reloadStable:true};
+    report.variants[variant] = {fixedDescriptions:9,apStates:3,featureToggles:2,layoutScreens:18,nagToggleSaves:2,nagSaveErrors:1,reloadStable:true};
   } finally { await page.close(); }
 }
 (async () => {
@@ -207,7 +183,7 @@ async function validate(browser, base, variant) {
   try {
     for (const html of [source,embedded]) {
       assert.doesNotMatch(html,/__t2Demo|__t2Preview|t2-demo-control|mock\.js|bridge\.js|Preview-only API simulator/,'Production must not contain demo fixture/bridge');
-      for (const title of ['Summon Status','Country / Map','Data Refresh Interval','Reset Feature Settings','Factory Reset','Auto Speed Scroll']) assert(html.includes(title),title+' missing');
+      for (const title of ['Summon Status','Country / Map','Data Refresh Interval','Reset Feature Settings','Factory Reset','Auto-Detected CAN Bus Status']) assert(html.includes(title),title+' missing');
     }
     const base='http://t2can-copy.test';
     // macOS single-process Chromium exits when its last context closes.
@@ -219,7 +195,7 @@ async function validate(browser, base, variant) {
     }
     assert.deepEqual(report.pageErrors,[]);
     report.status='passed';
-    process.stdout.write('v3.29.1 copy source/embedded: PASS (18 fixed descriptions, 36 mobile/theme screens, 16 valid saves, 16 invalid edits)\n');
+    process.stdout.write('v3.29.1 copy source/embedded: PASS (18 fixed descriptions, 36 mobile/theme screens, 4 Nag saves, 2 visible save errors)\n');
   } catch(error) { report.status='failed'; report.failure=error.stack; process.stderr.write(error.stack+'\n'); process.exitCode=1; }
   finally {
     if(browser) await browser.close();

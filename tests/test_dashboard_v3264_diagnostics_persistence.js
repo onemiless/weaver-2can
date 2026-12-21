@@ -113,7 +113,7 @@ async function validate(variant) {
       const url=new URL(route.request().url());if(url.origin!=='http://diagnostics.test')return route.abort();
       const font=fonts[url.pathname];if(font)return route.fulfill({contentType:'font/woff2',body:font});
       if(!url.pathname.startsWith('/api/'))return route.fulfill({contentType:'text/html; charset=utf-8',body:variant==='source'?source:embedded});
-      let data={};if(url.pathname==='/api/profile/status')data={setupMode:false,profile:1,topology:1,turn:0};
+      let data={};if(url.pathname==='/api/profile/status')data={profile:1,topology:1,turn:0};
       else if(url.pathname==='/api/features/status')data={lab:true,s3xy:true};
       else if(url.pathname==='/api/system/stats'){data=stats;systemRequests++;}
       return route.fulfill({contentType:'application/json',body:JSON.stringify(data)});

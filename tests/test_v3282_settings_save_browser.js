@@ -2,7 +2,7 @@
 // after NVS errors; verifies the actual source and embedded dashboard handlers.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
 const {launchBrowser}=require('./browser_test_runtime'),root=path.resolve(__dirname,'..');
-const savedNag={enabled:true,ignoreApState:false,pauseAtZeroSpeed:false,method:0,mode:0,targetId:0x370,apStateId:0x399,steeringId:0x129,hoRatePct:37,burstMs:1000,pauseMs:1500,torque:[{b2:8,b3:182}],torqueRightScrollEnabled:false,torqueRightScrollIntervalSeconds:60,torqueRightScrollPattern:0,tsl9RightPeriodicEnabled:false,tsl9RightPeriodicIntervalSeconds:60};
+const savedNag={enabled:true,ignoreApState:false,pauseAtZeroSpeed:false,mode:0,targetId:0x370,apStateId:0x399,steeringId:0x129,hoRatePct:37,burstMs:1000,pauseMs:1500,torque:[{b2:8,b3:182}]};
 async function check(html,label){
  const browser=await launchBrowser();try{
   const page=await browser.newPage({viewport:{width:390,height:844}});let failRead=false;
@@ -13,7 +13,7 @@ async function check(html,label){
    if(request.method()==='POST')return route.fulfill({status:500,contentType:'application/json',body:'{"ok":false,"error":"Settings could not be saved"}'});
    if(failRead&&['/api/nag/config','/api/summon/stats'].includes(url.pathname))return route.fulfill({status:503,contentType:'application/json',body:'{"error":"unavailable"}'});
    let body={};
-   if(url.pathname==='/api/profile/status')body={setupMode:false,profile:4,topology:2,turn:1,nagSupported:true,nagTorqueSupported:true,nagTsl9Supported:true};
+   if(url.pathname==='/api/profile/status')body={ok:true,nvsError:false,profile:4,topology:2,turn:1,canADetectedRole:2,canBDetectedRole:3,canADetectedRoleName:'BODY',canBDetectedRoleName:'CHASSIS',modeHBusReady:false,modeHBusMismatchReason:'CAN_A_BODY',chassisFeaturesReady:true,nagTorqueSupported:false,bodyControlsSupported:true,preheatSupported:true};
    else if(url.pathname==='/api/features/status')body={lab:false};
    else if(url.pathname==='/api/nag/config')body=savedNag;
    else if(url.pathname==='/api/summon/stats')body={};

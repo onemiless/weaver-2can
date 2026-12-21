@@ -7,32 +7,28 @@ const root = path.resolve(__dirname, '..');
 const html = fs.readFileSync(process.env.DASHBOARD_HTML_PATH || path.join(root, 'dashboard_source.html'));
 
 const profile = {
-  setupMode: false,
-  migrationNotice: false,
+  ok: true,
+  nvsError: false,
   profile: 4,
   topology: 3,
   turn: 0,
   topologyName: 'Party + Chassis',
   canA: 'PARTY',
   canB: 'CHASSIS',
-  nagSupported: true,
+  canADetectedRole: 1,
+  canBDetectedRole: 3,
+  canADetectedRoleName: 'PARTY',
+  canBDetectedRoleName: 'CHASSIS',
+  modeHBusReady: true,
+  modeHBusMismatchReason: 'NONE',
+  chassisFeaturesReady: true,
   nagTorqueSupported: true,
-  nagTsl9Supported: true,
+  bodyControlsSupported: false,
+  preheatSupported: false,
 };
 
 const nagConfig = {
   enabled: true,
-  method: 0,
-  tsl9Sequence: 0,
-  tsl9Window: 0,
-  tsl9InputMode: 0,
-  torqueRightScrollEnabled: false,
-  torqueRightScrollIntervalSeconds: 30,
-  torqueRightScrollPattern: 1,
-  tsl9RightPeriodicEnabled: false,
-  tsl9RightPeriodicIntervalSeconds: 30,
-  tsl9LegacyRoute: 0,
-  tsl9LegacyRouteSelectable: false,
   mode: 7,
   humanVariant: 3,
 };
@@ -106,16 +102,7 @@ async function installDashboardRoutes(page) {
   if (url.pathname === '/api/nag/config') {
     response = json(nagConfig);
   } else if (url.pathname === '/api/nag/update') {
-    if (url.searchParams.has('method')) nagConfig.method = Number(url.searchParams.get('method'));
-    if (url.searchParams.has('tsl9Sequence')) nagConfig.tsl9Sequence = Number(url.searchParams.get('tsl9Sequence'));
-    if (url.searchParams.has('tsl9Window')) nagConfig.tsl9Window = Number(url.searchParams.get('tsl9Window'));
-    if (url.searchParams.has('tsl9InputMode')) nagConfig.tsl9InputMode = Number(url.searchParams.get('tsl9InputMode'));
-    if (url.searchParams.has('torqueRightScrollEnabled')) nagConfig.torqueRightScrollEnabled = url.searchParams.get('torqueRightScrollEnabled') === '1';
-    if (url.searchParams.has('torqueRightScrollIntervalSeconds')) nagConfig.torqueRightScrollIntervalSeconds = Number(url.searchParams.get('torqueRightScrollIntervalSeconds'));
-    if (url.searchParams.has('torqueRightScrollPattern')) nagConfig.torqueRightScrollPattern = Number(url.searchParams.get('torqueRightScrollPattern'));
-    if (url.searchParams.has('tsl9RightPeriodicEnabled')) nagConfig.tsl9RightPeriodicEnabled = url.searchParams.get('tsl9RightPeriodicEnabled') === '1';
-    if (url.searchParams.has('tsl9RightPeriodicIntervalSeconds')) nagConfig.tsl9RightPeriodicIntervalSeconds = Number(url.searchParams.get('tsl9RightPeriodicIntervalSeconds'));
-    if (url.searchParams.has('tsl9LegacyRoute')) nagConfig.tsl9LegacyRoute = Number(url.searchParams.get('tsl9LegacyRoute'));
+    if (url.searchParams.has('enabled')) nagConfig.enabled = url.searchParams.get('enabled') === '1';
     response = json(nagConfig);
   } else if (url.pathname === '/api/driver-monitoring/config') {
     if (url.searchParams.has('enabled')) driverMonitoring.enabled = url.searchParams.get('enabled') === '1';
@@ -288,6 +275,10 @@ async function main() {
     assert.equal(await page.locator('.logo').textContent(), 'TESLA UNLOCK');
     assert.equal(await page.locator('#homeNagSignalLabel').textContent(), 'Stock torque Nm');
     assert.equal(await page.locator('#torque').textContent(), '+0.03');
+    // Party + Chassis detected: Mode H ready, Nag tile visible, no mismatch banner.
+    assert.equal(await page.locator('#nagQuickTile').isVisible(), true);
+    assert.equal(await page.locator('#homeQuickStrip').isVisible(), true);
+    assert.equal(await page.locator('#homeModeHWarn').isVisible(), false);
     assert.equal(await page.locator('#homeLiveDetails').count(), 0);
     assert.equal(await page.locator('label select').count(), 0);
     assert(!requests.some(request => request.includes('live=1')));
@@ -375,29 +366,15 @@ async function main() {
     await page.waitForFunction(() => document.querySelector('#panelNag')?.classList.contains('show'));
     assert.equal(await page.locator('#panelNag .listrow[data-panel="panelApRightScroll"]').count(), 0);
     assert.equal(await page.locator('#nagDmsToggle').count(), 0);
-    assert.equal(await page.locator('#tsl9InputModeWrap').isVisible(), false);
-    assert.equal(await page.locator('#torqueRightScrollWrap').isVisible(), true);
-    assert.equal(await page.locator('#torqueRightScrollWrap .listkey').textContent(), 'Auto Speed Scroll');
-    assert.equal(await page.locator('#torqueRightScrollWrap').evaluate(wrapper =>
-      wrapper.previousElementSibling === document.querySelector('#nagIgnoreApStateWrap')
-      && wrapper.previousElementSibling.previousElementSibling === document.querySelector('#nagMethod')?.closest('.labControlRow')), true);
-    assert.equal(await page.locator('#tsl9RightPeriodicWrap').isVisible(), false);
-    assert.equal(await page.locator('#torqueRightScrollPattern').inputValue(), '1');
-    await page.locator('#torqueRightScrollWrap label.toggle').click();
-    // Native checked/value changes precede the save response. Wait until
-    // renderNagCfg has applied that response before editing the next field.
-    await page.waitForFunction(() => nagCfg?.torqueRightScrollEnabled === true
-      && document.querySelector('#torqueRightScrollToggle')?.checked === true);
-    assert(requests.some(request => request === 'POST /api/nag/update?torqueRightScrollEnabled=1'));
-    await page.locator('#torqueRightScrollInterval').fill('45');
-    await page.locator('#torqueRightScrollInterval').dispatchEvent('change');
-    await waitForRequest('POST /api/nag/update?torqueRightScrollIntervalSeconds=45');
-    await page.waitForFunction(() => nagCfg?.torqueRightScrollIntervalSeconds === 45);
-    await page.locator('#torqueRightScrollPattern').selectOption('0');
-    await page.waitForFunction(() => nagCfg?.torqueRightScrollPattern === 0
-      && document.querySelector('#torqueRightScrollPattern')?.value === '0');
-    assert(requests.some(request => request === 'POST /api/nag/update?torqueRightScrollPattern=0'));
-    await verifyTouchSelect(page, '#torqueRightScrollPattern');
+    for (const removed of ['#nagMethod', '#tsl9InputModeWrap', '#torqueRightScrollWrap', '#tsl9RightPeriodicWrap',
+      '#tsl9SequenceWrap', '#tsl9WindowWrap', '#tsl9LegacyRouteWrap', '#nagDiagTsl9']) {
+      assert.equal(await page.locator(removed).count(), 0, `removed TSL9 control ${removed}`);
+    }
+    assert.equal(await page.locator('#modeH').evaluate(button => button.classList.contains('primary')), true, 'Mode H is the default');
+    assert.equal(await page.locator('#nagToggle2').isDisabled(), false);
+    assert.equal(await page.locator('#nagModeHWarn').isVisible(), false);
+    assert.equal(await page.locator('#nagIgnoreApStateWrap').evaluate(row =>
+      row.previousElementSibling?.classList.contains('settingToggleRow')), true);
     const advancedCopyLayout = await page.locator('#nagAdvancedOpen').evaluate(button => {
       const title = button.querySelector('.listkey').getBoundingClientRect();
       const description = button.querySelector('.listdesc').getBoundingClientRect();
@@ -407,8 +384,12 @@ async function main() {
     assert(advancedCopyLayout.descriptionTop >= advancedCopyLayout.titleBottom - 0.5);
     assert(Math.abs(advancedCopyLayout.descriptionLeft - advancedCopyLayout.titleLeft) < 0.5);
 
-    const openNagMethodSheet = async () => {
-      const result = await page.locator('#nagMethod').evaluate(select => {
+    // Touch select sheet behaviour runs on the Mode H tuning select (TSL9 selects were removed).
+    await page.locator('#nagModeHSettingsRow').click();
+    await page.waitForFunction(() => document.querySelector('#panelNagModeH')?.classList.contains('show'));
+    const selectUnderTest = '#humanV4HoPolicy';
+    const openSelectSheet = async () => {
+      const result = await page.locator(selectUnderTest).evaluate(select => {
         const pointer = new PointerEvent('pointerdown', {
           bubbles: true,
           cancelable: true,
@@ -427,42 +408,26 @@ async function main() {
       await page.waitForFunction(() => document.querySelector('#selectSheet')?.classList.contains('show'));
     };
 
-    await openNagMethodSheet();
+    await openSelectSheet();
     await page.locator('#selectSheetCancel').click();
     await page.waitForFunction(() => !document.querySelector('#selectSheet')?.classList.contains('show'));
     assert.equal(await page.evaluate(() => window.__nativeSelectFocusCalls), 0);
     assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
 
-    await openNagMethodSheet();
-    await page.locator('#selectSheet .selectChoice').filter({ hasText: 'TSL9' }).click();
+    await openSelectSheet();
+    await page.locator('#selectSheet .selectChoice').filter({ hasText: 'ALWAYS HO=1' }).click();
     await page.waitForFunction(() => !document.querySelector('#selectSheet')?.classList.contains('show'));
-    assert.equal(await page.locator('#nagMethod').inputValue(), '1');
+    assert.equal(await page.locator(selectUnderTest).inputValue(), '0');
     assert.equal(await page.evaluate(() => window.__nativeSelectFocusCalls), 0);
-    await page.waitForFunction(() => document.querySelector('#tsl9InputModeWrap')?.classList.contains('tuUiHidden') === false);
-    assert.equal(await page.locator('#tsl9InputModeWrap').isVisible(), true);
-    assert.equal(await page.locator('#tsl9IsaWrap').count(), 0);
-    assert.equal(await page.locator('#torqueRightScrollWrap').isVisible(), false);
-    assert.equal(await page.locator('#tsl9RightPeriodicWrap').isVisible(), false);
-    assert.equal(await page.locator('#tsl9InputMode').inputValue(), '0');
-    await page.locator('#tsl9InputMode').selectOption('1');
-    await page.waitForFunction(() => document.querySelector('#tsl9InputMode')?.value === '1');
-    assert(requests.some(request => request === 'POST /api/nag/update?tsl9InputMode=1'));
-    await page.waitForFunction(() => document.querySelector('#tsl9RightPeriodicWrap')?.classList.contains('tuUiHidden') === false);
-    assert.equal(await page.locator('#tsl9RightPeriodicWrap').isVisible(), true);
-    await page.locator('#tsl9RightPeriodicWrap label.toggle').click();
-    await page.waitForFunction(() => document.querySelector('#tsl9RightPeriodicToggle')?.checked === true);
-    assert(requests.some(request => request === 'POST /api/nag/update?tsl9RightPeriodicEnabled=1'));
-    await page.locator('#tsl9RightPeriodicInterval').fill('60');
-    await page.locator('#tsl9RightPeriodicInterval').dispatchEvent('change');
-    await waitForRequest('POST /api/nag/update?tsl9RightPeriodicIntervalSeconds=60');
-    await openNagMethodSheet();
+    await verifyTouchSelect(page, selectUnderTest);
+    await openSelectSheet();
     await page.locator('#selectSheetBack').click({ position: { x: 5, y: 5 } });
     await page.waitForFunction(() => !document.querySelector('#selectSheet')?.classList.contains('show'));
     assert.equal(await page.evaluate(() => window.__nativeSelectFocusCalls), 0);
 
     for (const width of [320, 430]) {
       await page.setViewportSize({ width, height: 844 });
-      await openNagMethodSheet();
+      await openSelectSheet();
       await page.waitForTimeout(300);
       const sheetBounds = await page.locator('#selectSheet').evaluate(element => {
         const rect = element.getBoundingClientRect();
@@ -477,7 +442,10 @@ async function main() {
     }
     await page.setViewportSize({ width: 390, height: 844 });
 
-    await page.locator('#panelNag .backbtn').click();
+    await page.locator('#panelNagModeH .backbtn').click();
+    await page.waitForFunction(() => !document.querySelector('#panelNagModeH')?.classList.contains('show'));
+    if (await page.locator('#panelNag').evaluate(panel => panel.classList.contains('show')))
+      await page.locator('#panelNag .backbtn').click();
 
     if (process.env.DASHBOARD_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'settings.png'), fullPage: true });
 
@@ -497,61 +465,72 @@ async function main() {
     assert.equal(await page.locator('#panelVisionControl').count(), 1, 'Visual Speed Control production panel remains available');
     if (process.env.DASHBOARD_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'lab.png'), fullPage: true });
 
-    // Legacy Body+Chassis exposes TSL9 (but not torque), including the
-    // selectable Body 0x39B / Chassis 0x399 route.
+    // Body + Chassis wiring: Mode H stays visible and enabled, with a mismatch banner.
     Object.assign(profile, {
       profile: 3,
       topology: 2,
       topologyName: 'Body + Chassis',
       canA: 'BODY',
       canB: 'CHASSIS',
-      nagSupported: true,
+      canADetectedRole: 2,
+      canADetectedRoleName: 'BODY',
+      modeHBusReady: false,
+      modeHBusMismatchReason: 'CAN_A_BODY',
       nagTorqueSupported: false,
-      nagTsl9Supported: true,
+      bodyControlsSupported: true,
     });
-    Object.assign(nagConfig, { method: 1, tsl9Sequence: 0, tsl9Window: 0,
-      tsl9InputMode: 0, tsl9LegacyRoute: 0,
-      tsl9LegacyRouteSelectable: true });
     Object.assign(homeSnapshot.fast.ap, { noaActive: false, dasState: 255, dasStateValid: false, displayStateValid: false });
     await page.reload({ waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => document.querySelector('#apMode')?.textContent === 'AP Unknown');
     assert.equal(await page.locator('#apMode').textContent(), 'AP Unknown');
-    assert.equal(await page.locator('#homeNagSignalLabel').textContent(), 'Hands-On state');
-    assert.equal(await page.locator('#torque').textContent(), '4');
+    assert.equal(await page.locator('#homeNagSignalLabel').textContent(), 'Stock torque Nm');
+    assert.equal(await page.locator('#torque').textContent(), '+0.03');
+    const canABodyText = '当前 CAN A 识别为 Body CAN，Mode H 需要接入 Party CAN（无 0x370 扭矩报文）';
+    await page.waitForFunction(() => !document.querySelector('#homeModeHWarn')?.classList.contains('tuUiHidden'));
+    assert.equal(await page.locator('#homeModeHWarn').textContent(), canABodyText);
+    assert.equal(await page.locator('#homeModeHWarn').isVisible(), true);
+    assert.equal(await page.locator('#nagQuickTile').isVisible(), true, 'Nag tile never hidden by bus detection');
+    assert.equal(await page.locator('#homeQuickStrip').isVisible(), true);
+    assert.equal(await page.locator('#nagToggle').isDisabled(), false, 'Nag toggle never disabled by bus detection');
     if (process.env.DASHBOARD_SCREENSHOT_DIR) await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'ap-unknown.png') });
 
     await page.locator('#bottomNav [data-page="settings"]').click();
+    assert.equal(await page.locator('#canDetectA').textContent(), 'CAN A: Body CAN');
+    assert.equal(await page.locator('#canDetectB').textContent(), 'CAN B: Chassis CAN');
+    assert.equal(await page.locator('#canDetectWarn').textContent(), canABodyText);
+    assert.equal(await page.locator('#nagSettingsRow').isVisible(), true);
     await page.locator('#nagSettingsRow').click();
     await page.waitForFunction(() => document.querySelector('#panelNag')?.classList.contains('show'));
-    await page.waitForFunction(() => document.querySelector('#nagMethod option[value="0"]')?.disabled === true);
-    assert.equal(await page.locator('#nagMethod option[value="0"]').evaluate(option => option.disabled), true);
-    assert.equal(await page.locator('#nagMethod option[value="1"]').evaluate(option => option.disabled), false);
-    assert.equal(await page.locator('#tsl9SequenceWrap').isVisible(), true);
-    assert.equal(await page.locator('#tsl9WindowWrap').isVisible(), true);
-    assert.equal(await page.locator('#nagTorqueModeControls').count(), 1);
-    assert.equal(await page.locator('#nagTorqueModeControls').isVisible(), false);
-    assert.equal(await page.locator('#nagTorqueLinks').count(), 1);
-    assert.equal(await page.locator('#nagTorqueLinks').isVisible(), false);
-    assert.equal(await page.locator('#panelNag .listrow[data-panel="panelApRightScroll"]').count(), 0);
-    assert.equal(await page.locator('#tsl9ScrollAssistWrap').count(), 0);
-    assert.equal(await page.locator('#tsl9InputModeWrap').isVisible(), true);
-    assert.equal(await page.locator('#tsl9LegacyRouteWrap').isVisible(), true);
-    assert.equal(await page.locator('#tsl9LegacyRoute').inputValue(), '0');
-    await page.locator('#tsl9LegacyRoute').selectOption('1');
-    await page.waitForFunction(() => document.querySelector('#tsl9LegacyRoute')?.value === '1');
-    assert(requests.some(request => request === 'POST /api/nag/update?tsl9LegacyRoute=1'));
-    assert.equal(await page.locator('#tsl9Sequence').inputValue(), '0');
-    await page.locator('#tsl9Sequence').selectOption('1');
-    await page.waitForFunction(() => document.querySelector('#tsl9Sequence')?.value === '1');
-    assert(requests.some(request => request === 'POST /api/nag/update?tsl9Sequence=1'));
-    assert.equal(await page.locator('#tsl9Window').isChecked(), false);
-    await page.locator('#tsl9WindowWrap label.toggle').click();
-    await page.waitForFunction(() => document.querySelector('#tsl9Window')?.checked === true);
-    assert(requests.some(request => request === 'POST /api/nag/update?tsl9Window=1'));
+    assert.equal(await page.locator('#nagModeHWarn').isVisible(), true);
+    assert.equal(await page.locator('#nagModeHWarn').textContent(), canABodyText);
+    for (const id of ['#nagToggle2', '#modeA', '#modeB', '#modeC', '#modeH', '#nagPauseZeroToggle'])
+      assert.equal(await page.locator(id).isDisabled(), false, `${id} must stay enabled`);
+    assert.equal(await page.locator('#nagTorqueModeControls').isVisible(), true);
+    assert.equal(await page.locator('#nagTorqueLinks').isVisible(), true);
+    const mismatchTexts = await page.evaluate(() => {
+      const base = { modeHBusReady: false, canADetectedRoleName: 'CHASSIS', canBDetectedRoleName: 'PARTY' };
+      const out = {};
+      for (const reason of ['WIRING_SWAPPED', 'CAN_A_DETECTING', 'CAN_B_DETECTING']) {
+        renderBusStatus({ ...base, modeHBusMismatchReason: reason });
+        out[reason] = document.querySelector('#nagModeHWarn').textContent;
+      }
+      renderBusStatus({ modeHBusReady: false, modeHBusMismatchReason: 'CAN_A_DETECTING', canADetectedRole: 0, canBDetectedRole: 0 });
+      out.unknownA = document.querySelector('#canDetectA').textContent;
+      return out;
+    });
+    assert.equal(mismatchTexts.WIRING_SWAPPED, '检测到 CAN 接线可能接反（CAN A: Chassis CAN / CAN B: Party CAN），请检查 CAN A=Party、CAN B=Chassis');
+    assert.equal(mismatchTexts.CAN_A_DETECTING, '正在自动识别 CAN A（未收到 Party CAN 0x370 报文，Mode H 待命）');
+    assert.equal(mismatchTexts.CAN_B_DETECTING, '正在自动识别 CAN B（未收到 Chassis CAN 报文，Mode H 待命）');
+    assert.equal(mismatchTexts.unknownA, 'CAN A: 识别中…');
+    // Detection locking later must clear the banner through periodic /api/profile/status polling.
+    Object.assign(profile, { canADetectedRole: 1, canADetectedRoleName: 'PARTY', modeHBusReady: true, modeHBusMismatchReason: 'NONE' });
+    await page.waitForFunction(() => document.querySelector('#nagModeHWarn')?.classList.contains('tuUiHidden')
+      && document.querySelector('#canDetectA')?.textContent === 'CAN A: Party CAN', null, { timeout: 6000 });
+    assert.equal(await page.locator('#homeModeHWarn').evaluate(e => e.classList.contains('tuUiHidden')), true);
     if (process.env.DASHBOARD_SCREENSHOT_DIR) {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(700);
-      await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'body-chassis-tsl9.png') });
+      await page.screenshot({ path: path.join(process.env.DASHBOARD_SCREENSHOT_DIR, 'body-chassis-mode-h.png') });
     }
     assert.deepEqual(pageErrors, []);
 
@@ -570,7 +549,9 @@ async function main() {
     await page.locator('#bottomNav [data-page="settings"]').click();
     await page.locator('#nagSettingsRow').click();
     await page.waitForFunction(() => document.querySelector('#panelNag')?.classList.contains('show'));
-    await verifyTouchSelect(page, '#tsl9Sequence', true);
+    await page.locator('#nagModeHSettingsRow').click();
+    await page.waitForFunction(() => document.querySelector('#panelNagModeH')?.classList.contains('show'));
+    await verifyTouchSelect(page, '#humanV4HoPolicy', true);
     assert.equal(await page.evaluate(() => window.__nativeSelectFocusCalls), 0);
     assert.deepEqual(pageErrors.slice(fallbackErrorStart), []);
     await page.close();

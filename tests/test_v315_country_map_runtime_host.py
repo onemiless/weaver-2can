@@ -74,7 +74,7 @@ void researchCaptureObserveTxVh(uint16_t, uint8_t, const uint8_t*, bool) {}
 bool canTxAdministrativeHold=false, mcpReady=true, twaiReady=true;
 bool labMenuEnabled=true, admission=true;
 uint32_t mux1Cancels=0;
-uint8_t activeVehicleProfile=2, activeVehicleTopology=3;
+uint8_t activeVehicleProfile=2, activeVehicleTopologyValue=3; uint8_t activeVehicleTopology(){return activeVehicleTopologyValue;}
 uint32_t mcpTxOk=0, mcpTxFail=0;
 uint8_t mcpTxFailConsecutive=0;
 uint32_t millis() { return 100; }
@@ -134,9 +134,9 @@ int main(){
  assert(countryOverrideSetModeWithBarrier(0,1));sendsA=0;
  can_frame a{0x7FF,8,{3,0xA7,1,2,3,4,5,6}};
  countryOverrideObserve7ffCanA(a,1);assert(sendsA==1);
- activeVehicleTopology=0;sendsA=0;
+ activeVehicleTopologyValue=0;sendsA=0;
  countryOverrideObserve7ffCanA(a,1);assert(sendsA==0);
- activeVehicleTopology=3;
+ activeVehicleTopologyValue=3;
 }
 
 '''

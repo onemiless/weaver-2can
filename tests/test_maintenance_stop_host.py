@@ -22,7 +22,7 @@ constexpr int MCP2515_RST=1,CAN_TX=2,CAN_RX=3,OUTPUT=1,INPUT=0,LOW=0;
 bool canMaintenanceRequested=false,canMaintenanceSupervisorParked=false,canMaintenancePreparing=false,canMaintenanceStopped=false;
 volatile bool canTxAdministrativeHold=false;
 bool canTxAdministrativeRequested=false,usbHeld=false;
-bool vehicleProfileSetupMode=false,vehicleProfileNvsError=false;
+bool vehicleProfileNvsError=false;
 bool canMaintenanceObservedCanRuntime=false;
 bool canUsbTxHeld(){return usbHeld;}
 int canSupervisorHandle=1,canTaskMcpHandle=2,canTaskTwaiHandle=3,canTxBarrierMutex=1,currentTask=9;
@@ -43,9 +43,9 @@ int twai_stop(){events.push_back(31);if(stopResult==ESP_OK)state=TWAI_STATE_STOP
 int twai_driver_uninstall(){events.push_back(32);if(uninstallResult==ESP_OK)statusResult=ESP_ERR_INVALID_ARG;return uninstallResult;}
 void invalidateCanTxStateForFullRecovery(){events.push_back(40);}
 bool contains(int n){for(auto e:events)if(e==n)return true;return false;}
-void reset(){canMaintenanceObservedCanRuntime=false;vehicleProfileSetupMode=vehicleProfileNvsError=false;canMaintenanceRequested=canMaintenanceSupervisorParked=canMaintenancePreparing=canMaintenanceStopped=false;canTxAdministrativeHold=false;canSupervisorHandle=1;canTaskMcpHandle=2;canTaskTwaiHandle=3;canTxBarrierMutex=1;currentTask=9;canTaskMcpQuiesced=canTaskTwaiQuiesced=false;mcpReady=twaiReady=true;supervisorProgress=tasksProgress=lockSuccess=true;statusResult=stopResult=uninstallResult=ESP_OK;state=TWAI_STATE_RUNNING;now=0;events.clear();}
+void reset(){canMaintenanceObservedCanRuntime=false;vehicleProfileNvsError=false;canMaintenanceRequested=canMaintenanceSupervisorParked=canMaintenancePreparing=canMaintenanceStopped=false;canTxAdministrativeHold=false;canSupervisorHandle=1;canTaskMcpHandle=2;canTaskTwaiHandle=3;canTxBarrierMutex=1;currentTask=9;canTaskMcpQuiesced=canTaskTwaiQuiesced=false;mcpReady=twaiReady=true;supervisorProgress=tasksProgress=lockSuccess=true;statusResult=stopResult=uninstallResult=ESP_OK;state=TWAI_STATE_RUNNING;now=0;events.clear();}
 void setupOnlyReset(){
- reset();vehicleProfileSetupMode=true;
+ reset();vehicleProfileNvsError=true;
  canSupervisorHandle=canTaskMcpHandle=canTaskTwaiHandle=0;
  mcpReady=twaiReady=false;
  // ESP32 core 3.3.12 / IDF 5.5.5 libdriver.a returns INVALID_ARG for
@@ -77,16 +77,14 @@ int main(){
  reset();setCanTxAdministrativeHold(true);setCanTxAdministrativeHold(false);assert(!canTxAdministrativeHold);
 
 
- // Real blank-NVS setup: no tasks or drivers exist, but the TX barrier does.
+ // NVS-error safe mode: no tasks or drivers exist, but the TX barrier does.
  setupOnlyReset();assert(prepareCanForMaintenance());
  assert(canMaintenanceStopped&&canTxAdministrativeHold&&contains(40));
  assert(!contains(31)&&!contains(32)&&now==0);
  events.clear();assert(prepareCanForMaintenance());assert(events.empty());
- setupOnlyReset();vehicleProfileSetupMode=false;vehicleProfileNvsError=true;
- assert(prepareCanForMaintenance());assert(canMaintenanceStopped&&contains(40));
 
  // INVALID_ARG is not blanket permission to ignore an operational driver error.
- setupOnlyReset();vehicleProfileSetupMode=false;
+ setupOnlyReset();vehicleProfileNvsError=false;
  assert(!prepareCanForMaintenance());assert(!canMaintenanceStopped&&!contains(40));
  setupOnlyReset();mcpReady=true;
  assert(!prepareCanForMaintenance());assert(!canMaintenanceStopped&&!contains(40));

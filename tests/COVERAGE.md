@@ -66,16 +66,6 @@ Python files decrease from **161 to 74**, including support modules. Test entryp
 | `test_v36e2_mode_h_dashboard_static.py` | `test_mode_h_contracts.py` | `ModeHContracts.test_mode_h_dashboard` | 13 | 13 | 0 | 0 | 0 |
 | `test_v36f2_mode_h_visual_rescue_contract.py` | `test_mode_h_contracts.py` | `ModeHContracts.test_mode_h_visual_rescue` | 14 | 14 | 0 | 0 | 0 |
 | `test_v36f4_rev4_defaults_ho_contract.py` | `test_mode_h_contracts.py` | `ModeHContracts.test_rev4_defaults_ho` | 15 | 15 | 0 | 0 | 0 |
-| `test_legacy_y_body_scroll_runtime.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_legacy_y_body_scroll_runtime` | 11 | 11 | 0 | 0 | 0 |
-| `test_tsl9_legacy_body_runtime_static.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_legacy_body_runtime` | 28 | 28 | 0 | 0 | 0 |
-| `test_tsl9_runtime_static.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_runtime` | 47 | 47 | 0 | 0 | 0 |
-| `test_tsl9_scroll_assist_static.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_scroll_assist` | 0 | 0 | 0 | 22 | 3 |
-| `test_v36f1_scroll_burst_static.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_scroll_burst` | 17 | 16 | 1 | 0 | 0 |
-| `test_v37_ap_right_scroll_routes_static.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_ap_right_scroll_routes` | 0 | 0 | 0 | 11 | 5 |
-| `test_v390_tsl9_input_runtime_contract.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_input_runtime` | 0 | 0 | 0 | 30 | 4 |
-| `test_v390_tsl9_isa_runtime_contract.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_isa_runtime` | 1 | 1 | 0 | 16 | 3 |
-| `test_v390_tsl9_legacy_route_contract.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_tsl9_legacy_route` | 0 | 0 | 0 | 13 | 3 |
-| `test_v392_nag_right_scroll_contract.py` | `test_nag_tsl9_contracts.py` | `NagTsl9Contracts.test_nag_right_scroll` | 0 | 0 | 0 | 19 | 3 |
 | `test_v36b9_driver_monitor_static.py` | `test_driver_monitor_contracts.py` | `DriverMonitorContracts.test_driver_monitor` | 19 | 17 | 2 | 0 | 0 |
 | `test_v36b21_driver_monitor_all_profiles_static.py` | `test_driver_monitor_contracts.py` | `DriverMonitorContracts.test_driver_monitor_all_profiles` | 15 | 14 | 1 | 0 | 0 |
 | `test_v372_dms_nag_profiles_static.py` | `test_driver_monitor_contracts.py` | `DriverMonitorContracts.test_dms_nag_profiles` | 11 | 11 | 0 | 0 | 0 |
@@ -118,9 +108,7 @@ These files keep their existing execution boundary and assertion bodies. Only ap
 | `test_v3282_feature_nvs_host.py` | `test_feature_nvs_host.py` |
 | `test_v3282_lane_settings_api_host.py` | `test_lane_settings_api_host.py` |
 | `test_v3282_nag_nvs_host.py` | `test_nag_nvs_host.py` |
-| `test_v3282_profile_nvs_host.py` | `test_profile_nvs_host.py` |
 | `test_v3282_reset_guard_host.py` | `test_reset_guard_host.py` |
-| `test_v3282_scroll_restore_host.py` | `test_nag_scroll_restore_host.py` |
 | `test_v3282_settings_api_host.py` | `test_settings_api_host.py` |
 | `test_v3283_ota_receive_host.py` | `test_ota_receive_host.py` |
 | `test_v3285_ble_ownership_host.py` | `test_ble_ownership_host.py` |
@@ -200,7 +188,6 @@ Each removed assertion below is owned by `PackageIdentityContracts.test_package_
 | `BlinkerContracts.test_blinker_behavior_and_feature_controls` | `assert len(ino_files) == 1` | single matching sketch |
 | `WebSerializationContracts.test_binary_size` | `assert '#define FW_VERSION "v3.28.6"' in ino` | FW_VERSION |
 | `WebSerializationContracts.test_json_writer` | `assert '#define FW_VERSION "v3.28.6"' in text, 'firmware version must be v3.28.6'` | FW_VERSION |
-| `NagTsl9Contracts.test_scroll_burst` | `assert '#define FW_VERSION "v3.28.6"' in ino` | FW_VERSION |
 | `BleContracts.test_s3xy_blinker_disabled_ui` | `assert '#define FW_VERSION "v3.28.6"' in ino` | FW_VERSION |
 
 ## Header-owner relocation
@@ -221,9 +208,7 @@ Python source readers, static include checks, and embedded C++ host includes fol
 | `fixed_point_arduino.h` | `text_format_arduino.h` |
 | `ap_drive_profile_pure.h` | `pedal_map_session_pure.h` |
 | `can_a_rx_mode_pure.h` | `runtime_gate_pure.h` |
-| `ap_right_scroll_pure.h` | `tsl9_input_scheduler_pure.h` |
 
-The retired scroll engine is preserved by the C++ legacy-scroll oracle suite; current interval constants/functions live in `tsl9_input_scheduler_pure.h`. Mode H immutable oracle fixtures and their hashes are unchanged.
 
 ## Verification status
 
@@ -256,18 +241,11 @@ Every original assertion is retained in its named case, with helper/global names
 | test_v37_r79_safety_pure.cpp | test_r79_suite.cpp | case_r79_safety_pure::run | 17 |
 | test_v326_isa_standalone_pure.cpp | test_isa_suite.cpp | case_isa_standalone_pure::run | 13 |
 | test_v327_isa_independent_pure.cpp | test_isa_suite.cpp | case_isa_independent_pure::run | 13 |
-| test_v390_tsl9_isa_transform_pure.cpp | test_isa_suite.cpp | case_tsl9_isa_transform_pure::run | 17 |
 | test_v328_continuous_ap_frames.cpp | test_continuous_ap_suite.cpp | case_continuous_ap_frames::run | 26 |
 | test_v328_continuous_ap_fsm.cpp | test_continuous_ap_suite.cpp | case_continuous_ap_fsm::run | 51 |
 | test_v328_continuous_ap_policy.cpp | test_continuous_ap_suite.cpp | case_continuous_ap_policy::run | 8 |
 | test_country_override_pure.cpp | test_country_suite.cpp | case_country_override_pure::run | 46 |
 | test_v315_country_map_pure.cpp | test_country_suite.cpp | case_country_map_pure::run | 11 |
-| test_legacy_y_body_scroll_route.cpp | test_tsl9_routes_suite.cpp | case_legacy_y_body_scroll_route::run | 3 |
-| test_tsl9_legacy_body_route_pure.cpp | test_tsl9_routes_suite.cpp | case_tsl9_legacy_body_route_pure::run | 13 |
-| test_tsl9_profile_capability_pure.cpp | test_tsl9_routes_suite.cpp | case_tsl9_profile_capability_pure::run | 9 |
-| test_v390_tsl9_legacy_route_pure.cpp | test_tsl9_routes_suite.cpp | case_tsl9_legacy_route_pure::run | 7 |
-| test_tsl9_downgrade_window_pure.cpp | test_tsl9_hands_on_suite.cpp | case_tsl9_downgrade_window_pure::run | 6 |
-| test_tsl9_hands_on_pure.cpp | test_tsl9_hands_on_suite.cpp | case_tsl9_hands_on_pure::run | 39 |
 | test_v36b21_driver_monitor_all_profiles_pure.cpp | test_driver_monitoring_suite.cpp | case_driver_monitor_all_profiles_pure::run | 5 |
 | test_v372_dms_nag_profiles_pure.cpp | test_driver_monitoring_suite.cpp | case_dms_nag_profiles_pure::run | 6 |
 | test_v390_r79_dms_composition_pure.cpp | test_driver_monitoring_suite.cpp | case_r79_dms_composition_pure::run | 15 |
@@ -280,10 +258,6 @@ Every original assertion is retained in its named case, with helper/global names
 | test_v36b20_mode_h_variants_pure.cpp | test_legacy_mode_h_suite.cpp | case_mode_h_variants_pure::run | 29 |
 | test_v36c2_mode_h_rev3_pure.cpp | test_legacy_mode_h_suite.cpp | case_mode_h_rev3_pure::run | 34 |
 | test_v36d4_defaults_pure.cpp | test_legacy_mode_h_suite.cpp | case_defaults_pure::run | 18 |
-| test_v36f1_ap_right_scroll_pure.cpp | test_legacy_scroll_suite.cpp | case_ap_right_scroll_pure::run | 26 |
-| test_v37_ap_right_scroll_visual_pure.cpp | test_legacy_scroll_suite.cpp | case_ap_right_scroll_visual_pure::run | 42 |
-| test_tsl9_right_scroll_sequence_pure.cpp | test_legacy_scroll_suite.cpp | case_tsl9_right_scroll_sequence_pure::run | 16 |
-| test_tsl9_scroll_warning_pure.cpp | test_legacy_scroll_suite.cpp | case_tsl9_scroll_warning_pure::run | 10 |
 
 
 ---
@@ -305,7 +279,6 @@ Existing feature-specific source-only environment variables remain aliases.
 | `test_country_override_dashboard.js` | `test_dashboard_country.js` / `checkCountryModes` | All five profiles; STOCK/US/KOREA/NZ mode saves; reload from server; stock bit19/47 and raw telemetry; CAN A/B role labels; rejected writes and unsupported state; LAB independence; 320/390/430 px light/dark layout and optional screenshots. |
 | `test_dashboard_v3150_country_lane_graph.js` | `test_dashboard_country.js` / `checkCountryMapAndLayout` | Independent country/map selections and persistence; rollback and unknown-result recovery; stale poll ordering; LAB independence; removed panel absence; map-only summary; navigation settling; Settings and panel responsive checks; page errors. |
 | `test_dashboard_v323_standalone_features.js` | `test_dashboard_settings_controls.js` / `checkDriverMonitoring` | Standalone DMS with Nag unsupported; one correct endpoint write; no Nag config dependency; persisted reload; mobile themes and optional screenshots. |
-| `test_dashboard_v326_isa_standalone.js` | `test_dashboard_settings_controls.js` / `checkIsaSuppression` | Standalone ISA on Party+Chassis with TSL9 unavailable; endpoint ownership; saved reload; write failure reconciliation; mobile themes and optional screenshots. |
 | `test_dashboard_settings_transactions.js` | `test_dashboard_settings_controls.js` / `checkSettingsTransactions` and `checkSteadyPolling` | Initial DMS double-failure regression; 46 browser scenarios across DMS/ISA/Country/Continuous AP (confirmed state, GET recovery, lost reply, duplicate write, malformed reply, support gates, stale success/failure, coalesced polling, post-save refresh and GET-only recovery); four sustained-poll latency cases; uncertain-state layouts and screenshots. |
 | `test_dashboard_v328_continuous_ap.js` | `test_dashboard_continuous_ap.js` / `checkContinuousApSettings` | Method capabilities and selector sheet; enable/method persistence; rejected and lost POST replies; unknown-result lock and recovery; no repeated writes; reload; saved unsupported ON can turn OFF; unavailable initial GET; mobile themes and reference screenshots. |
 | `test_dashboard_v3281_continuous_ap.js` | `test_dashboard_continuous_ap.js` / `checkContinuousApReadiness` | Live RX readiness independent of engagement; cancellation evidence; stale/invalid/missing signal states; failed GET removes green claim; collapsed/expanded row behavior; mobile detail rendering and optional screenshots. |
@@ -339,6 +312,4 @@ Pure implementations retain their function bodies; runtime and transport boundar
 | `fixed_point_arduino.h` | `text_format_arduino.h` |
 | `ap_drive_profile_pure.h` | `pedal_map_session_pure.h` |
 | `can_a_rx_mode_pure.h` | `runtime_gate_pure.h` |
-| `ap_right_scroll_pure.h` | `tsl9_input_scheduler_pure.h` |
 
-The retired scroll engine is embedded only in `test_legacy_scroll_suite.cpp`; current interval validity and sanitization are compared for all 65,536 uint16 values. Mode H oracle fixtures are unchanged.

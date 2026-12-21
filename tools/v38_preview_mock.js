@@ -8,14 +8,15 @@
   let dasState={OFF:0,AUTOSTEER:3,NOA:5}[ap],apActive=ap!=='OFF',noaActive=ap==='NOA';
   const topologyName={2:'Body + Chassis',3:'Party + Chassis'}[topology];
   const canA=topology===2?'BODY':'PARTY',canB='CHASSIS';
-  const nagTorqueSupported=topology!==2,nagTsl9Supported=topology!==3,nagSupported=nagTorqueSupported||nagTsl9Supported;
+  const modeHBusReady=topology===3,canADetectedRoleName=canA,canBDetectedRoleName=canB;
+  const detection={canADetectedRole:topology===2?2:1,canBDetectedRole:3,canADetectedRoleName,canBDetectedRoleName,modeHBusReady,modeHBusMismatchReason:modeHBusReady?'NONE':'CAN_A_BODY'};
   window.__t2PreviewState={model,topology,turn,ap};
   const driverMonitoring={enabled:true,supported:true,active:apActive};
   const visionControl={requestDisabled:false,bus:0,supported:true,bodySupported:topology===2,busSupported:true,busSelectorVisible:true,labEnabled:true,apActive,apFresh:true,stockValid:true,stockBit:1,rxAgeMs:24,rxCount:1240,gateOpen:false,txOk:0,txFail:0,state:'OFF'};
   const country={countrySupported:true,countryMode:0,countryGateOpen:false};
-  const nag={enabled:false,ignoreApState:false,method:nagTorqueSupported?0:1,tsl9Sequence:0,pauseAtZeroSpeed:false,mode:7,humanVariant:1,hoRatePct:50,burstMs:300,pauseMs:2000,targetId:0x488,apStateId:0x399,steeringId:0x370,torque:[]};
+  const nag={enabled:false,ignoreApState:false,pauseAtZeroSpeed:false,mode:7,humanVariant:1,hoRatePct:50,burstMs:300,pauseMs:2000,targetId:0x488,apStateId:0x399,steeringId:0x370,torque:[]};
   const nagStats={torque:0.03,ho:0,injNm:apActive?-0.22:0,injHo:apActive?1:0,rx:90222,txOk:89687,txFail:0,lastTxAgeMs:apActive?15:13900,maxTxGapMs:40,apActive,canAState:1,dasStateValid:true,dasState,dasAgeMs:15,sessionTxOk:18697,lastSkip:'NONE',lastSkipAgeMs:999999,vehicleSpeedValid:true,vehicleSpeedKph:71.2,vehicleSpeedFresh:true,stoppedGate:false,stopCarrierActive:false,humanPhase:apActive?'PEAK':'WAIT',humanMotion:'DRIVING',humanEventType:'HUMAN',humanEventCount:31,humanDirection:-1,humanOutputNm:apActive?-0.22:0,humanCarrier:false,humanSessionAgeMs:18500};
-  const profile={setupMode:false,migrationNotice:false,profile:model,topology,turn,topologyName,canA,canB,nagSupported,nagTorqueSupported,nagTsl9Supported};
+  const profile={ok:true,nvsError:false,profile:model,topology,turn,topologyName,canA,canB,...detection,chassisFeaturesReady:true,nagTorqueSupported:modeHBusReady,bodyControlsSupported:topology===2,preheatSupported:false};
   const features={lab:true,preheatSupported:false};
   const homeFast={nag:{torque:.03,apActive,canAState:1},ap:{noaActive,dasStateValid:true,dasState,displayStateValid:true,displayState:dasState,canReinitializing:false},summon:{canState:1,canStateName:'RUNNING'},cantraffic:{mcpTrafficSeen:true,mcpTrafficOnline:true,mcpTrafficAgeMs:18,twaiTrafficSeen:true,twaiTrafficOnline:true,twaiTrafficAgeMs:22}};
   window.__t2PreviewSetAp=next=>{
@@ -50,13 +51,11 @@
       visionControl.state=!visionControl.requestDisabled?'OFF':apActive?'READY':'WAIT_AP';
       return send(visionControl);
     }
-    if(u.pathname==='/api/nag/stats')return send(nagStats);
+    if(u.pathname==='/api/nag/stats')return send({...nagStats,...detection,apState:dasState});
     if(u.pathname==='/api/nag/update'){
       if(u.searchParams.has('ignoreApState'))nag.ignoreApState=u.searchParams.get('ignoreApState')==='1';
       if(u.searchParams.has('enabled'))nag.enabled=u.searchParams.get('enabled')==='1';
       if(u.searchParams.has('pauseAtZeroSpeed'))nag.pauseAtZeroSpeed=u.searchParams.get('pauseAtZeroSpeed')==='1';
-      if(u.searchParams.has('method'))nag.method=Number(u.searchParams.get('method'))===1?1:0;
-      if(u.searchParams.has('tsl9Sequence'))nag.tsl9Sequence=Number(u.searchParams.get('tsl9Sequence'))===1?1:0;
       return send(nag);
     }
     if(u.pathname==='/api/nag/mode'){nag.mode=Number(u.searchParams.get('m'));return send(nag);}

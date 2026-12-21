@@ -31,7 +31,7 @@ async function snapshot(query) {
   for (const [query, model, topology, das, noa] of cases) {
     const s = await snapshot(query);
     if (s.profile.profile !== model || s.profile.topology !== topology) throw Error('profile: ' + query);
-    if (s.profile.nagSupported !== true || 'advancedEapSupported' in s.profile) throw Error('capabilities: ' + query);
+    if (typeof s.profile.modeHBusReady !== 'boolean' || 'nagSupported' in s.profile || 'advancedEapSupported' in s.profile) throw Error('capabilities: ' + query);
     const ap = s.data.fast?.ap;
     if (ap?.displayState !== das || ap?.dasState !== das || ap?.displayStateValid !== true || ap?.dasStateValid !== true || ap?.noaActive !== noa || ap?.canReinitializing !== false) throw Error('AP Home snapshot: ' + query);
     if ('slow' in s.data || !s.data.fast?.cantraffic || !s.data.fast?.nag || !s.data.fast?.summon || s.data.fast?.r79 || s.data.fast?.blink) throw Error('Home snapshot envelope: ' + query);

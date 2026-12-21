@@ -37,7 +37,7 @@ bool dasAutopilotStateValid=true;uint8_t dasAutopilotState4=3;
 // Mirrors production: DMS needs setting + profile + valid latched AP state (no AP age timeout).
 bool dmsControlActive(){return driverMonitoringDisablePolicyActivePure(dmsOn,true,dasAutopilotStateValid,dasAutopilotState4>=3&&dasAutopilotState4<=6);}
 bool labMenuEnabled=true,twaiReady=true,mcpReady=true,canTxAdministrativeHold=false;
-uint8_t activeVehicleProfile=3,activeVehicleTopology=2;
+uint8_t activeVehicleProfile=3,activeVehicleTopologyValue=2; uint8_t activeVehicleTopology(){return activeVehicleTopologyValue;} bool activeCanBIsChassis(){return vehicleProfileCanBIsChassis(activeVehicleProfile,activeVehicleTopologyValue);}
 uint8_t readMuxID(const uint8_t*d){return d[0]&7;}
 volatile uint32_t mux1DisplayGeneration=1;
 volatile uint32_t &generation=mux1DisplayGeneration;bool admission=true;
@@ -74,7 +74,7 @@ for name in ('getBit','dmsApplyFinal','autopilotControlTransportReady','autopilo
  code+=function(name)
 code+=r'''
 void reset(){fakeNow=lastDASStatusMillis=100;canTxBarrierState={1,3};
- activeVehicleProfile=3;activeVehicleTopology=2;dasAutopilotStateValid=true;dasAutopilotState4=3;
+ activeVehicleProfile=3;activeVehicleTopologyValue=2;dasAutopilotStateValid=true;dasAutopilotState4=3;
  labMenuEnabled=twaiReady=mcpReady=admission=true;canTxAdministrativeHold=busy=mcpFail=false;takeHook=nullptr;
  generation=1;dmsOn=false;dmsTxOk=dmsTxFail=0;dmsLastTxValid=false;sends=sendsA=traces=tracesA=0;result=0;
  visionControlRequestDisabledState=true;visionControlBus=0;visionControlTxOk=visionControlTxFail=0;
@@ -107,7 +107,7 @@ int main(){
  can_frame body;
  for(uint8_t profile=1;profile<=5;++profile)for(uint8_t topology=1;topology<=3;++topology)
  for(uint8_t bus=0;bus<2;++bus)for(uint8_t ap=0;ap<16;++ap){
-  reset();activeVehicleProfile=profile;activeVehicleTopology=topology;visionControlBus=bus;dasAutopilotState4=ap;
+  reset();activeVehicleProfile=profile;activeVehicleTopologyValue=topology;visionControlBus=bus;dasAutopilotState4=ap;
   bool valid=vehicleProfileTopologyValid(profile,topology)&&(bus==0||vehicleProfileCanAIsBody(profile,topology))&&ap>=3&&ap<=6;
   if(bus==0){visionControlCacheStock(0,stock.data,1,100);visionControlObserveStock(stock,1,false,100);assert(sends==int(valid));if(sends)assert(sent.data[6]==0xA0);}
   else{visionControlObserveBody(body,1,100);assert(sendsA==int(valid));if(sendsA)assert(sentA.data[6]==0xA0);}

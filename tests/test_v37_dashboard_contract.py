@@ -8,7 +8,7 @@ DASHBOARD = (ROOT / "dashboard_source.html").read_text()
 
 class DashboardV37Contract(unittest.TestCase):
     def test_required_production_controls_and_fixed_status_copy(self):
-        for token in ("STOCK", "TSL9 Input Assist", "ISA Suppression"):
+        for token in ("STOCK", "ISA Suppression"):
             self.assertIn(token, DASHBOARD)
 
     def test_retired_r79_controls_are_absent(self):
@@ -28,7 +28,7 @@ class DashboardV37Contract(unittest.TestCase):
             self.assertNotIn(token, DASHBOARD)
 
     def test_production_routes_are_wired(self):
-        self.assertIn("tsl9InputMode", DASHBOARD)
+        self.assertNotIn("tsl9InputMode", DASHBOARD)
 
 
 if __name__ == "__main__":

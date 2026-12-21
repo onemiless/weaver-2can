@@ -11,14 +11,14 @@ async function check(html,label){
     await page.route('http://v3251.test/**',route=>{
       const u=new URL(route.request().url());
       if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
-      const body=u.pathname==='/api/features/status'?{lab:true,s3xy:true}:u.pathname==='/api/profile/status'?{setupMode:false,profile:1,topology:1,turn:0}:{};
+      const body=u.pathname==='/api/features/status'?{lab:true,s3xy:true}:u.pathname==='/api/profile/status'?{profile:1,topology:1,turn:0}:{};
       return route.fulfill({contentType:'application/json',body:JSON.stringify(body)});
     });
     await page.goto('http://v3251.test/',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>universalBootReady);
     // Layout audit only: live polls must not overwrite the stress fixture mid-check.
     await page.evaluate(()=>{jget=()=>new Promise(()=>{});});
-    await page.evaluate(()=>{universalBootReady=false;labEnabled=true;s3xyEnabled=true;document.body.classList.remove('setup-active');
+    await page.evaluate(()=>{universalBootReady=false;labEnabled=true;s3xyEnabled=true;
       // Make conditional diagnostic blocks inspectable without changing their markup.
       for(const row of document.querySelectorAll('.r:not(.rNote)')){
         for(let e=row.parentElement;e&&!e.matches('.panel,main');e=e.parentElement){

@@ -378,9 +378,9 @@ class PackageHygieneContracts(unittest.TestCase):
          def test_duplicate_flows_have_one_owner(self):
           vehicle=(ROOT/'vehicle_logic.h').read_text()
           core=(ROOT/'can_core.h').read_text()
-          self.assertIn('tsl9InputServiceRoute',vehicle)
-          self.assertIn('tsl9InputObserveRoute',vehicle)
-          self.assertIn('nagTsl9TransformStock',core)
+          # Standalone ISA has exactly one 0x399 owner; TSL9 flows are gone.
+          self.assertEqual(core.count('static bool isaProcessTwai399('),1)
+          self.assertNotIn('tsl9',(vehicle+core).replace('"tsl9isa"',''))
           self.assertTrue((ROOT/'tesla_can_fields_pure.h').exists())
         run_contract_cases(self, [SharedOwnershipContract], expected=1)
 
@@ -448,7 +448,7 @@ class PackageHygieneContracts(unittest.TestCase):
             r"^\| `([^`]+)` \| `([^`]+)` \| `([^`]+)` \| (\d+) \| (\d+) \| (\d+) \| (\d+) \| (\d+) \|$",
             section, re.M,
         )
-        self.assertGreaterEqual(len(rows), 68)  # rows for removed features were dropped
+        self.assertGreaterEqual(len(rows), 58)  # rows for removed features were dropped
         self.assertEqual(len({row[0] for row in rows}), len(rows))
         expected_methods = defaultdict(set)
         for original, filename, callable_name, _, _, _, _, nested_count in rows:

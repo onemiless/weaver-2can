@@ -10,16 +10,9 @@ API = (ROOT / "web_api.h").read_text(encoding="utf-8")
 
 class V390DashboardContract(unittest.TestCase):
     def test_tsl9_controls_live_inside_nag(self):
-        for control_id in (
-            "tsl9InputMode",
-            "tsl9LegacyRoute",
-        ):
-            self.assertIn(f'id="{control_id}"', DASH)
-        self.assertIn("Left Volume", DASH)
-        self.assertIn("Right Speed", DASH)
-        self.assertIn("Body 0x39B", DASH)
-        self.assertIn("Chassis 0x399", DASH)
-        self.assertNotIn('id="tsl9IsaToggle"', DASH)
+        # TSL9 nag method was removed; Mode H is the only torque path.
+        for token in ("tsl9InputMode", "tsl9LegacyRoute", "Left Volume", "Body 0x39B", 'id="tsl9IsaToggle"', 'id="nagMethod"'):
+            self.assertNotIn(token, DASH)
 
     def test_isa_suppression_is_standalone(self):
         self.assertIn('id="isaSuppressionRow"', DASH)

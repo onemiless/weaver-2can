@@ -18,42 +18,11 @@ static String nagCfgToJson() {
   portENTER_CRITICAL(&nagCfgMux);
   c = nagCfg;
   portEXIT_CRITICAL(&nagCfgMux);
-  bool torqueRightScrollEnabled, tsl9RightPeriodicEnabled;
-  uint16_t torqueRightScrollInterval, tsl9RightPeriodicInterval;
-  uint8_t torqueRightScrollPattern;
-  portENTER_CRITICAL(&nagRightScrollMux);
-  torqueRightScrollEnabled = nagTorqueRightScrollEnabled;
-  torqueRightScrollInterval = nagTorqueRightScrollIntervalSeconds;
-  torqueRightScrollPattern =
-      nagRightScrollPatternSanitize(nagTorqueRightScrollPattern);
-  tsl9RightPeriodicEnabled = nagTsl9RightPeriodicEnabled;
-  tsl9RightPeriodicInterval = nagTsl9RightPeriodicIntervalSeconds;
-  portEXIT_CRITICAL(&nagRightScrollMux);
   String s;
   s.reserve(820);
   JsonWriterArduino jw(s);
   jw.boolean("enabled", c.enabled);
   jw.boolean("ignoreApState", c.ignoreApState);
-  jw.u32("method", nagMethodSanitizePure(c.method));
-  jw.string("methodName", nagMethodNamePure(c.method));
-  jw.u32("tsl9Sequence", tsl9SequenceSanitizePure(c.tsl9Sequence));
-  jw.string("tsl9SequenceName", tsl9SequenceNamePure(c.tsl9Sequence));
-  jw.u32("tsl9Window", tsl9DowngradeWindowSanitizePure(
-      c.tsl9DowngradeWindow));
-  jw.string("tsl9WindowName", tsl9DowngradeWindowNamePure(
-      c.tsl9DowngradeWindow));
-  jw.u32("tsl9InputMode", tsl9InputModeSanitizePure(c.tsl9InputMode));
-  jw.boolean("torqueRightScrollEnabled", torqueRightScrollEnabled);
-  jw.u32("torqueRightScrollIntervalSeconds", torqueRightScrollInterval);
-  jw.u32("torqueRightScrollPattern", torqueRightScrollPattern);
-  jw.boolean("tsl9RightPeriodicEnabled", tsl9RightPeriodicEnabled);
-  jw.u32("tsl9RightPeriodicIntervalSeconds", tsl9RightPeriodicInterval);
-  jw.u32("tsl9LegacyRoute", tsl9LegacyRouteSanitizePure(c.tsl9LegacyRoute));
-  jw.boolean("tsl9LegacyRouteSelectable",
-      vehicleProfileLegacyTsl9RouteSelectable(
-          activeVehicleProfile, activeVehicleTopology));
-  jw.string("tsl9EffectiveRoute", nagTsl9Body39BSelected()
-      ? "BODY_0x39B" : "CHASSIS_0x399");
   jw.boolean("pauseAtZeroSpeed", c.pauseAtZeroSpeed);
   jw.u32("modeHStopBehavior", c.modeHStopBehavior);
   jw.string("modeHStopBehaviorName", nagModeHStopBehaviorNamePure(c.modeHStopBehavior));
@@ -124,17 +93,10 @@ static String nagStatsToJson() {
   const uint32_t now = (uint32_t)millis();
   bool pauseAtZero = false;
   uint8_t nagModeNow = MODE_A;
-  uint8_t nagMethodNow = NAG_METHOD_DEFAULT_PURE;
-  uint8_t tsl9SequenceNow = TSL9_SEQUENCE_DEFAULT_PURE;
-  uint8_t tsl9WindowNow = TSL9_DOWNGRADE_WINDOW_DEFAULT_PURE;
   uint8_t modeHStopBehavior = nagModeHDefaultStopBehaviorPure();
   portENTER_CRITICAL(&nagCfgMux);
   pauseAtZero = nagCfg.pauseAtZeroSpeed;
   nagModeNow = nagCfg.mode;
-  nagMethodNow = nagMethodSanitizePure(nagCfg.method);
-  tsl9SequenceNow = tsl9SequenceSanitizePure(nagCfg.tsl9Sequence);
-  tsl9WindowNow = tsl9DowngradeWindowSanitizePure(
-      nagCfg.tsl9DowngradeWindow);
   modeHStopBehavior = nagModeHStopBehaviorValidPure(nagCfg.modeHStopBehavior)
       ? nagCfg.modeHStopBehavior : nagModeHDefaultStopBehaviorPure();
   portEXIT_CRITICAL(&nagCfgMux);
@@ -148,71 +110,20 @@ static String nagStatsToJson() {
   const ModeHConfigPure humanV4Config = modeHRuntimeConfigSnapshot();
   const bool humanPaused = humanMode && humanV4.base.phase == MH_PAUSED_STOPPED;
   const bool stoppedGate = nagPauseAtZeroBlocksPure(pauseAtZero, c.vehicleSpeedValid, speedFresh, c.vehicleSpeedRaw) || humanPaused;
-  uint32_t tsl9Rx, tsl9Modified, tsl9HandsOnModified;
-  uint32_t tsl9TxOk, tsl9TxFail;
-  portENTER_CRITICAL(&nagTsl9Mux);
-  tsl9Rx = nagTsl9Rx;
-  tsl9Modified = nagTsl9Modified;
-  tsl9HandsOnModified = nagTsl9HandsOnModified;
-  tsl9TxOk = nagTsl9TxOk;
-  tsl9TxFail = nagTsl9TxFail;
-  portEXIT_CRITICAL(&nagTsl9Mux);
-  Tsl9InputSnapshotPure tsl9Input = {};
-  bool tsl9InputTemplateValid = false;
-  uint32_t tsl9InputTemplateMs = 0;
-  uint32_t tsl9InputMux1Count, tsl9InputOk, tsl9InputFail, tsl9InputCleanup, tsl9InputPartialFail;
-  portENTER_CRITICAL(&tsl9InputMux);
-  tsl9Input = tsl9InputScheduler.snapshot(now);
-  if (activeProfileTsl9InputOnBodyCanA()) {
-    tsl9InputTemplateValid = tsl9InputCanATemplateValid;
-    tsl9InputTemplateMs = tsl9InputCanATemplateMs;
-  } else {
-    tsl9InputTemplateValid = tsl9InputCanBTemplateValid;
-    tsl9InputTemplateMs = tsl9InputCanBTemplateMs;
-  }
-  tsl9InputMux1Count = tsl9InputMux1Rx;
-  tsl9InputOk = tsl9InputTxOk;
-  tsl9InputFail = tsl9InputTxFail;
-  tsl9InputPartialFail = tsl9InputPartialTxFail;
-  tsl9InputCleanup = tsl9InputCleanupTx;
-  portEXIT_CRITICAL(&tsl9InputMux);
   const uint16_t humanOutputRaw = humanV4.base.outputRaw != 0u ? humanV4.base.outputRaw : MODE_H_BASE_TORQUE_CENTER_RAW;
   const int16_t humanOutputCenti = (int16_t)humanOutputRaw - 2050;
 
   String s;
   s.reserve(1750);
   JsonWriterArduino jw(s);
-  jw.u32("method", nagMethodNow);
-  jw.string("methodName", nagMethodNamePure(nagMethodNow));
-  jw.u32("tsl9Sequence", tsl9SequenceNow);
-  jw.string("tsl9SequenceName", tsl9SequenceNamePure(tsl9SequenceNow));
-  jw.u32("tsl9Window", tsl9WindowNow);
-  jw.string("tsl9WindowName", tsl9DowngradeWindowNamePure(tsl9WindowNow));
-  jw.u32("tsl9Rx", tsl9Rx);
-  jw.u32("tsl9Modified", tsl9Modified);
-  jw.u32("tsl9HandsOnModified", tsl9HandsOnModified);
-  jw.u32("tsl9TxOk", tsl9TxOk);
-  jw.u32("tsl9TxFail", tsl9TxFail);
-  jw.boolean("tsl9InputActive", tsl9Input.active);
-  jw.boolean("tsl9InputRetryPending", tsl9Input.retryPending);
-  jw.boolean("tsl9InputCleanupPending", tsl9Input.cleanupPending);
-  jw.u32("tsl9InputMode", tsl9Input.mode);
-  jw.u32("tsl9InputStep", tsl9Input.step);
-  jw.u32("tsl9InputIntervalMs", tsl9Input.currentIntervalMs);
-  jw.u32("tsl9InputNextMs", tsl9Input.nextActionInMs);
-  jw.u32("tsl9InputTriggers", tsl9Input.triggerCount);
-  jw.u32("tsl9InputSuccess", tsl9Input.successCount);
-  jw.u32("tsl9InputCanceled", tsl9Input.failureCancelCount);
-  jw.u32("tsl9InputManualDeferrals", tsl9Input.manualDeferralCount);
-  jw.u32("tsl9InputLastFailure", tsl9Input.lastFailure);
-  jw.boolean("tsl9InputTemplateValid", tsl9InputTemplateValid);
-  jw.u32("tsl9InputTemplateAgeMs", tsl9InputTemplateValid
-      ? (uint32_t)(now - tsl9InputTemplateMs) : 999999UL);
-  jw.u32("tsl9InputMux1Rx", tsl9InputMux1Count);
-  jw.u32("tsl9InputTxOk", tsl9InputOk);
-  jw.u32("tsl9InputTxFail", tsl9InputFail);
-  jw.u32("tsl9InputPartialTxFail", tsl9InputPartialFail);
-  jw.u32("tsl9InputCleanupTx", tsl9InputCleanup);
+  const uint8_t canARole = canADetectedRole, canBRole = canBDetectedRole;
+  jw.u32("canADetectedRole", canARole);
+  jw.u32("canBDetectedRole", canBRole);
+  jw.string("canADetectedRoleName", canBusDetectRoleNamePure(canARole));
+  jw.string("canBDetectedRoleName", canBusDetectRoleNamePure(canBRole));
+  jw.boolean("modeHBusReady", canBusModeHReadyPure(canARole, canBRole));
+  jw.string("modeHBusMismatchReason",
+            canBusMismatchNamePure(canBusMismatchPure(canARole, canBRole)));
   jw.u32("rx", nagRxFrames);
   jw.u32("echo", nagEchoCount);
   jw.u32("txOk", txOk);
@@ -225,7 +136,8 @@ static String nagStatsToJson() {
   jw.u32("injHo", nagLastInjectedHo);
   jw.fixed("injNm", (int32_t)nagLastInjectedCenti, 2u);
   jw.u32("uptimeS", (uint32_t)((millis() - bootTime) / 1000));
-  jw.u32("apState", c.apState);
+  // Authoritative DAS state (Chassis 0x399), not the per-frame NAG context.
+  jw.u32("apState", (uint32_t)(apState4));
   jw.u32("dasState", (uint32_t)(apState4));
   jw.boolean("dasStateValid", apValid);
   jw.u32("handsOnState", c.handsOnState);
@@ -511,14 +423,17 @@ struct CanTrafficUiSnapshot {
 };
 
 static CanTrafficUiSnapshot canTrafficUiSnapshot() {
-  const uint32_t now = (uint32_t)millis();
+  // Read the RX stamps before `now`: Core 1 may stamp a frame between the two
+  // reads, and now - last would then wrap to ~0xFFFFFFFF (false NO DATA).
   const uint32_t lastA = lastCanAFrameMs;
   const uint32_t lastB = lastCanBFrameMs;
+  const uint32_t now = (uint32_t)millis();
   CanTrafficUiSnapshot t = {};
   t.mcpSeen = lastA != 0;
   t.twaiSeen = lastB != 0;
-  t.mcpAgeMs = t.mcpSeen ? (uint32_t)(now - lastA) : 0;
-  t.twaiAgeMs = t.twaiSeen ? (uint32_t)(now - lastB) : 0;
+  // Signed clamp: a stamp "ahead" of now reads as age 0, millis() wrap still works.
+  t.mcpAgeMs = t.mcpSeen && (int32_t)(now - lastA) > 0 ? (uint32_t)(now - lastA) : 0u;
+  t.twaiAgeMs = t.twaiSeen && (int32_t)(now - lastB) > 0 ? (uint32_t)(now - lastB) : 0u;
   t.mcpOnline = t.mcpSeen && t.mcpAgeMs <= CAN_TRAFFIC_UI_FRESH_MS;
   t.twaiOnline = t.twaiSeen && t.twaiAgeMs <= CAN_TRAFFIC_UI_FRESH_MS;
   return t;
@@ -886,10 +801,7 @@ static const char *canATxTraceSourceName(uint8_t source, uint16_t id) {
   const char *tagged = canTxTraceSourceName(source);
   if (tagged) return tagged;
   if (id == (uint16_t)(nagCfg.targetId & 0x7FFU)) return "NAG";
-  switch (id) {
-    case 0x3C2: return "NAG_SCROLL";
-    default: return "OTHER";
-  }
+  return "OTHER";
 }
 
 static const char *canATxGateReasonName(uint8_t reason) {
@@ -1946,25 +1858,31 @@ static void httpSystemStats() { server.send(200, "application/json", systemStats
 
 // ─── Universal v3.3 profile / feature policy APIs ───────────────────
 static void writeProfileCapabilityJson(JsonWriterArduino &jw) {
-  jw.boolean("nagSupported", activeProfileNagSupported());
+  const uint8_t canARole = canADetectedRole, canBRole = canBDetectedRole;
+  jw.u32("canADetectedRole", canARole);
+  jw.u32("canBDetectedRole", canBRole);
+  jw.string("canADetectedRoleName", canBusDetectRoleNamePure(canARole));
+  jw.string("canBDetectedRoleName", canBusDetectRoleNamePure(canBRole));
+  jw.boolean("modeHBusReady", canBusModeHReadyPure(canARole, canBRole));
+  jw.string("modeHBusMismatchReason",
+            canBusMismatchNamePure(canBusMismatchPure(canARole, canBRole)));
+  jw.boolean("chassisFeaturesReady", canBRole == CAN_BUS_DETECT_CHASSIS);
   jw.boolean("nagTorqueSupported", activeProfileNagTorqueSupported());
-  jw.boolean("nagTsl9Supported", activeProfileNagTsl9Supported());
   jw.boolean("bodyControlsSupported", activeProfileBodyControlsSupported());
   jw.boolean("preheatSupported", activeProfilePreheatSupported());
 }
 
 static String vehicleProfileStatusJson() {
   String j;
-  j.reserve(520);
+  j.reserve(760);
   JsonWriterArduino jw(j);
   jw.boolean("ok", true);
-  jw.boolean("setupMode", vehicleProfileSetupMode);
   jw.boolean("nvsError", vehicleProfileNvsError);
-  jw.boolean("migrationNotice", vehicleProfileMigrationNotice);
   jw.u32("profile", activeVehicleProfile);
   jw.string("profileName", vehicleProfileName(activeVehicleProfile));
-  jw.u32("topology", activeVehicleTopology);
-  jw.string("topologyName", vehicleProfileTopologyName(activeVehicleTopology));
+  const uint8_t topology = activeVehicleTopology();
+  jw.u32("topology", topology);
+  jw.string("topologyName", vehicleProfileTopologyName(topology));
   jw.string("canA", activeProfileCanAName());
   jw.string("canB", activeProfileCanBName());
   jw.u32("turn", activeTurnSignalVariant);
@@ -1976,7 +1894,7 @@ static String vehicleProfileStatusJson() {
 
 static String v3FeaturePolicyJson() {
   String j;
-  j.reserve(560);
+  j.reserve(720);
   JsonWriterArduino jw(j);
   jw.boolean("ok", true);
   jw.boolean("lab", labMenuEnabled);
@@ -1990,21 +1908,6 @@ static bool httpBoolArg(const char *name, bool &out) {
   if (!server.hasArg(name)) return false;
   const String value = server.arg(name);
   return parseHttpBoolPure(value.c_str(), value.length(), out, HttpBoolPolicy::StrictAliases);
-}
-
-static bool httpDecimalU16InRange(const String &raw, uint16_t minimum,
-                                  uint16_t maximum, uint16_t &out) {
-  if (raw.length() == 0u) return false;
-  uint32_t value = 0u;
-  for (size_t i = 0; i < raw.length(); ++i) {
-    const char ch = raw.charAt(i);
-    if (ch < '0' || ch > '9') return false;
-    value = value * 10u + (uint32_t)(ch - '0');
-    if (value > maximum) return false;
-  }
-  if (value < minimum) return false;
-  out = (uint16_t)value;
-  return true;
 }
 
 static bool httpDecimalTenthsInRange(const String &raw, int32_t minimum,
@@ -2067,10 +1970,7 @@ static void httpDriverMonitoringControlUpdate() {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid enabled\"}");
     return;
   }
-  if (enabled && !activeProfileDmsNagSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"driver monitoring control unavailable for current profile\"}");
-    return;
-  }
+  // Saved before CAN B is detected; the overlay stays gated on CAN B == Chassis.
   if (!driverMonitoringControlApply(enabled)) {
     server.send(503, "application/json", "{\"ok\":false,\"error\":\"save failed\"}");
     return;
@@ -2108,10 +2008,7 @@ static void httpIsaSuppressionControlUpdate() {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid enabled\"}");
     return;
   }
-  if (enabled && !activeProfileIsaSuppressionSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"ISA suppression unavailable for current profile\"}");
-    return;
-  }
+  // Saved before CAN B is detected; TX stays gated on CAN B == Chassis.
   if (!isaSuppressionControlApply(enabled)) {
     server.send(503, "application/json", "{\"ok\":false,\"error\":\"save failed\"}");
     return;
@@ -2124,77 +2021,13 @@ static void httpFeatureStatus() {
   server.send(200, "application/json", v3FeaturePolicyJson());
 }
 
-static void httpProfileSelect() {
-  if (vehicleProfileNvsError) {
-    server.send(503, "application/json", "{\"ok\":false,\"error\":\"nvs unavailable; factory reset required\"}");
-    return;
-  }
-  if (!server.hasArg("profile")) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing profile\"}");
-    return;
-  }
-  const int profile = server.arg("profile").toInt();
-  if (!vehicleProfileValid((uint8_t)profile)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid profile\"}");
-    return;
-  }
-
-  if (!server.hasArg("topology")) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"missing topology\"}");
-    return;
-  }
-  const uint8_t topology = (uint8_t)server.arg("topology").toInt();
-  if (!vehicleProfileTopologyValid((uint8_t)profile, topology)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid topology for profile\"}");
-    return;
-  }
-
-  uint8_t turn = TURN_SIGNAL_UNSET;
-  if (topology != VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS) {
-    turn = (uint8_t)vehicleProfileDefaultTurn((uint8_t)profile);
-    if ((uint8_t)profile == VEHICLE_MODEL_3_HIGHLAND) {
-      if (!server.hasArg("turn")) {
-        server.send(400, "application/json", "{\"ok\":false,\"error\":\"Highland Body+Chassis requires turn variant\"}");
-        return;
-      }
-      turn = (uint8_t)server.arg("turn").toInt();
-    }
-  }
-  if (!vehicleProfileTurnValid((uint8_t)profile, topology, turn)) {
-    server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid turn variant\"}");
-    return;
-  }
-
-  // Runtime profile changes are boot-boundary only. Close the global TX gate
-  // before persistence so no old-profile frame can race the reboot.
-  if (!prepareCanForMaintenance()) {
-    server.send(503, "application/json", "{\"ok\":false,\"error\":\"CAN stop not confirmed; retry reboot\"}");
-    return;
-  }
-  setCanTxAdministrativeHold(true);
-  if (!vehicleProfileSetupMode) invalidateCanTxStateForFullRecovery();
-  if (!vehicleProfileSave((uint8_t)profile, topology, turn)) {
-    setCanTxAdministrativeHold(false);
-    server.send(500, "application/json", "{\"ok\":false,\"error\":\"profile NVS write failed\"}");
-    return;
-  }
-  server.send(200, "application/json", "{\"ok\":true,\"rebooting\":true}");
-  delay(300);
-  restartT2CanSafely();
-}
-
-
 static void httpFeaturePreheat() {
   bool enabled;
   if (!httpBoolArg("enabled", enabled)) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid enabled\"}");
     return;
   }
-  if (enabled && !activeProfilePreheatSupported()) {
-    server.send(409, "application/json",
-                "{\"ok\":false,\"error\":\"preheat requires the Vehicle/Body CAN\"}");
-    return;
-  }
+  // Accepted before CAN A is detected; preheat TX stays gated on CAN A == Body.
   if (!preheatMenuSetEnabled(enabled)) {
     server.send(500, "application/json",
                 "{\"ok\":false,\"error\":\"Settings could not be saved\"}");
@@ -2229,13 +2062,13 @@ static bool factoryResetAllNvs() {
   const esp_err_t initErr = nvs_flash_init();
   if (initErr != ESP_OK) return false;
   // Explicit Factory Reset is not an OTA migration, so do not show the
-  // MAJOR FIRMWARE UPDATE notice on the resulting setup screen.
+  // MAJOR FIRMWARE UPDATE notice.
   return vehicleProfileWriteBootstrapMarker(false);
 }
 
 static void httpResetFirmwareSettings() {
-  if (vehicleProfileSetupMode || vehicleProfileNvsError) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"not available in setup mode\"}");
+  if (vehicleProfileNvsError) {
+    server.send(409, "application/json", "{\"ok\":false,\"error\":\"not available in NVS safe mode\"}");
     return;
   }
   if (!prepareCanForMaintenance()) {
@@ -2261,7 +2094,7 @@ static void httpFactoryReset() {
   }
 
   setCanTxAdministrativeHold(true);
-  if (!vehicleProfileSetupMode && !vehicleProfileNvsError) invalidateCanTxStateForFullRecovery();
+  if (!vehicleProfileNvsError) invalidateCanTxStateForFullRecovery();
   const bool ok = factoryResetAllNvs();
   server.send(ok ? 200 : 500, "application/json",
               ok ? "{\"ok\":true,\"rebooting\":true}"
@@ -2310,28 +2143,13 @@ static void httpNagConfig() { server.send(200, "application/json", nagCfgToJson(
 static void httpNagStats()  { server.send(200, "application/json", nagStatsToJson()); }
 
 static void httpNagSetMode() {
-  if (!activeProfileNagTorqueSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"Torque NAG unavailable for current topology\"}");
-    return;
-  }
   int m = server.arg("m").toInt();
   bool enabled, ignoreApState;
   bool pauseAtZero = false;
-  uint8_t method = NAG_METHOD_DEFAULT_PURE;
-  uint8_t tsl9Sequence = TSL9_SEQUENCE_DEFAULT_PURE;
-  uint8_t tsl9Window = TSL9_DOWNGRADE_WINDOW_DEFAULT_PURE;
-  uint8_t tsl9InputMode = TSL9_INPUT_MODE_DEFAULT_PURE;
-  uint8_t tsl9LegacyRoute = TSL9_LEGACY_ROUTE_DEFAULT_PURE;
   portENTER_CRITICAL(&nagCfgMux);
   enabled = nagCfg.enabled;
   ignoreApState = nagCfg.ignoreApState;
   pauseAtZero = nagCfg.pauseAtZeroSpeed;
-  method = nagMethodSanitizePure(nagCfg.method);
-  tsl9Sequence = tsl9SequenceSanitizePure(nagCfg.tsl9Sequence);
-  tsl9Window = tsl9DowngradeWindowSanitizePure(
-      nagCfg.tsl9DowngradeWindow);
-  tsl9InputMode = tsl9InputModeSanitizePure(nagCfg.tsl9InputMode);
-  tsl9LegacyRoute = tsl9LegacyRouteSanitizePure(nagCfg.tsl9LegacyRoute);
   portEXIT_CRITICAL(&nagCfgMux);
 
   NagConfig nc;
@@ -2344,11 +2162,6 @@ static void httpNagSetMode() {
   nc.enabled = enabled;
   nc.ignoreApState = ignoreApState;
   nc.pauseAtZeroSpeed = pauseAtZero;
-  nc.method = method;
-  nc.tsl9Sequence = tsl9Sequence;
-  nc.tsl9DowngradeWindow = tsl9Window;
-  nc.tsl9InputMode = tsl9InputMode;
-  nc.tsl9LegacyRoute = tsl9LegacyRoute;
   if (!nagCfgSaveCandidate(nc)) {
     server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
   }
@@ -2364,127 +2177,12 @@ static void httpNagUpdate() {
   NagConfig nc;
   portENTER_CRITICAL(&nagCfgMux); nc = nagCfg; portEXIT_CRITICAL(&nagCfgMux);
   const NagConfig previous = nc;
-  bool torqueRightScrollEnabled, tsl9RightPeriodicEnabled;
-  uint16_t torqueRightScrollInterval, tsl9RightPeriodicInterval;
-  uint8_t torqueRightScrollPattern;
-  portENTER_CRITICAL(&nagRightScrollMux);
-  torqueRightScrollEnabled = nagTorqueRightScrollEnabled;
-  torqueRightScrollInterval = nagTorqueRightScrollIntervalSeconds;
-  torqueRightScrollPattern =
-      nagRightScrollPatternSanitize(nagTorqueRightScrollPattern);
-  tsl9RightPeriodicEnabled = nagTsl9RightPeriodicEnabled;
-  tsl9RightPeriodicInterval = nagTsl9RightPeriodicIntervalSeconds;
-  portEXIT_CRITICAL(&nagRightScrollMux);
-  const bool previousTorqueRightScrollEnabled = torqueRightScrollEnabled;
-  const uint16_t previousTorqueRightScrollInterval = torqueRightScrollInterval;
-  const uint8_t previousTorqueRightScrollPattern = torqueRightScrollPattern;
-  const bool previousTsl9RightPeriodicEnabled = tsl9RightPeriodicEnabled;
-  const uint16_t previousTsl9RightPeriodicInterval = tsl9RightPeriodicInterval;
-  nagCfgApplyActiveProfilePolicy(nc, false);
   if (server.hasArg("ignoreApState") && !httpBoolArg("ignoreApState", nc.ignoreApState)) {
     server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid ignoreApState\"}");
     return;
   }
   if (server.hasArg("enabled"))
     nc.enabled = (server.arg("enabled") == "1");
-  if (server.hasArg("method")) {
-    const String raw = server.arg("method");
-    if (raw != "0" && raw != "1") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"method-must-be-0-or-1\"}");
-      return;
-    }
-    const uint8_t requested = nagMethodSanitizePure((uint8_t)raw.toInt());
-    if ((requested == NAG_METHOD_TORQUE_PURE && !activeProfileNagTorqueSupported()) ||
-        (requested == NAG_METHOD_TSL9_PURE && !activeProfileNagTsl9Supported())) {
-      server.send(409, "application/json", "{\"ok\":false,\"error\":\"NAG method unavailable for current topology\"}");
-      return;
-    }
-    nc.method = requested;
-  }
-  if (server.hasArg("tsl9Sequence")) {
-    const String raw = server.arg("tsl9Sequence");
-    if (raw != "0" && raw != "1") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"tsl9Sequence-must-be-0-or-1\"}");
-      return;
-    }
-    nc.tsl9Sequence = tsl9SequenceSanitizePure((uint8_t)raw.toInt());
-  }
-  if (server.hasArg("tsl9Window")) {
-    const String raw = server.arg("tsl9Window");
-    if (raw != "0" && raw != "1") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"tsl9Window-must-be-0-or-1\"}");
-      return;
-    }
-    nc.tsl9DowngradeWindow =
-        tsl9DowngradeWindowSanitizePure((uint8_t)raw.toInt());
-  }
-  if (server.hasArg("tsl9InputMode")) {
-    const String raw = server.arg("tsl9InputMode");
-    if (raw != "0" && raw != "1") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"tsl9InputMode-must-be-0-or-1\"}");
-      return;
-    }
-    nc.tsl9InputMode = tsl9InputModeSanitizePure((uint8_t)raw.toInt());
-  }
-  if (server.hasArg("torqueRightScrollEnabled")) {
-    const String raw = server.arg("torqueRightScrollEnabled");
-    if (raw != "0" && raw != "1" && raw != "false" && raw != "true") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid torqueRightScrollEnabled\"}");
-      return;
-    }
-    torqueRightScrollEnabled = httpBoolValue(raw, HttpBoolPolicy::LegacyOneTrue);
-  }
-  if (server.hasArg("torqueRightScrollIntervalSeconds")) {
-    uint16_t value;
-    if (!httpDecimalU16InRange(
-            server.arg("torqueRightScrollIntervalSeconds"), 1u, 600u,
-            value)) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"torqueRightScrollIntervalSeconds must be 1..600\"}");
-      return;
-    }
-    torqueRightScrollInterval = value;
-  }
-  if (server.hasArg("torqueRightScrollPattern")) {
-    const String raw = server.arg("torqueRightScrollPattern");
-    if (raw != "0" && raw != "1") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"torqueRightScrollPattern must be 0 or 1\"}");
-      return;
-    }
-    torqueRightScrollPattern =
-        nagRightScrollPatternSanitize((uint8_t)raw.toInt());
-  }
-  if (server.hasArg("tsl9RightPeriodicEnabled")) {
-    const String raw = server.arg("tsl9RightPeriodicEnabled");
-    if (raw != "0" && raw != "1" && raw != "false" && raw != "true") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"invalid tsl9RightPeriodicEnabled\"}");
-      return;
-    }
-    tsl9RightPeriodicEnabled = httpBoolValue(raw, HttpBoolPolicy::LegacyOneTrue);
-  }
-  if (server.hasArg("tsl9RightPeriodicIntervalSeconds")) {
-    uint16_t value;
-    if (!httpDecimalU16InRange(
-            server.arg("tsl9RightPeriodicIntervalSeconds"), 1u, 600u,
-            value)) {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"tsl9RightPeriodicIntervalSeconds must be 1..600\"}");
-      return;
-    }
-    tsl9RightPeriodicInterval = value;
-  }
-  if (server.hasArg("tsl9LegacyRoute")) {
-    const String raw = server.arg("tsl9LegacyRoute");
-    if (raw != "0" && raw != "1") {
-      server.send(400, "application/json", "{\"ok\":false,\"error\":\"tsl9LegacyRoute-must-be-0-or-1\"}");
-      return;
-    }
-    if (!vehicleProfileLegacyTsl9RouteSelectable(
-            activeVehicleProfile, activeVehicleTopology)) {
-      server.send(409, "application/json", "{\"ok\":false,\"error\":\"Legacy TSL9 route selector unavailable for current profile\"}");
-      return;
-    }
-    nc.tsl9LegacyRoute = tsl9LegacyRouteSanitizePure(
-        (uint8_t)raw.toInt());
-  }
   if (server.hasArg("pauseAtZeroSpeed"))
     nc.pauseAtZeroSpeed = (server.arg("pauseAtZeroSpeed") == "1" || server.arg("pauseAtZeroSpeed") == "true");
   if (server.hasArg("modeHStopBehavior")) {
@@ -2548,72 +2246,27 @@ static void httpNagUpdate() {
     nc.torqueCount = n;
   }
   nagCfgClampAll(nc);
-  const bool tsl9TransportChanged =
-      previous.enabled != nc.enabled ||
-      nagMethodSanitizePure(previous.method) !=
-          nagMethodSanitizePure(nc.method) ||
-      tsl9InputModeSanitizePure(previous.tsl9InputMode) !=
-          tsl9InputModeSanitizePure(nc.tsl9InputMode) ||
-      tsl9LegacyRouteSanitizePure(previous.tsl9LegacyRoute) !=
-          tsl9LegacyRouteSanitizePure(nc.tsl9LegacyRoute);
-  const bool rightScrollChanged =
-      previousTorqueRightScrollEnabled != torqueRightScrollEnabled ||
-      previousTorqueRightScrollInterval != torqueRightScrollInterval ||
-      previousTorqueRightScrollPattern != torqueRightScrollPattern ||
-      previousTsl9RightPeriodicEnabled != tsl9RightPeriodicEnabled ||
-      previousTsl9RightPeriodicInterval != tsl9RightPeriodicInterval ||
-      nagMethodSanitizePure(previous.method) != nagMethodSanitizePure(nc.method) ||
-      tsl9InputModeSanitizePure(previous.tsl9InputMode) !=
-          tsl9InputModeSanitizePure(nc.tsl9InputMode);
-  const bool inputTransportChanged =
-      tsl9TransportChanged || rightScrollChanged;
-  if (inputTransportChanged && !tsl9InputQuiesceForConfig()) {
-    server.send(503, "application/json",
-                "{\"ok\":false,\"error\":\"TSL9 input cleanup pending; retry after a fresh MUX1 frame\"}");
-    return;
-  }
-  if (inputTransportChanged) setCanTxAdministrativeHold(true);
-  const NagScrollStoredSnapshot nextScroll = {torqueRightScrollEnabled,
-      torqueRightScrollInterval, torqueRightScrollPattern,
-      tsl9RightPeriodicEnabled, tsl9RightPeriodicInterval};
-  if (!nagCfgSaveCandidateWithScroll(nc, nextScroll)) {
-    if (inputTransportChanged) setCanTxAdministrativeHold(false);
+  if (!nagCfgSaveCandidate(nc)) {
     server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
   }
-  nagScrollRuntimeRestore(nextScroll);
-  if (tsl9TransportChanged) nagTsl9RuntimeReset();
   nagCfgCommit(nc);
   if (previous.ignoreApState != nc.ignoreApState) {
     nagExactEchoReset();
     nagHumanRuntimeReset(false);
   }
-  if (inputTransportChanged) {
-    tsl9InputHardResetAfterQuiesce(false);
-    setCanTxAdministrativeHold(false);
-  }
   server.send(200, "application/json", nagCfgToJson());
 }
 
 static void httpNagReset() {
-  if (!tsl9InputQuiesceForConfig()) {
-    server.send(503, "application/json",
-                "{\"ok\":false,\"error\":\"TSL9 input cleanup pending; retry after a fresh MUX1 frame\"}");
-    return;
-  }
   setCanTxAdministrativeHold(true);
   NagConfig nc;
   nagCfgDefaultsModeH(nc);
-  nagCfgApplyActiveProfilePolicy(nc, true);
-  const NagScrollStoredSnapshot defaultScroll = {false,
-      AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE, NAG_RIGHT_SCROLL_PATTERN_DEFAULT,
-      false, AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE};
-  if (!nagCfgPersistSnapshot(nc, modeHDefaultConfigPure(),
-          nagModeHDefaultVariantPure(), defaultScroll)) {
+  if (!nagCfgPersist(nc, modeHDefaultConfigPure(),
+          nagModeHDefaultVariantPure())) {
     setCanTxAdministrativeHold(false);
     server.send(500, "application/json", "{\"ok\":false,\"error\":\"Settings could not be saved\"}"); return;
   }
   nagHumanRuntimeLoadDefaults();
-  nagScrollRuntimeRestore(defaultScroll);
   nagCfgCommit(nc);
   nagRxFrames = nagEchoCount = mcpTxOk = mcpTxFail = 0;
   portENTER_CRITICAL(&nagDiagMux);
@@ -2626,21 +2279,6 @@ static void httpNagReset() {
   portENTER_CRITICAL(&nagExactEchoMux);
   nagExactEchoLastTxValid=false; nagExactEchoLastTxMs=0; memset(nagExactEchoLastTxRaw,0,sizeof(nagExactEchoLastTxRaw));
   portEXIT_CRITICAL(&nagExactEchoMux);
-  portENTER_CRITICAL(&nagTsl9Mux);
-  nagTsl9State = {};
-  nagTsl9Rx = nagTsl9Modified = nagTsl9HandsOnModified =
-      nagTsl9TxOk = nagTsl9TxFail = 0;
-  portEXIT_CRITICAL(&nagTsl9Mux);
-  portENTER_CRITICAL(&nagRightScrollMux);
-  nagTorqueRightScrollEnabled = false;
-  nagTorqueRightScrollIntervalSeconds =
-      AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE;
-  nagTorqueRightScrollPattern = NAG_RIGHT_SCROLL_PATTERN_DEFAULT;
-  nagTsl9RightPeriodicEnabled = false;
-  nagTsl9RightPeriodicIntervalSeconds =
-      AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE;
-  portEXIT_CRITICAL(&nagRightScrollMux);
-  tsl9InputHardResetAfterQuiesce(true);
   setCanTxAdministrativeHold(false);
   server.send(200, "application/json", nagCfgToJson());
 }
@@ -2918,14 +2556,6 @@ static void httpPreheatSet() {
                 "{\"ok\":false,\"error\":\"targetC must be 20.0..50.0\"}");
     return;
   }
-  // Turning the engine off is always allowed, so an unsupported profile can
-  // still be returned to a safe state.
-  if (((hasEnabled && enabled) || hasTarget) &&
-      !activeProfilePreheatSupported()) {
-    server.send(409, "application/json",
-                "{\"ok\":false,\"error\":\"preheat requires the Vehicle/Body CAN\"}");
-    return;
-  }
   if (hasTarget && !preheatSetTargetCx10(targetCx10)) {
     server.send(500, "application/json",
                 "{\"ok\":false,\"error\":\"Settings could not be saved\"}");
@@ -3020,18 +2650,10 @@ static bool httpParseHumanNm(const String &arg, uint16_t &rawOut) {
 }
 
 static void httpNagHumanProfileStats() {
-  if (!activeProfileNagTorqueSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"NAG unavailable for current topology\"}");
-    return;
-  }
   server.send(200, "application/json", nagHumanProfileStatsToJson());
 }
 
 static void httpNagHumanProfileUpdate() {
-  if (!activeProfileNagTorqueSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"NAG unavailable for current topology\"}");
-    return;
-  }
 
 
   auto parse16=[&](const char* name,uint16_t& dst)->bool{
@@ -3082,10 +2704,6 @@ static void httpNagHumanProfileUpdate() {
 }
 
 static void httpNagHumanProfileReset() {
-  if (!activeProfileNagTorqueSupported()) {
-    server.send(409, "application/json", "{\"ok\":false,\"error\":\"NAG unavailable for current topology\"}");
-    return;
-  }
 {
     const ModeHConfigPure d = modeHDefaultConfigPure();
     NagConfig config;
@@ -3169,7 +2787,7 @@ static String countryOverrideStatsToJson() {
   s.reserve(820);
   JsonWriterArduino jw(s);
   jw.boolean("countrySupported",
-      vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology));
+      vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology()));
   jw.i32("countryMode", (int32_t)mode);
   jw.string("countryModeName", mode == COUNTRY_OVERRIDE_US_PURE ? "US" :
       mode == COUNTRY_OVERRIDE_KR_PURE ? "KOREA" :
@@ -3207,7 +2825,7 @@ static void httpCountryOverrideStats() {
 }
 
 static void httpCountryOverrideUpdate() {
-  if (!vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology)) {
+  if (!vehicleProfileTopologyValid(activeVehicleProfile, activeVehicleTopology())) {
     server.send(409, "application/json", "{\"ok\":false,\"error\":\"Invalid vehicle topology\"}"); return;
   }
   const bool hasCountry = server.hasArg("countryMode"), hasLegacy = server.hasArg("mode");
@@ -3526,7 +3144,6 @@ static bool resetRuntimeStats() {
   portENTER_CRITICAL(&dmsMux);
   dmsTxOk = dmsTxFail = 0;
   portEXIT_CRITICAL(&dmsMux);
-  tsl9InputResetCounters();
   portENTER_CRITICAL(&turnIntentMux);
   visualDebugRxCount = 0;
   portEXIT_CRITICAL(&turnIntentMux);
@@ -3625,7 +3242,6 @@ static void webTask(void *arg) {
   server.on("/fonts/geist-lab.woff2", HTTP_GET, httpLabGeistFont);
   server.on("/fonts/geist-mono-lab.woff2", HTTP_GET, httpLabGeistMonoFont);
   server.on("/api/profile/status", HTTP_GET, httpProfileStatus);
-  server.on("/api/profile/select", HTTP_POST, httpProfileSelect);
   server.on("/api/system/factory-reset", HTTP_POST, httpFactoryReset);
   server.on("/api/system/reboot", HTTP_POST, httpRebootT2Can);
   server.on("/api/wifi/status", HTTP_GET, httpWifiStatus);
@@ -3633,16 +3249,15 @@ static void webTask(void *arg) {
   server.on("/api/ota/status", HTTP_GET, httpOtaStatus);
   server.on("/update", HTTP_POST, httpOtaFinish, httpOtaUpload);
 
-  if (!vehicleProfileSetupMode && !vehicleProfileNvsError) {
+  if (!vehicleProfileNvsError) {
     server.on("/api/snapshot", HTTP_GET, httpSnapshot);
-    if (activeProfileNagSupported()) {
-      server.on("/api/nag/config", HTTP_GET, httpNagConfig);
-      server.on("/api/nag/stats", HTTP_GET, httpNagStats);
-      server.on("/api/nag/mode", HTTP_POST, httpNagSetMode);
+    // Mode H is always available; TX is gated on detected CAN bus roles.
+    server.on("/api/nag/config", HTTP_GET, httpNagConfig);
+    server.on("/api/nag/stats", HTTP_GET, httpNagStats);
+    server.on("/api/nag/mode", HTTP_POST, httpNagSetMode);
     server.on("/api/nag/h-variant", HTTP_POST, httpNagSetHumanVariant);
-      server.on("/api/nag/update", HTTP_POST, httpNagUpdate);
-      server.on("/api/nag/reset", HTTP_POST, httpNagReset);
-    }
+    server.on("/api/nag/update", HTTP_POST, httpNagUpdate);
+    server.on("/api/nag/reset", HTTP_POST, httpNagReset);
     server.on("/api/driver-monitoring/config", HTTP_GET,
               httpDriverMonitoringControlConfig);
     server.on("/api/driver-monitoring/config", HTTP_POST,

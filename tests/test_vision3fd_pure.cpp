@@ -19,12 +19,12 @@ int main() {
   assert(!visionControlFramePure(0x399,8,false,false,stock));assert(!visionControlFramePure(0x3FD,7,false,false,stock));
   unsigned combinations=0;
   for(uint8_t model=0;model<7;++model)for(uint8_t topology=0;topology<5;++topology) {
-    bool chassis=model>=2&&model<=5&&(topology==2||topology==3);
+    bool chassis=model>=2&&model<=5&&(topology==2||topology==3||topology==4);
     assert(visionControlBusSupportedPure(model,topology,0)==chassis);
     assert(visionControlBusSupportedPure(model,topology,1)==(model>=2&&model<=5&&topology==2));
     assert(!visionControlBusSupportedPure(model,topology,2));if(chassis)++combinations;
   }
-  assert(combinations==8);
+  assert(combinations==12);
   for(uint8_t ap=0;ap<16;++ap)for(unsigned invalid=0;invalid<=7;++invalid) {
     bool selected=true,lab=true,supported=true,transport=true,apValid=true,stockValid=true;
     uint32_t apMs=100,rxMs=100;

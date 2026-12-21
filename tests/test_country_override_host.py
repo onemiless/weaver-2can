@@ -81,7 +81,7 @@ void researchCaptureObserveTxVh(uint16_t, uint8_t, const uint8_t*, bool) {}
 bool canTxAdministrativeHold=false, mcpReady=true, twaiReady=true;
 bool labMenuEnabled=true, admission=true;
 uint32_t mux1Cancels=0;
-uint8_t activeVehicleProfile=2, activeVehicleTopology=3;
+uint8_t activeVehicleProfile=2, activeVehicleTopologyValue=3; uint8_t activeVehicleTopology(){return activeVehicleTopologyValue;}
 uint32_t mcpTxOk=0, mcpTxFail=0;
 uint8_t mcpTxFailConsecutive=0;
 uint32_t millis() { return 100; }
@@ -140,7 +140,7 @@ int main() {
           twai_message_t b{id,false,false,8,{}};
           memcpy(a.data,message ? carConfig : mapData,8);
           memcpy(b.data,a.data,8);
-          activeVehicleProfile=profile; activeVehicleTopology=topology;
+          activeVehicleProfile=profile; activeVehicleTopologyValue=topology;
           for (int scenario=0; scenario<14; ++scenario) {
             reset();
             if(scenario==1) exitHook=switchKorea;
@@ -285,7 +285,7 @@ void researchCaptureObserveTxVh(uint16_t, uint8_t, const uint8_t*, bool) {}
 bool canTxAdministrativeHold=false, mcpReady=true, twaiReady=true;
 bool labMenuEnabled=true, admission=true;
 uint32_t mux1Cancels=0;
-uint8_t activeVehicleProfile=2, activeVehicleTopology=3;
+uint8_t activeVehicleProfile=2, activeVehicleTopologyValue=3; uint8_t activeVehicleTopology(){return activeVehicleTopologyValue;}
 uint32_t mcpTxOk=0, mcpTxFail=0;
 uint8_t mcpTxFailConsecutive=0;
 uint32_t millis() { return 100; }
@@ -345,9 +345,9 @@ int main(){
  assert(countryOverrideSetModeWithBarrier(0,1));sendsA=0;
  can_frame a{0x7FF,8,{3,0xA7,1,2,3,4,5,6}};
  countryOverrideObserve7ffCanA(a,1);assert(sendsA==1);
- activeVehicleTopology=0;sendsA=0;
+ activeVehicleTopologyValue=0;sendsA=0;
  countryOverrideObserve7ffCanA(a,1);assert(sendsA==0);
- activeVehicleTopology=3;
+ activeVehicleTopologyValue=3;
 }
 
 '''
@@ -391,7 +391,7 @@ std::map<std::string,uint16_t> nvs;
 bool nvsReadOpen=true,nvsWriteOpen=true,nvsWrite=true,lockOk=true,held=false;
 int writes=0,countryOverrideMux=0,canTxBarrierMutex=1;
 constexpr int portMAX_DELAY=1000,pdTRUE=1;
-uint8_t activeVehicleProfile=2,activeVehicleTopology=3;
+uint8_t activeVehicleProfile=2,activeVehicleTopologyValue=3; uint8_t activeVehicleTopology(){return activeVehicleTopologyValue;}
 volatile uint8_t countryOverrideMode=0,countryOverrideMapMode=0;
 volatile uint32_t countryOverrideCancelGeneration=1;
 #define portENTER_CRITICAL(x) ((void)0)
@@ -465,8 +465,8 @@ int main(){
  assert(nvs==legacy&&writes==count&&countryOverrideCancelGeneration==beforeGeneration&&!held);reboot(2,2);lockOk=true;
  canTxBarrierMutex=0;
  request({{"mapMode","0"}},503);expect(2,2);assert(nvs==legacy&&writes==count);reboot(2,2);canTxBarrierMutex=1;
- activeVehicleTopology=0;request({{"countryMode","1"}},409);assert(nvs==legacy&&writes==count);
- activeVehicleTopology=3;request({{"countryMode","1"},{"mapMode","0"}},200);expect(1,0);reboot(1,0);
+ activeVehicleTopologyValue=0;request({{"countryMode","1"}},409);assert(nvs==legacy&&writes==count);
+ activeVehicleTopologyValue=3;request({{"countryMode","1"},{"mapMode","0"}},200);expect(1,0);reboot(1,0);
  // Direct transaction boundary rejects invalid enums before persistent changes.
  const auto final=nvs;const int finalWrites=writes;
  assert(!countryOverrideApplySelection(4,0));assert(!countryOverrideApplySelection(0,3));

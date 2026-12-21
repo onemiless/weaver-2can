@@ -149,8 +149,8 @@ class DashboardLayoutContracts(unittest.TestCase):
         assert 'body.t2-2027 .homeBusMeta{margin-top:6px;' in DASH
         assert 'id="homeCanAName">CAN A</div>' in DASH
         assert 'id="homeCanBName">CAN B</div>' in DASH
-        assert "a.dataset.role=s.canA||t.canA.replace('CAN A · ','')" in DASH
-        assert "b.dataset.role=s.canB||t.canB.replace('CAN B · ','')" in DASH
+        assert "if(ha)ha.dataset.role=a==='UNKNOWN'?'':a" in DASH
+        assert "if(hb)hb.dataset.role=b==='UNKNOWN'?'':b" in DASH
         assert "role=$(nameId)?.dataset.role||''" in DASH
 
         # LAB reproduces the demo's separated three-cell state row and inset list.
@@ -255,7 +255,7 @@ class DashboardLayoutContracts(unittest.TestCase):
 
         class DashboardV37Contract(unittest.TestCase):
             def test_required_production_controls_and_fixed_status_copy(self):
-                for token in ("STOCK", "TSL9 Input Assist", "ISA Suppression"):
+                for token in ("STOCK", "ISA Suppression"):
                     self.assertIn(token, DASHBOARD)
 
             def test_retired_r79_controls_are_absent(self):
@@ -275,7 +275,7 @@ class DashboardLayoutContracts(unittest.TestCase):
                     self.assertNotIn(token, DASHBOARD)
 
             def test_production_routes_are_wired(self):
-                self.assertIn("tsl9InputMode", DASHBOARD)
+                self.assertNotIn("tsl9InputMode", DASHBOARD)
         run_contract_cases(self, [DashboardV37Contract], expected=4)
 
     def test_dashboard_owner_visibility(self):
@@ -292,16 +292,9 @@ class DashboardLayoutContracts(unittest.TestCase):
 
         class V390DashboardContract(unittest.TestCase):
             def test_tsl9_controls_live_inside_nag(self):
-                for control_id in (
-                    "tsl9InputMode",
-                    "tsl9LegacyRoute",
-                ):
-                    self.assertIn(f'id="{control_id}"', DASH)
-                self.assertIn("Left Volume", DASH)
-                self.assertIn("Right Speed", DASH)
-                self.assertIn("Body 0x39B", DASH)
-                self.assertIn("Chassis 0x399", DASH)
-                self.assertNotIn('id="tsl9IsaToggle"', DASH)
+                # TSL9 nag method was removed; Mode H is the only torque path.
+                for token in ("tsl9InputMode", "tsl9LegacyRoute", "Left Volume", "Body 0x39B", 'id="tsl9IsaToggle"', 'id="nagMethod"'):
+                    self.assertNotIn(token, DASH)
 
             def test_isa_suppression_is_standalone(self):
                 self.assertIn('id="isaSuppressionRow"', DASH)

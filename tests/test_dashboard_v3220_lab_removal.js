@@ -4,10 +4,10 @@ async function check(html,label){const browser=await launchBrowser();try{
  const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[],requests=[];page.on('pageerror',e=>errors.push(e.message));
  await page.route('http://lab-removal.test/**',async route=>{const u=new URL(route.request().url());requests.push(u.pathname);if(u.pathname==='/')return route.fulfill({contentType:'text/html',body:html});let body={};
  if(u.pathname==='/api/features/status')body={lab:true};
- if(u.pathname==='/api/profile/status')body={profile:1,topology:1,turn:1,setupMode:false};
+ if(u.pathname==='/api/profile/status')body={profile:1,topology:1,turn:1};
  return route.fulfill({contentType:'application/json',body:JSON.stringify(body)});});
  await page.goto('http://lab-removal.test/',{waitUntil:'domcontentloaded'});await page.waitForFunction(()=>universalBootReady);
- await page.evaluate(()=>{universalBootReady=false;labEnabled=true;document.body.classList.remove('setup-active');showPage('lab')});
+ await page.evaluate(()=>{universalBootReady=false;labEnabled=true;showPage('lab')});
  const lab=page.locator('.page[data-page="lab"]');
  for(const id of ['panelLabLaneGraph','panelLabParkedInjection','panelLabCanARx','panelLabUlcMonitor'])assert.equal(await page.locator('#'+id+', [data-panel="'+id+'"] ').count(),0,`removed panel/menu ${id}`);
  assert.equal(await page.locator('#labUlcBlind').count(),0,'ULC blind spot injection removed');

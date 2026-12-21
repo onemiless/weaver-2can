@@ -1,8 +1,8 @@
 """Exercise production feature-group saves, checked loads and schema read faults.
 
-The "features"/"cfg3282" blob keeps its 14-byte layout; bytes 2..6 are retired
-slots (Banned Car, Door Cancel, TLSSC Restore, AP Drive Profile/regen) and are
-written as zero. The Summon/R79/ULC/ALC groups no longer exist.
+The "features"/"cfg3282" blob keeps its 14-byte layout; bytes 2..13 are retired
+slots (Banned Car, Door Cancel, TLSSC Restore, AP Drive Profile/regen,
+right-scroll assist) and are written as zero. The Summon/R79/ULC/ALC groups no longer exist.
 """
 from pathlib import Path
 import os, re, subprocess, tempfile
@@ -22,7 +22,6 @@ prefix=r"""
 #include <map>
 #include <string>
 #include <vector>
-#include "tsl9_input_scheduler_pure.h"
 static std::map<std::string,unsigned> disk;
 static std::map<std::string,std::vector<uint8_t>> blobs;
 static bool beginOk=true,putOk=true,readOk=true;
@@ -58,21 +57,16 @@ static bool nvsCheckedWriteBlob(const char *ns,const char *key,const void *src,s
 static bool nvsCheckedReadBlob(const char *ns,const char *key,void *out,size_t length,bool &found){const std::string q=std::string(ns)+"/"+key;if(!beginOk||!readOk||q==failKey)return false;found=blobs.count(q)>0;if(!found)return true;if(blobs[q].size()!=length)return false;memcpy(out,blobs[q].data(),length);return true;}
 static void portENTER_CRITICAL(int *){}
 static void portEXIT_CRITICAL(int *){}
-static int nagRightScrollMux=0,driverMonitoringControlMux=0,isaSuppressionControlMux=0;
+static int driverMonitoringControlMux=0,isaSuppressionControlMux=0;
 static bool labMenuEnabled=false;
-static bool nagTorqueRightScrollEnabled=false,nagTsl9RightPeriodicEnabled=false;
-static uint16_t nagTorqueRightScrollIntervalSeconds=30,nagTsl9RightPeriodicIntervalSeconds=30;
-static uint8_t nagTorqueRightScrollPattern=0;
 static bool driverMonitoringDisableEnabled=false,isaSuppressionEnabled=false;
 static uint32_t isaSuppressionGeneration=0;
 #define T2CAN_SERIAL_PRINTLN(value) ((void)0)
 """
-prefix+=LOGIC[LOGIC.index('static constexpr uint8_t NAG_RIGHT_SCROLL_PATTERN_FOUR_STEP'):LOGIC.index('static portMUX_TYPE nagRightScrollMux')]
-prefix+=function('nagRightScrollPatternSanitize')
 # These are production declarations, not duplicated configuration logic.
 prefix+=LOGIC[LOGIC.index('static bool featureConfigNvsReadOk'):LOGIC.index('static FeatureCfgSnapshot featureCfgRuntimeSnapshot')]
 prefix+='static uint16_t nvsSchemaVersion=0,nvsSchemaBootVersion=0;\n'
-functions=['featureCfgRuntimeSnapshot','featureNvsU16','nvsSchemaRead','featureBoolPersist',
+functions=['featureCfgRuntimeSnapshot','nvsSchemaRead','featureBoolPersist',
            'driverMonitoringControlApply','isaSuppressionControlApply','featureCfgLoad',
            'featureCfgPersistCandidate','featureCfgSave','featureCfgPersistLab',
            'countryOverrideSetLabEnabledWithBarrier']
@@ -88,34 +82,24 @@ int main(){
  assert(countryOverrideSetLabEnabledWithBarrier(false,true));
  assert(!labMenuEnabled&&cancelledPending==cancellation+1&&!barrierHeld);
  assert(featureBlob()[0]==1u&&featureBlob()[1]==0u);
- // 14-byte layout: version, lab, retired 2..6 (zero), rightScroll, interval LE,
- // pattern, tsl9 periodic, tsl9 interval LE.
- labMenuEnabled=true;nagTorqueRightScrollEnabled=true;nagTorqueRightScrollIntervalSeconds=0x0123;
- nagTorqueRightScrollPattern=NAG_RIGHT_SCROLL_PATTERN_PAIR;
- nagTsl9RightPeriodicEnabled=true;nagTsl9RightPeriodicIntervalSeconds=0x0245;
+ // 14-byte layout: version, lab, retired 2..13 (zero).
+ labMenuEnabled=true;
  assert(featureCfgSave());
- const std::vector<uint8_t> expected={1,1,0,0,0,0,0,1,0x23,0x01,NAG_RIGHT_SCROLL_PATTERN_PAIR,1,0x45,0x02};
+ const std::vector<uint8_t> expected={1,1,0,0,0,0,0,0,0,0,0,0,0,0};
  assert(featureBlob()==expected);
- // Out-of-range values are sanitized before they are persisted.
- nagTorqueRightScrollIntervalSeconds=0;nagTsl9RightPeriodicIntervalSeconds=601;nagTorqueRightScrollPattern=9;
- assert(featureCfgSave());
- assert(featureNvsU16(featureBlob().data()+8)==AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE);
- assert(featureNvsU16(featureBlob().data()+12)==AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE);
- assert(featureBlob()[10]==NAG_RIGHT_SCROLL_PATTERN_PAIR);
  // A failed candidate leaves the stored record intact and returns false.
- assert(featureCfgSave());const auto before=blobs;
- labMenuEnabled=false;nagTorqueRightScrollEnabled=false;putOk=false;
+ const auto before=blobs;
+ labMenuEnabled=false;putOk=false;
  assert(!featureCfgSave());assert(blobs==before);putOk=true;
  // Load restores RAM from the snapshot; nonzero retired bytes are ignored.
- blobs["features/cfg3282"][2]=blobs["features/cfg3282"][3]=blobs["features/cfg3282"][6]=1;
+ for(int i=2;i<14;++i)blobs["features/cfg3282"][i]=1;
  disk["features/dmsDisable"]=0;disk["features/isaSuppress"]=0;
  featureCfgLoad();assert(featureCfgReadOk);
- assert(labMenuEnabled&&nagTorqueRightScrollEnabled&&nagTsl9RightPeriodicEnabled);
- assert(nagTorqueRightScrollIntervalSeconds==AP_RIGHT_SCROLL_DEFAULT_INTERVAL_S_PURE);
- assert(featureCfgSave());for(int i=2;i<=6;++i)assert(featureBlob()[i]==0u);
+ assert(labMenuEnabled);
+ assert(featureCfgSave());for(int i=2;i<14;++i)assert(featureBlob()[i]==0u);
  // Snapshot presence takes precedence over unrelated old scalar values.
- disk["features/lab"]=0;disk["features/rsEnabled"]=0;featureCfgLoad();
- assert(labMenuEnabled&&nagTorqueRightScrollEnabled);
+ disk["features/lab"]=0;featureCfgLoad();
+ assert(labMenuEnabled);
  // An unsupported snapshot version is a read error, not a default.
  blobs["features/cfg3282"][0]=2;featureCfgLoad();assert(!featureCfgReadOk&&!featureCfgSave());
  blobs["features/cfg3282"][0]=1;featureCfgLoad();assert(featureCfgReadOk);
@@ -128,17 +112,15 @@ int main(){
  // Per-namespace load errors prohibit persisting fallback/current RAM over a
  // stored snapshot, but do not alter the stored record.
  failKey="features/cfg3282";featureCfgLoad();assert(!featureCfgSave());assert(blobs==priorBlobs);
- failKey="features/rsInterval";blobs.clear();featureCfgLoad();assert(!featureCfgSave());assert(blobs.empty());
+ failKey="features/lab";blobs.clear();featureCfgLoad();assert(!featureCfgSave());assert(blobs.empty());
  failKey.clear();blobs=priorBlobs;featureCfgLoad();assert(featureCfgSave());
  // Scalar-only installations remain readable without eagerly overwriting NVS.
  blobs.clear();disk.clear();disk["t2meta/schema"]=1;nvsSchemaRead();
- disk["features/lab"]=0;disk["features/rsEnabled"]=1;disk["features/rsInterval"]=90;
- disk["features/tsl9RsEn"]=1;disk["features/tsl9RsInt"]=120;
+ disk["features/lab"]=0;
  disk["features/dmsDisable"]=1;disk["features/isaSuppress"]=1;
  const auto scalarWrites=writes;featureCfgLoad();
  assert(featureCfgReadOk&&writes==scalarWrites&&blobs.empty());
- assert(!labMenuEnabled&&nagTorqueRightScrollEnabled&&nagTorqueRightScrollIntervalSeconds==90);
- assert(nagTsl9RightPeriodicEnabled&&nagTsl9RightPeriodicIntervalSeconds==120);
+ assert(!labMenuEnabled);
  assert(driverMonitoringDisableEnabled&&isaSuppressionEnabled);
 }
 """

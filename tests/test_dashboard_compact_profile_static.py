@@ -8,8 +8,9 @@ dashboard = (root / "dashboard_source.html").read_text()
 assert "profileCompact" in dashboard
 assert dashboard.count('class="profileCompactMain"') == 1
 assert dashboard.count('class="profileChips"') == 1
-assert 'class="profileChangeInline" id="changeProfileBtn"' in dashboard
-assert "activeProfileCaps" in dashboard
+assert 'id="canDetectCard"' in dashboard and "Auto-Detected CAN Bus Status" in dashboard
+assert 'id="canDetectA"' in dashboard and 'id="canDetectB"' in dashboard
+assert "changeProfileBtn" not in dashboard and "activeProfileCaps" not in dashboard
 assert "activeProfileTarget" not in dashboard
 assert ".profileCell" not in dashboard
 assert "profileGrid" not in dashboard

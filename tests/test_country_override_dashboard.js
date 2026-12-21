@@ -67,7 +67,7 @@ async function check(html, label) {
     assert.equal(await page.locator('#countryOverrideMode').isDisabled(), true, 'rejection refresh must retain authoritative unsupported state');
     assert.equal(await page.locator('#countryOverrideMode').inputValue(), '0');
     stats={countrySupported:true,countryMode:3,countryGateOpen:true};
-    await page.evaluate(() => { labEnabled=false;document.body.classList.remove('setup-active');openPanel('panelCountry'); });
+    await page.evaluate(() => { labEnabled=false;openPanel('panelCountry'); });
     assert.equal(await page.locator('#panelCountry').isVisible(), true);
     await page.evaluate(() => renderCountryOverrideLab({countrySupported:true,countryMode:3,countryGateOpen:true}));
     assert.match(await page.locator('#panelCountry').textContent(), /新西兰 554/);

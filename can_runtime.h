@@ -79,12 +79,6 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
   refreshSummonDerivedStateLocked(now);
   portEXIT_CRITICAL(&stateMux);
 
-  if (inv.invalidateDas) {
-    portENTER_CRITICAL(&nagTsl9Mux);
-    nagTsl9State = {};
-    portEXIT_CRITICAL(&nagTsl9Mux);
-  }
-
   if (inv.invalidateTemplate) {
     portENTER_CRITICAL(&dmsMux);
     dmsStockValid = false;
@@ -92,9 +86,6 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
     portEXIT_CRITICAL(&dmsMux);
   }
   turnIntentReset();
-  // Keep an owned CENTER cleanup pending across controller recovery. The
-  // scheduler will retry only after a fresh route-local MUX1 template arrives.
-  tsl9InputRequestCancel(TSL9_INPUT_FAILURE_CAN_UNAVAILABLE_PURE, true);
   preheatRuntimeResetUnderTxBarrier();
 
   if (barrierLocked) xSemaphoreGive(canTxBarrierMutex);
@@ -111,11 +102,8 @@ static void invalidateNagPartySpeedState() {
 static void invalidateCanTxStateForCanARecovery() {
   invalidateNagPartySpeedState();
   invalidateCanTxStateInternal(SUMMON_BUS_A);
-  if (nagTsl9Body39BSelected()) {
-    portENTER_CRITICAL(&nagTsl9Mux);
-    nagTsl9State = {};
-    portEXIT_CRITICAL(&nagTsl9Mux);
-  }
+  // A recovered controller re-detects its bus role before any TX resumes.
+  canADetectReset();
   nagExactEchoReset();
   nagHumanRuntimeReset(true);
 }
@@ -123,6 +111,7 @@ static void invalidateCanTxStateForCanARecovery() {
 static void invalidateCanTxStateForCanBRecovery() {
   const bool invalidatesNagGate = activeProfileNagGateDependsOnCanB();
   invalidateCanTxStateInternal(SUMMON_BUS_B);
+  canBDetectReset();
   if (invalidatesNagGate) {
     nagExactEchoReset();
     nagHumanRuntimeReset(true);
@@ -132,6 +121,8 @@ static void invalidateCanTxStateForCanBRecovery() {
 static void invalidateCanTxStateForFullRecovery() {
   invalidateNagPartySpeedState();
   invalidateCanTxStateInternal(SUMMON_BUS_BOTH);
+  canADetectReset();
+  canBDetectReset();
   nagExactEchoReset();
   nagHumanRuntimeReset(true);
 }
@@ -355,21 +346,15 @@ static void canTaskMcp(void* arg) {
         countryOverrideObserve7ffCanA(rxf, countryRxEpoch);
       if (partyId == 0x238 && rxf.can_dlc == 8)
         countryOverrideObserve238CanA(rxf, countryRxEpoch);
+      canADetectObserve(partyId, rxf.can_dlc, rxf.data);
       if (partyId == 0x3FD && rxf.can_dlc == 8)
         visionControlObserveBody(rxf, countryRxEpoch, prefetchedRxMs[bi]);
       if (activeCanAIsParty()) {
-        // Party CAN on CAN A: Nag Killer is topology-gated.
+        // Detected Party CAN on CAN A: Nag Killer torque path.
         nagProcessMcpFrame(rxf);
       } else if (activeCanAIsBody()) {
-        // Standard 3/Y Body CAN: scroll-wheel input for Nag Killer.
-        if (nagTsl9Body39BSelected())
-          (void)nagProcessTsl9Mcp(rxf);
         if (partyId == LEFTSTALK_ID)
           turnIntentObserve249(rxf.data, rxf.can_dlc);
-        if (partyId == VCLEFT_SWITCH_ID && rxf.can_dlc >= 8 &&
-            activeProfileTsl9InputOnBodyCanA()) {
-          tsl9InputObserveCanA(rxf);
-        }
       }
       }
       canTaskDiagnosticsEnterStagePure(canTaskMcpDiagnostics,
@@ -382,7 +367,6 @@ static void canTaskMcp(void* arg) {
     canTaskDiagnosticsEnterStagePure(canTaskMcpDiagnostics,
                                      CAN_TASK_STAGE_SERVICE,
                                      (uint32_t)millis());
-    tsl9InputServiceCanA();
 
     // ── STATUS CHECK / RECOVERY (1 Hz) ──
     canTaskDiagnosticsEnterStagePure(canTaskMcpDiagnostics,
@@ -508,13 +492,8 @@ static void canTaskTwai(void* arg) {
         bootCaptureObserveVhFrame(f.identifier, f.data_length_code);
         researchCaptureObserveVh((uint16_t)f.identifier, f.data_length_code, f.data);
         driverMonitorCaptureObserve(DRIVER_MONITOR_BUS_B, (uint16_t)f.identifier, f.data_length_code, f.data);
+        canBDetectObserve(f.identifier, f.data_length_code, f.data);
         switch (f.identifier) {
-        case VCLEFT_SWITCH_ID:
-          if (activeProfileTsl9InputSupported() &&
-              !activeProfileTsl9InputOnBodyCanA() && f.data_length_code >= 8) {
-            tsl9InputObserveCanB(f);
-          }
-          break;
         case VISUAL_DEBUG_ID:
           if (activeCanBIsChassis()) turnIntentObserve24A(f.data, f.data_length_code, frameNow);
           break;
@@ -526,7 +505,7 @@ static void canTaskTwai(void* arg) {
           break;
         case 921:
           if (activeCanBIsChassis() && f.data_length_code >= 6) {
-            (void)nagProcessTsl9Twai399(f);
+            (void)isaProcessTwai399(f);
             handle921(f.data, f.data_length_code);
           }
           break;
@@ -572,7 +551,6 @@ static void canTaskTwai(void* arg) {
                                      (uint32_t)millis());
     refreshSummonState();
     preheatRuntimeTick();
-    tsl9InputServiceCanB();
     const uint32_t captureNow = (uint32_t)millis();
     researchCaptureTick(captureNow);
     driverMonitorCaptureTick(captureNow);
@@ -881,12 +859,12 @@ static bool prepareCanForMaintenance() {
     if ((uint32_t)((uint32_t)millis() - started) >= 500u) return finish(false);
     vTaskDelay(pdMS_TO_TICKS(5));
   }
-  // Web-only setup never starts CAN. Capture this before clearing readiness:
+  // NVS-error safe mode never starts CAN. Capture this before clearing readiness:
   // ESP-IDF 5.5.5 returns INVALID_ARG for the legacy TWAI API's null driver
   // handle, whereas earlier drivers report INVALID_STATE. Do not extend this
   // exception to configured operation or a partially initialized controller.
   const bool setupOnly = !canMaintenanceObservedCanRuntime &&
-      (vehicleProfileSetupMode || vehicleProfileNvsError) &&
+      vehicleProfileNvsError &&
       !canSupervisorHandle && !canTaskMcpHandle && !canTaskTwaiHandle &&
       !mcpReady && !twaiReady;
   // All CAN owners are parked; a reset GPIO, when present, holds CAN A inactive.

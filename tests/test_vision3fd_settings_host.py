@@ -29,8 +29,8 @@ struct JsonWriterArduino {explicit JsonWriterArduino(String&){jsonFields.clear()
 for name in ('visionControlSupported','visionControlBusSupported','visionControlBusSnapshot','visionControlRequestDisabled','visionControlCacheStock','visionControlGateOpen','visionControlApplyFinal','visionControlRecordTx','mux1CancelPendingLocked','visionControlCfgLoad','visionControlApplySettings','visionControlApplySelection','visionControlApplyBus','getVisionControlStatsJson'):
  code+=function(name)
 code+=r'''
-void partyTopology(){activeVehicleTopology=3;}
-void unconfigure(){activeVehicleProfile=0;activeVehicleTopology=0;}
+void partyTopology(){activeVehicleTopologyValue=3;}
+void unconfigure(){activeVehicleProfile=0;activeVehicleTopologyValue=0;}
 int main(){
  nvs.clear();visionControlCfgLoad();assert(!visionControlRequestDisabled()&&visionControlBusSnapshot()==0);
  for(uint16_t selection:{0u,1u,256u,257u}){nvs["labv3fd/selection"]=selection;visionControlCfgLoad();assert(visionControlRequestDisabled()==bool(selection&1)&&visionControlBusSnapshot()==uint8_t(selection>>8));}
@@ -47,14 +47,14 @@ int main(){
  takeHook=partyTopology;oldWrites=writes;assert(!visionControlApplySettings(false,1));assert(!held&&writes==oldWrites&&visionControlRequestDisabled());
  assert(visionControlApplySettings(true,0));assert(visionControlBusSnapshot()==0);
  // A profile that becomes unconfigured at barrier entry rejects the write.
- activeVehicleTopology=2;takeHook=unconfigure;oldWrites=writes;assert(!visionControlApplySettings(true,1));
+ activeVehicleTopologyValue=2;takeHook=unconfigure;oldWrites=writes;assert(!visionControlApplySettings(true,1));
  assert(!held&&writes==oldWrites&&nvs["labv3fd/selection"]==1);
  assert(!visionControlApplySettings(true,2));
- activeVehicleProfile=3;activeVehicleTopology=3;nvs["labv3fd/selection"]=257;visionControlCfgLoad();
+ activeVehicleProfile=3;activeVehicleTopologyValue=3;nvs["labv3fd/selection"]=257;visionControlCfgLoad();
  assert(visionControlBusSnapshot()==1&&!visionControlBusSupported(1));getVisionControlStatsJson();assert(jsonFields["state"]=="UNSUPPORTED"&&jsonFields["busSupported"]=="false");
  assert(visionControlApplyBus(0));assert(visionControlRequestDisabled()&&visionControlBusSnapshot()==0);
  assert(visionControlApplySelection(false));assert(!visionControlRequestDisabled()&&visionControlBusSnapshot()==0);
- activeVehicleTopology=2;
+ activeVehicleTopologyValue=2;
  // Settings cancellation invalidates all existing prepared MUX1 send generations.
  savedGeneration=generation;assert(visionControlApplySettings(true,0));assert(generation==savedGeneration+1);
  // Report only selected-bus observations, including stock zero and epoch invalidation.
@@ -75,7 +75,7 @@ int main(){
  labMenuEnabled=false;getVisionControlStatsJson();assert(jsonFields["state"]=="STOCK_ZERO"&&jsonFields["labEnabled"]=="true");labMenuEnabled=true;
  assert(visionControlApplySelection(false));getVisionControlStatsJson();assert(jsonFields["state"]=="OFF");
  // A stored Body route on Party+Chassis is reported as unsupported, never re-routed.
- activeVehicleTopology=3;visionControlCfgLoad();getVisionControlStatsJson();
+ activeVehicleTopologyValue=3;visionControlCfgLoad();getVisionControlStatsJson();
  assert(jsonFields["bus"]=="1"&&jsonFields["bodySupported"]=="false"&&jsonFields["state"]=="UNSUPPORTED");
 }
 '''

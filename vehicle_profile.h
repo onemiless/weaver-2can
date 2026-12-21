@@ -1,6 +1,6 @@
 #pragma once
 #include <stdint.h>
-#include "tsl9_hands_on_0x399_pure.h"
+#include "can_bus_detect_pure.h"
 
 enum VehicleProfileId : uint8_t {
   VEHICLE_PROFILE_NONE = 0,
@@ -15,8 +15,19 @@ enum VehicleCanTopology : uint8_t {
   VEHICLE_TOPOLOGY_NONE = 0,
   // 1 was a retired topology; keep stored IDs stable.
   VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS = 2,
-  VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS = 3
+  VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS = 3,
+  // CAN B confirmed Chassis; CAN A not (yet) confirmed Party or Body. Only
+  // Chassis CAN B features run; nothing is transmitted on CAN A.
+  VEHICLE_TOPOLOGY_CHASSIS_ONLY = 4
 };
+
+// Effective topology derived from passively detected bus roles.
+static inline uint8_t vehicleTopologyFromDetectedRoles(uint8_t canA, uint8_t canB) {
+  if (canB != CAN_BUS_DETECT_CHASSIS) return VEHICLE_TOPOLOGY_NONE;
+  if (canA == CAN_BUS_DETECT_PARTY) return VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS;
+  if (canA == CAN_BUS_DETECT_BODY) return VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS;
+  return VEHICLE_TOPOLOGY_CHASSIS_ONLY;
+}
 
 enum TurnSignalVariant : uint8_t {
   TURN_SIGNAL_UNSET = 0,
@@ -54,7 +65,8 @@ static inline VehicleCanTopology vehicleProfileDefaultTopology(uint8_t id) {
 static inline bool vehicleProfileTopologyValid(uint8_t id, uint8_t topology) {
   if (!vehicleProfileValid(id)) return false;
   return topology == VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS ||
-         topology == VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS;
+         topology == VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS ||
+         topology == VEHICLE_TOPOLOGY_CHASSIS_ONLY;
 }
 
 // Compatibility helper: this is the legacy/default topology for a model, not
@@ -76,67 +88,25 @@ static inline bool vehicleProfileCanAIsBody(uint8_t id, uint8_t topology) {
 }
 
 static inline bool vehicleProfileCanBIsChassis(uint8_t id, uint8_t topology) {
-  return vehicleProfileTopologyValid(id, topology) &&
-         (topology == VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS ||
-          topology == VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS);
+  return vehicleProfileTopologyValid(id, topology);
 }
 
-static inline bool vehicleProfileTsl9InputSupported(uint8_t id, uint8_t topology) {
-  return vehicleProfileCanBIsChassis(id, topology);
-}
-
-// Standard Body+Chassis profiles use the Body CAN scroll control.
-// Standard Party+Chassis retains its CAN B route.
-static inline bool vehicleProfileTsl9InputOnBodyCanA(uint8_t id,
-                                                     uint8_t topology) {
-  return vehicleProfileCanAIsBody(id, topology);
+static inline bool vehicleProfileCanAKnown(uint8_t id, uint8_t topology) {
+  return vehicleProfileCanAIsParty(id, topology) ||
+         vehicleProfileCanAIsBody(id, topology);
 }
 
 static inline bool vehicleProfileNagTorqueSupported(uint8_t id, uint8_t topology) {
   return vehicleProfileCanAIsParty(id, topology);
 }
 
-// ISA owns a fixed DAS_status route independent of Nag method and Legacy route.
-// Every valid Standard topology exposes Chassis CAN B.
+// ISA owns a fixed DAS_status route on Chassis CAN B, independent of CAN A.
 static inline bool vehicleProfileIsaSuppressionSupported(uint8_t id,
                                                           uint8_t topology) {
   return vehicleProfileTopologyValid(id, topology);
 }
 
-static inline bool vehicleProfileNagTsl9Supported(uint8_t id, uint8_t topology) {
-  return vehicleProfileCanAIsBody(id, topology);
-}
-
-// Only pre-refresh Legacy 3/Y uses the gateway-translated DAS_status 0x39B
-// TSL9 route on Body CAN A. Juniper and Highland retain their proven
-// 0x399 transports.
-static inline bool vehicleProfileLegacyTsl9RouteSelectable(
-    uint8_t id, uint8_t topology) {
-  return vehicleProfileCanAIsBody(id, topology) &&
-         (id == VEHICLE_MODEL_Y_LEGACY || id == VEHICLE_MODEL_3_LEGACY);
-}
-
-static inline bool vehicleProfileNagTsl9OnBody39B(
-    uint8_t id, uint8_t topology, uint8_t legacyRoute) {
-  return vehicleProfileLegacyTsl9RouteSelectable(id, topology) &&
-      tsl9LegacyRouteSanitizePure(legacyRoute) ==
-          TSL9_LEGACY_ROUTE_BODY_39B_PURE;
-}
-
-// Compatibility/default policy for older pure callers.
-static inline bool vehicleProfileNagTsl9OnBody39B(uint8_t id,
-                                                   uint8_t topology) {
-  return vehicleProfileNagTsl9OnBody39B(
-      id, topology, TSL9_LEGACY_ROUTE_DEFAULT_PURE);
-}
-
-static inline bool vehicleProfileNagSupported(uint8_t id, uint8_t topology) {
-  return vehicleProfileNagTorqueSupported(id, topology) ||
-         vehicleProfileNagTsl9Supported(id, topology);
-}
-
-// Disable Driver Monitoring clears 0x3FD mux1 bit43 on Chassis CAN B, which
-// every valid Standard 3/Y topology exposes.
+// Disable Driver Monitoring clears 0x3FD mux1 bit43 on Chassis CAN B.
 static inline bool vehicleProfileDmsNagSupported(uint8_t id, uint8_t topology) {
   return vehicleProfileTopologyValid(id, topology);
 }
@@ -185,13 +155,12 @@ static inline bool vehicleProfilePreheatSupported(uint8_t id, uint8_t topology) 
 // supplied by Chassis CAN B (0x399/921). A CAN B recovery therefore must
 // invalidate the latched NAG AP authorization before TX can resume.
 static inline bool vehicleProfileNagGateDependsOnCanB(uint8_t id, uint8_t topology) {
-  return vehicleProfileNagSupported(id, topology) &&
-         vehicleProfileCanBIsChassis(id, topology);
+  return vehicleProfileNagTorqueSupported(id, topology);
 }
 
 static inline bool vehicleProfileTurnValid(uint8_t id, uint8_t topology, uint8_t turn) {
   if (!vehicleProfileTopologyValid(id, topology)) return false;
-  if (topology == VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS)
+  if (topology != VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS)
     return turn == TURN_SIGNAL_UNSET;
   if (id == VEHICLE_MODEL_3_HIGHLAND)
     return turn == TURN_SIGNAL_STALK || turn == TURN_SIGNAL_STALKLESS;
@@ -200,7 +169,7 @@ static inline bool vehicleProfileTurnValid(uint8_t id, uint8_t topology, uint8_t
 
 static inline TurnSignalVariant vehicleProfileResolvedTurn(uint8_t id, uint8_t topology, uint8_t storedTurn) {
   if (!vehicleProfileTopologyValid(id, topology)) return TURN_SIGNAL_UNSET;
-  if (topology == VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS) return TURN_SIGNAL_UNSET;
+  if (topology != VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS) return TURN_SIGNAL_UNSET;
   if (id == VEHICLE_MODEL_3_HIGHLAND)
     return vehicleProfileTurnValid(id, topology, storedTurn) ? (TurnSignalVariant)storedTurn : TURN_SIGNAL_UNSET;
   return TURN_SIGNAL_STALK;
@@ -216,13 +185,15 @@ static inline const char *vehicleProfileTopologyName(uint8_t topology) {
   switch (topology) {
     case VEHICLE_TOPOLOGY_STANDARD_BODY_CHASSIS: return "BODY + CHASSIS";
     case VEHICLE_TOPOLOGY_STANDARD_PARTY_CHASSIS: return "PARTY + CHASSIS";
+    case VEHICLE_TOPOLOGY_CHASSIS_ONLY: return "DETECTING + CHASSIS";
     default: return "DISABLED";
   }
 }
 
 static inline const char *vehicleProfileCanAName(uint8_t id, uint8_t topology) {
-  if (!vehicleProfileTopologyValid(id, topology)) return "DISABLED";
-  return vehicleProfileCanAIsParty(id, topology) ? "PARTY" : "BODY";
+  if (vehicleProfileCanAIsParty(id, topology)) return "PARTY";
+  if (vehicleProfileCanAIsBody(id, topology)) return "BODY";
+  return "DISABLED";
 }
 
 static inline const char *vehicleProfileCanBName(uint8_t id, uint8_t topology) {
@@ -242,95 +213,98 @@ static inline const char *turnSignalVariantName(uint8_t turn) {
 #include "nvs_checked.h"
 static constexpr const char *VEHICLE_PROFILE_NAMESPACE = "v3profile";
 static constexpr const char *VEHICLE_PROFILE_KEY = "profile";
-static constexpr const char *VEHICLE_TOPOLOGY_KEY = "topology";
-static constexpr const char *VEHICLE_TURN_KEY = "turn";
 static constexpr const char *VEHICLE_UNIVERSAL_INIT_KEY = "univInit";
 static constexpr const char *VEHICLE_MIGRATION_NOTICE_KEY = "migNotice";
 
-static volatile uint8_t activeVehicleProfile = VEHICLE_PROFILE_NONE;
-static volatile uint8_t activeVehicleTopology = VEHICLE_TOPOLOGY_NONE;
-static volatile uint8_t activeTurnSignalVariant = TURN_SIGNAL_UNSET;
-static volatile bool vehicleProfileSetupMode = true;
-static volatile bool vehicleProfileMigrationNotice = false;
+// Standard 3/Y by default. A valid stored legacy profile ID is only shown;
+// bus roles (and therefore every feature gate) come from passive detection.
+static volatile uint8_t activeVehicleProfile = VEHICLE_MODEL_Y_LEGACY;
+static volatile uint8_t activeTurnSignalVariant = TURN_SIGNAL_STALK;
 static volatile bool vehicleProfileNvsError = false;
+
+// Each detector is written only by its own CAN task; readers take a byte copy.
+static CanBusDetectStatePure canADetect = {};
+static CanBusDetectStatePure canBDetect = {};
+static volatile uint8_t canADetectedRole = CAN_BUS_DETECT_UNKNOWN;
+static volatile uint8_t canBDetectedRole = CAN_BUS_DETECT_UNKNOWN;
+
+static inline void canADetectObserve(uint32_t id, uint8_t dlc, const uint8_t *data) {
+  if (canADetectedRole != CAN_BUS_DETECT_UNKNOWN) return;
+  canADetectedRole = canBusDetectObservePure(canADetect, id, false, false, dlc, data);
+}
+
+static inline void canBDetectObserve(uint32_t id, uint8_t dlc, const uint8_t *data) {
+  if (canBDetectedRole != CAN_BUS_DETECT_UNKNOWN) return;
+  canBDetectedRole = canBusDetectObservePure(canBDetect, id, false, false, dlc, data);
+}
+
+// Called with the owning CAN task parked or from that task (recovery).
+static inline void canADetectReset() {
+  canADetectedRole = CAN_BUS_DETECT_UNKNOWN;
+  canBusDetectResetPure(canADetect);
+}
+
+static inline void canBDetectReset() {
+  canBDetectedRole = CAN_BUS_DETECT_UNKNOWN;
+  canBusDetectResetPure(canBDetect);
+}
+
+static inline uint8_t activeVehicleTopology() {
+  return vehicleTopologyFromDetectedRoles(canADetectedRole, canBDetectedRole);
+}
 
 static inline uint16_t activeAutopilotControlId() {
   return 0x3FDu;
 }
 
 static inline bool activeCanAIsParty() {
-  return vehicleProfileCanAIsParty(activeVehicleProfile, activeVehicleTopology);
+  return vehicleProfileCanAIsParty(activeVehicleProfile, activeVehicleTopology());
 }
 
 static inline bool activeCanAIsBody() {
-  return vehicleProfileCanAIsBody(activeVehicleProfile, activeVehicleTopology);
+  return vehicleProfileCanAIsBody(activeVehicleProfile, activeVehicleTopology());
 }
 
 static inline bool activeCanBIsChassis() {
-  return vehicleProfileCanBIsChassis(activeVehicleProfile, activeVehicleTopology);
-}
-
-static inline bool activeProfileTsl9InputSupported() {
-  return vehicleProfileTsl9InputSupported(
-      activeVehicleProfile, activeVehicleTopology);
-}
-
-static inline bool activeProfileTsl9InputOnBodyCanA() {
-  return vehicleProfileTsl9InputOnBodyCanA(
-      activeVehicleProfile, activeVehicleTopology);
-}
-
-
-static inline bool activeProfileNagSupported() {
-  return vehicleProfileNagSupported(activeVehicleProfile, activeVehicleTopology);
+  return vehicleProfileCanBIsChassis(activeVehicleProfile, activeVehicleTopology());
 }
 
 static inline bool activeProfileNagTorqueSupported() {
   return vehicleProfileNagTorqueSupported(
-      activeVehicleProfile, activeVehicleTopology);
+      activeVehicleProfile, activeVehicleTopology());
 }
 
 static inline bool activeProfileIsaSuppressionSupported() {
   return vehicleProfileIsaSuppressionSupported(
-      activeVehicleProfile, activeVehicleTopology);
-}
-
-static inline bool activeProfileNagTsl9Supported() {
-  return vehicleProfileNagTsl9Supported(
-      activeVehicleProfile, activeVehicleTopology);
-}
-
-static inline bool activeProfileNagTsl9OnBody39B() {
-  return vehicleProfileNagTsl9OnBody39B(
-      activeVehicleProfile, activeVehicleTopology);
+      activeVehicleProfile, activeVehicleTopology());
 }
 
 static inline bool activeProfileBodyControlsSupported() {
-  return vehicleProfileBodyControlsSupported(activeVehicleProfile, activeVehicleTopology);
+  return vehicleProfileBodyControlsSupported(activeVehicleProfile, activeVehicleTopology());
 }
 
 static inline bool activeProfilePreheatSupported() {
-  return vehicleProfilePreheatSupported(activeVehicleProfile, activeVehicleTopology);
+  return vehicleProfilePreheatSupported(activeVehicleProfile, activeVehicleTopology());
 }
 
 static inline bool activeProfileVehicleBusOnCanA() {
-  return vehicleProfileVehicleBusOnCanA(activeVehicleProfile, activeVehicleTopology);
+  return vehicleProfileVehicleBusOnCanA(activeVehicleProfile, activeVehicleTopology());
 }
 
 static inline bool activeProfileNagGateDependsOnCanB() {
-  return vehicleProfileNagGateDependsOnCanB(activeVehicleProfile, activeVehicleTopology);
+  return vehicleProfileNagGateDependsOnCanB(activeVehicleProfile, activeVehicleTopology());
 }
 
 static inline bool activeProfileDmsNagSupported() {
-  return vehicleProfileDmsNagSupported(activeVehicleProfile, activeVehicleTopology);
+  return vehicleProfileDmsNagSupported(activeVehicleProfile, activeVehicleTopology());
 }
 
 static inline const char *activeProfileCanAName() {
-  return vehicleProfileCanAName(activeVehicleProfile, activeVehicleTopology);
+  return canBusDetectRoleNamePure(canADetectedRole);
 }
 
 static inline const char *activeProfileCanBName() {
-  return vehicleProfileCanBName(activeVehicleProfile, activeVehicleTopology);
+  return canBusDetectRoleNamePure(canBDetectedRole);
 }
 
 static bool vehicleProfileWriteBootstrapMarker(bool migrationNotice) {
@@ -340,54 +314,6 @@ static bool vehicleProfileWriteBootstrapMarker(bool migrationNotice) {
   const bool ok2 = p.putBool(VEHICLE_MIGRATION_NOTICE_KEY, migrationNotice) > 0;
   p.end();
   return ok1 && ok2;
-}
-
-static bool vehicleProfileLoadFromNvs() {
-  CheckedPreferences p;
-  if (!p.begin(VEHICLE_PROFILE_NAMESPACE, true)) return false;
-  const uint8_t id = p.getUChar(VEHICLE_PROFILE_KEY, VEHICLE_PROFILE_NONE);
-  const uint8_t topologyStored = p.getUChar(VEHICLE_TOPOLOGY_KEY, VEHICLE_TOPOLOGY_NONE);
-  const uint8_t turnStored = p.getUChar(VEHICLE_TURN_KEY, TURN_SIGNAL_UNSET);
-  const bool initialized = p.getBool(VEHICLE_UNIVERSAL_INIT_KEY, false);
-  const bool notice = p.getBool(VEHICLE_MIGRATION_NOTICE_KEY, false);
-  const bool readOk = p.ok();
-  p.end();
-
-  if (!readOk) return false;
-  vehicleProfileMigrationNotice = notice;
-  if (!initialized || !vehicleProfileValid(id)) return false;
-
-  // v3.0 compatibility: previously configured profiles have no topology key.
-  // Resolve those to the exact topology v3.0 used before this feature.
-  const uint8_t topology = topologyStored == VEHICLE_TOPOLOGY_NONE
-                         ? (uint8_t)vehicleProfileDefaultTopology(id)
-                         : topologyStored;
-  if (!vehicleProfileTopologyValid(id, topology)) return false;
-
-  const TurnSignalVariant resolved = vehicleProfileResolvedTurn(id, topology, turnStored);
-  if (!vehicleProfileTurnValid(id, topology, resolved)) return false;
-
-  activeVehicleProfile = id;
-  activeVehicleTopology = topology;
-  activeTurnSignalVariant = resolved;
-  vehicleProfileSetupMode = false;
-  return true;
-}
-
-static bool vehicleProfileSave(uint8_t id, uint8_t topology, uint8_t requestedTurn) {
-  if (!vehicleProfileTopologyValid(id, topology)) return false;
-  const TurnSignalVariant turn = vehicleProfileResolvedTurn(id, topology, requestedTurn);
-  if (!vehicleProfileTurnValid(id, topology, turn)) return false;
-
-  Preferences p;
-  if (!p.begin(VEHICLE_PROFILE_NAMESPACE, false)) return false;
-  const bool ok1 = p.putBool(VEHICLE_UNIVERSAL_INIT_KEY, true) > 0;
-  const bool ok2 = p.putUChar(VEHICLE_PROFILE_KEY, id) > 0;
-  const bool ok3 = p.putUChar(VEHICLE_TOPOLOGY_KEY, topology) > 0;
-  const bool ok4 = p.putUChar(VEHICLE_TURN_KEY, (uint8_t)turn) > 0;
-  const bool ok5 = p.putBool(VEHICLE_MIGRATION_NOTICE_KEY, false) > 0;
-  p.end();
-  return ok1 && ok2 && ok3 && ok4 && ok5;
 }
 
 #endif

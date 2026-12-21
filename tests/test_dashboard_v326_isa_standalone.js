@@ -12,7 +12,7 @@ async function check(html,label){
       requests.push(`${request.method()} ${url.pathname}${url.search}`);
       if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});
       let body={};
-      if(url.pathname==='/api/profile/status')body={setupMode:false,profile:3,topology:3,turn:0,nagSupported:true,nagTorqueSupported:true,nagTsl9Supported:false,advancedEapSupported:false,euUnlockSupported:true};
+      if(url.pathname==='/api/profile/status')body={ok:true,nvsError:false,profile:3,topology:3,turn:0,canADetectedRole:1,canBDetectedRole:3,canADetectedRoleName:'PARTY',canBDetectedRoleName:'CHASSIS',modeHBusReady:true,modeHBusMismatchReason:'NONE',chassisFeaturesReady:true,nagTorqueSupported:true,bodyControlsSupported:false,preheatSupported:false};
       else if(url.pathname==='/api/features/status')body={lab:false,s3xy:false,doorCancel:false};
       else if(url.pathname==='/api/driver-monitoring/config')body={enabled:false,supported:true,active:false};
       else if(url.pathname==='/api/isa-suppression/config'){
@@ -27,7 +27,7 @@ async function check(html,label){
     await page.locator('#bottomNav [data-page="settings"]').click();
     assert.equal(await page.locator('#isaSuppressionRow').count(),1,'standalone Settings row missing');
     assert.equal(await page.locator('#panelNag #tsl9IsaWrap').count(),0,'Nag panel still owns ISA Suppression');
-    assert.equal(await page.locator('#isaSuppressionToggle').isDisabled(),false,'Party+Chassis ISA must work with TSL9 unavailable');
+    assert.equal(await page.locator('#isaSuppressionToggle').isDisabled(),false,'Party+Chassis ISA must work independently of Nag');
     assert.equal(await page.locator('#isaSuppressionToggle').isChecked(),false);
     await page.locator('#isaSuppressionRow label.toggle').click();
     await page.waitForFunction(()=>document.querySelector('#isaSuppressionToggle')?.checked===true);
@@ -56,4 +56,4 @@ async function check(html,label){
     const h=fs.readFileSync(path.join(root,'index_html.h'),'utf8').match(/INDEX_HTML_GZ\[\][^{]*\{([\s\S]*?)\};/)[1];
     await check(zlib.gunzipSync(Buffer.from(h.match(/0x[\da-f]+/gi).map(x=>parseInt(x,16)))).toString(),'embedded');
   }
-})().then(()=>console.log('PASS standalone ISA Suppression on Party+Chassis with TSL9 unavailable'),e=>{console.error(e);process.exitCode=1;});
+})().then(()=>console.log('PASS standalone ISA Suppression on Party+Chassis independent of Nag'),e=>{console.error(e);process.exitCode=1;});

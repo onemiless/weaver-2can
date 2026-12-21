@@ -5,7 +5,7 @@ root = Path(__file__).resolve().parents[1]
 dashboard = (root / "dashboard_source.html").read_text()
 
 for required in [
-    "tsl9InputMode", "/api/nag/h-profile/stats",
+    "/api/nag/h-profile/stats", "homeModeHWarn", "nagModeHWarn",
     "turnIntent", "/api/turn/stats", "向左 · 原始值 2", "向右 · 原始值 3",
     "panelRoad238", "road238Raw", "road238Country",
     "blindSpotLeft", "blindSpotRight", "1 级 · 原始值 1", "2 级 · 原始值 2",
@@ -29,6 +29,7 @@ for removed in [
     "ACC Follow Distance", "TLSSC Green-Light Experiment",
     "nagDmsToggle", "panelLabVisionControl",
     "tsl9IsaToggle", "tsl9IsaChimeSuppress",
+    "tsl9InputMode", "nagMethod", "torqueRightScroll", "nagDiagTsl9", "vehicleSetup", "/api/profile/select",
 ]:
     assert removed not in dashboard, f"obsolete dashboard feature remains: {removed}"
 
