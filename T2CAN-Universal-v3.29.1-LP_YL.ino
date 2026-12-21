@@ -34,6 +34,7 @@
 #include "country_override_pure.h"
 #include "tesla_can_fields_pure.h"
 #include "isa_suppression_pure.h"
+#include "speed_orchestration_pure.h"
 #include "driver_monitor_capture_pure.h"
 #include "driver_monitoring_pure.h"
 #include "turn_intent_pure.h"
@@ -136,6 +137,7 @@ void setup() {
   retiredLabSpeedSettingsCleanup();
   visionControlCfgLoad();
   countryOverrideCfgLoad();
+  speedOrchCfgLoad();
   preheatMenuLoad();
   nvsSchemaFinalize();
   canBusOffPersistenceLoad();
@@ -259,12 +261,25 @@ void loop() {
     const uint32_t ok = nagTxOk, fail = nagTxFail;
     const uint8_t skip = nagLastSkipReason, block = nagLastTxBlockReason;
     portEXIT_CRITICAL(&nagDiagMux);
+    bool spdEn = false;
+    uint8_t spdGate = 0, spdBlk = 0, spdTgt = 0;
+    uint32_t spdOk = 0, spdFail = 0, spdMatch = 0;
+    portENTER_CRITICAL(&speedOrchMux);
+    spdEn = speedOrchCfg.enabled;
+    spdGate = speedOrchRuntime.wheel.gateReason;
+    spdBlk = speedOrchRuntime.wheel.blockReason;
+    spdTgt = speedOrchRuntime.wheel.target;
+    spdOk = speedOrchRuntime.wheel.txOk;
+    spdFail = speedOrchRuntime.wheel.txFail;
+    spdMatch = speedOrchRuntime.wheel.feedbackMatched;
+    portEXIT_CRITICAL(&speedOrchMux);
 
-    char line[256];
+    char line[320];
     const int n = snprintf(line, sizeof(line),
         "[CAN] A=%s online=%u rx=%lu B=%s online=%u rx=%lu\n"
         "[A:0x370] rx=%lu ok=%lu bad=%lu dlcErr=%lu ageMs=%lld\n"
-        "[H] en=%u busReady=%u tx=%lu/%lu last=%s/%s\n",
+        "[H] en=%u busReady=%u tx=%lu/%lu last=%s/%s\n"
+        "[SPD] en=%u tgt=%u gate=%s blk=%s tx=%lu/%lu match=%lu\n",
         activeProfileCanAName(), (unsigned)traffic.mcpOnline,
         (unsigned long)__atomic_load_n(&canARxCount, __ATOMIC_RELAXED),
         activeProfileCanBName(), (unsigned)traffic.twaiOnline,
@@ -273,7 +288,10 @@ void loop() {
         (unsigned long)bad, (unsigned long)badDlc,
         valid ? (long long)((uint32_t)millis() - lastValid) : -1LL,
         (unsigned)enabled, (unsigned)canBusModeHReadyPure(canAControlRole, canBDetectedRole),
-        (unsigned long)ok, (unsigned long)fail, nagSkipReasonName(skip), nagTxBlockReasonName(block));
+        (unsigned long)ok, (unsigned long)fail, nagSkipReasonName(skip), nagTxBlockReasonName(block),
+        (unsigned)spdEn, (unsigned)spdTgt, speedOrchGateReasonNamePure(spdGate),
+        speedOrchBlockReasonNamePure(spdBlk), (unsigned long)spdOk, (unsigned long)spdFail,
+        (unsigned long)spdMatch);
     if (n > 0 && n < (int)sizeof(line) && Serial.availableForWrite() >= n)
       Serial.write((const uint8_t *)line, n);
   }

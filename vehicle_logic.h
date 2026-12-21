@@ -1401,6 +1401,232 @@ static void countryOverrideCfgLoad() {
 
 
 // ═══════════════════════════════════════════════════════════════
+// SPEED ORCHESTRATION (fsd-hybrid m3.3.4 parity on Party A + Chassis B)
+// ═══════════════════════════════════════════════════════════════
+
+static SpeedOrchConfigPure speedOrchCfg = {false, {
+  127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+  127, 127, 127, 127, 127, 127, 127, 127, 127, 127,
+  127, 127, 127, 127, 127, 127, 127, 127, 127
+}};
+static SpeedOrchRuntimePure speedOrchRuntime = {};
+static volatile bool speedOrchNvsReadError = false;
+
+struct SpeedOrchNvsBlob {
+  uint8_t version;
+  uint8_t enabled;
+  int8_t offsets[SPEED_ORCH_RULE_COUNT];
+  uint8_t reserved;
+};
+
+static constexpr const char *SPEED_ORCH_NVS_NAMESPACE = "spdorch";
+static constexpr const char *SPEED_ORCH_NVS_KEY = "cfg1";
+static constexpr uint8_t SPEED_ORCH_NVS_VERSION = 1u;
+
+static void speedOrchCfgLoad() {
+  SpeedOrchConfigPure loaded;
+  speedOrchConfigInitPure(loaded);
+  CheckedPreferences p;
+  bool readOk = p.begin(SPEED_ORCH_NVS_NAMESPACE, true);
+  if (readOk) {
+    if (p.isKey(SPEED_ORCH_NVS_KEY)) {
+      SpeedOrchNvsBlob blob = {};
+      const size_t got = p.getBytes(SPEED_ORCH_NVS_KEY, &blob, sizeof(blob));
+      if (got == sizeof(blob) && blob.version == SPEED_ORCH_NVS_VERSION &&
+          blob.enabled <= 1u) {
+        SpeedOrchConfigPure candidate;
+        candidate.enabled = blob.enabled != 0u;
+        memcpy(candidate.offsets, blob.offsets, sizeof(candidate.offsets));
+        if (speedOrchConfigValidPure(candidate)) {
+          loaded = candidate;
+        }
+      }
+    }
+    readOk = p.ok();
+    p.end();
+  }
+  speedOrchNvsReadError = !readOk;
+  portENTER_CRITICAL(&speedOrchMux);
+  speedOrchCfg = loaded;
+  speedOrchRuntimeResetPure(speedOrchRuntime, false);
+  portEXIT_CRITICAL(&speedOrchMux);
+}
+
+static bool speedOrchApplySettings(bool enabled,
+                                   const int8_t offsets[SPEED_ORCH_RULE_COUNT]) {
+  SpeedOrchConfigPure next;
+  next.enabled = enabled;
+  memcpy(next.offsets, offsets, sizeof(next.offsets));
+  if (!speedOrchConfigValidPure(next)) return false;
+
+  SpeedOrchNvsBlob blob = {};
+  blob.version = SPEED_ORCH_NVS_VERSION;
+  blob.enabled = next.enabled ? 1u : 0u;
+  memcpy(blob.offsets, next.offsets, sizeof(blob.offsets));
+  blob.reserved = 0u;
+
+  Preferences p;
+  if (!p.begin(SPEED_ORCH_NVS_NAMESPACE, false)) return false;
+  const size_t written = p.putBytes(SPEED_ORCH_NVS_KEY, &blob, sizeof(blob));
+  p.end();
+  if (written != sizeof(blob)) return false;
+
+  speedOrchNvsReadError = false;
+  canTxCancellationGenerationAdvance(&speedOrchGeneration);
+  portENTER_CRITICAL(&speedOrchMux);
+  speedOrchCfg = next;
+  speedOrchWheelResetPure(speedOrchRuntime.wheel, true);
+  portEXIT_CRITICAL(&speedOrchMux);
+  return true;
+}
+
+static void speedOrchInvalidateCanState() {
+  canTxCancellationGenerationAdvance(&speedOrchGeneration);
+  portENTER_CRITICAL(&speedOrchMux);
+  speedOrchRuntimeResetPure(speedOrchRuntime, true);
+  portEXIT_CRITICAL(&speedOrchMux);
+}
+
+static void speedOrchObservePartyCanA(uint16_t id, uint8_t dlc,
+                                      const uint8_t *data, uint32_t nowMs) {
+  if (dlc != 8u || !data) return;
+  switch (id) {
+    case 0x39Bu:
+    case 0x286u:
+    case 0x118u:
+    case 0x257u:
+    case 0x145u:
+    case 0x155u:
+    case 0x2B9u:
+    case 0x221u:
+      break;
+    default:
+      return;
+  }
+  portENTER_CRITICAL(&speedOrchMux);
+  speedOrchObservePartyFramePure(speedOrchRuntime, id, dlc, data, nowMs);
+  portEXIT_CRITICAL(&speedOrchMux);
+}
+
+static void speedOrchObserveChassisCanB(uint16_t id, uint8_t dlc,
+                                        const uint8_t *data, uint32_t nowMs) {
+  if (dlc != 8u || !data) return;
+  if (id != 0x3C2u && id != 0x399u) return;
+  portENTER_CRITICAL(&speedOrchMux);
+  speedOrchObserveChassisFramePure(speedOrchRuntime, id, dlc, data, nowMs);
+  portEXIT_CRITICAL(&speedOrchMux);
+}
+
+static void speedOrchServiceTwai(uint32_t nowMs) {
+  const bool busReady = canBusModeHReadyPure(canAControlRole, canBDetectedRole);
+  const uint32_t generation = canTxCancellationGenerationSnapshot(&speedOrchGeneration);
+  const uint32_t txEpoch = canTxEpochSnapshot();
+  uint8_t payload[8] = {};
+  bool shouldTx = false;
+
+  portENTER_CRITICAL(&speedOrchMux);
+  shouldTx = speedOrchStepPure(speedOrchRuntime, speedOrchCfg, busReady, nowMs, payload);
+  portEXIT_CRITICAL(&speedOrchMux);
+  if (!shouldTx) return;
+
+  twai_message_t out = {};
+  out.identifier = 0x3C2u;
+  out.data_length_code = 8u;
+  out.flags = 0;
+  memcpy(out.data, payload, 8u);
+
+  const esp_err_t err = !twaiNonSummonAdmissionOpen()
+      ? ESP_FAIL
+      : canTxTwaiTransmitWithMaskTaggedGuarded(
+            &out, txEpoch, CAN_TX_FRESH_BOTH, CAN_TX_TRACE_SOURCE_DEFAULT,
+            &speedOrchGeneration, generation);
+  const bool ok = (err == ESP_OK);
+  researchCaptureObserveTxVh(0x3C2u, 8u, out.data, ok);
+
+  portENTER_CRITICAL(&speedOrchMux);
+  speedOrchRecordTxResultPure(speedOrchRuntime, ok);
+  portEXIT_CRITICAL(&speedOrchMux);
+}
+
+static String getSpeedOrchStatsJson() {
+  const uint32_t nowMs = (uint32_t)millis();
+  const bool busReady = canBusModeHReadyPure(canAControlRole, canBDetectedRole);
+  SpeedOrchConfigPure cfg;
+  SpeedOrchRuntimePure rt;
+  portENTER_CRITICAL(&speedOrchMux);
+  cfg = speedOrchCfg;
+  rt = speedOrchRuntime;
+  portEXIT_CRITICAL(&speedOrchMux);
+
+  uint8_t apState = 0xFFu;
+  uint8_t fusedLimit = 0u;
+  bool dasFrom39b = false;
+  const bool dasFresh = speedOrchActiveDasPure(rt.sig, nowMs, apState, fusedLimit, dasFrom39b);
+  const bool diFresh = speedOrchSlotFreshPure(rt.sig.diState, nowMs, SPEED_ORCH_DI_STATE_FRESH_MS, 2u);
+  const bool idleFresh = rt.wheel.idleValid && (uint32_t)(nowMs - rt.wheel.idleMs) <= SPEED_ORCH_IDLE_FRESH_MS;
+  const bool gearFresh = speedOrchSlotFreshPure(rt.sig.diSys, nowMs, SPEED_ORCH_GEAR_FRESH_MS, 2u);
+  const bool fastFresh = speedOrchSlotFreshPure(rt.sig.diSpeed, nowMs, SPEED_ORCH_FAST_FRESH_MS, 2u) &&
+                         speedOrchSlotFreshPure(rt.sig.espStatus, nowMs, SPEED_ORCH_FAST_FRESH_MS, 2u) &&
+                         speedOrchSlotFreshPure(rt.sig.espB, nowMs, SPEED_ORCH_FAST_FRESH_MS, 2u) &&
+                         speedOrchSlotFreshPure(rt.sig.dasCtrl, nowMs, SPEED_ORCH_FAST_FRESH_MS, 2u);
+  const bool lvFresh = speedOrchSlotFreshPure(rt.sig.lvPower, nowMs, SPEED_ORCH_LV_FRESH_MS, 1u);
+  const uint8_t targetKph = dasFresh ? speedOrchTargetKphPure(cfg, fusedLimit) : 0u;
+
+  String json;
+  json.reserve(900);
+  JsonWriterArduino jw(json);
+  jw.boolean("enabled", cfg.enabled);
+  jw.boolean("nvsReadError", speedOrchNvsReadError);
+  jw.boolean("busReady", busReady);
+  jw.string("canA", canBusDetectRoleNamePure(canADetectedRole));
+  jw.string("canB", canBusDetectRoleNamePure(canBDetectedRole));
+  jw.string("txRoute", "Chassis CAN B · 0x3C2");
+  jw.u32("ruleCount", speedOrchRuleCountPure(cfg));
+  jw.boolean("blocked", rt.wheel.blocked);
+  jw.string("blockReason", speedOrchBlockReasonNamePure(rt.wheel.blockReason));
+  jw.string("gateReason", speedOrchGateReasonNamePure(rt.wheel.gateReason));
+  jw.boolean("dasFresh", dasFresh);
+  jw.string("dasSource", dasFresh ? (dasFrom39b ? "Party 0x39B" : "Chassis 0x399") : "NONE");
+  jw.u32("apState", dasFresh ? apState : 255u);
+  jw.boolean("fsdActive", dasFresh && apState == SPEED_ORCH_AP_ACTIVE_FSD);
+  jw.u32("fusedLimitKph", fusedLimit);
+  jw.u32("targetKph", targetKph);
+  jw.boolean("diFresh", diFresh);
+  jw.u32("cruiseState", diFresh ? rt.sig.cruiseState : 0u);
+  jw.boolean("speedUnitsKph", diFresh && rt.sig.speedUnitsKph);
+  jw.u32("cruiseHalf", diFresh ? rt.sig.digitalSpeedHalf : 0u);
+  jw.boolean("switchIdleFresh", idleFresh);
+  jw.u32("rx3c2", rt.wheel.rx3c2Count);
+  jw.boolean("gearFresh", gearFresh);
+  jw.u32("gear", gearFresh ? rt.sig.gear : 0u);
+  jw.boolean("fastFresh", fastFresh);
+  jw.boolean("lvFresh", lvFresh && rt.sig.driveActive);
+  jw.i32("pendingStep", rt.wheel.pending);
+  jw.i32("lastStep", rt.wheel.lastSentStep);
+  jw.u32("txAttempt", rt.wheel.txAttempt);
+  jw.u32("txOk", rt.wheel.txOk);
+  jw.u32("txFail", rt.wheel.txFail);
+  jw.u32("feedbackMatched", rt.wheel.feedbackMatched);
+  jw.u32("rx39bOk", rt.sig.das39b.rxOk);
+  jw.u32("rx286Ok", rt.sig.diState.rxOk);
+  jw.u32("rx118Ok", rt.sig.diSys.rxOk);
+  jw.u32("rx2b9Ok", rt.sig.dasCtrl.rxOk);
+  jw.u32("rx221Ok", rt.sig.lvPower.rxOk);
+  String offsetsArr;
+  offsetsArr.reserve(128);
+  offsetsArr += '[';
+  for (uint8_t i = 0; i < SPEED_ORCH_RULE_COUNT; ++i) {
+    if (i) offsetsArr += ',';
+    offsetsArr += String((int)cfg.offsets[i]);
+  }
+  offsetsArr += ']';
+  jw.raw("offsets", offsetsArr);
+  jw.finish();
+  return json;
+}
+
+
+// ═══════════════════════════════════════════════════════════════
 // OTA UPDATE
 // ═══════════════════════════════════════════════════════════════
 

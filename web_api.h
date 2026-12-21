@@ -2044,7 +2044,7 @@ static bool resetFirmwareSettingsPreserveProfile() {
   // alc293lab, r79lab, r79) stay listed so a reset also clears their leftovers.
   static const char *const clearNamespaces[] = {
     "nag", "summon", "lab3f8", "ulc", "alc293lab", "countrylab", "r79lab", "r79", "lanegraph",
-    "researchcap", "features", "labv3fd", "preheat"
+    "researchcap", "features", "labv3fd", "preheat", "spdorch"
   };
   bool ok = true;
   for (const char *ns : clearNamespaces) {
@@ -2724,6 +2724,61 @@ static void httpVisionControlStats() {
   server.send(200, "application/json", getVisionControlStatsJson());
 }
 
+static void httpSpeedOrchStats() {
+  server.send(200, "application/json", getSpeedOrchStatsJson());
+}
+
+static void httpSpeedOrchUpdate() {
+  const bool hasEnabled = server.hasArg("enabled");
+  const bool hasOffsets = server.hasArg("offsets");
+  if ((!hasEnabled && !hasOffsets) ||
+      server.args() != (int)hasEnabled + (int)hasOffsets) {
+    server.send(400, "application/json", "{\"error\":\"enabled-or-offsets-only\"}");
+    return;
+  }
+  SpeedOrchConfigPure cur;
+  portENTER_CRITICAL(&speedOrchMux);
+  cur = speedOrchCfg;
+  portEXIT_CRITICAL(&speedOrchMux);
+
+  bool enabled = cur.enabled;
+  if (hasEnabled) {
+    const String raw = server.arg("enabled");
+    if (raw != "0" && raw != "1" && raw != "false" && raw != "true") {
+      server.send(400, "application/json", "{\"error\":\"invalid-enabled\"}");
+      return;
+    }
+    enabled = httpBoolValue(raw, HttpBoolPolicy::LegacyOneTrue);
+  }
+  int8_t offsets[SPEED_ORCH_RULE_COUNT];
+  memcpy(offsets, cur.offsets, sizeof(offsets));
+  if (hasOffsets) {
+    const String raw = server.arg("offsets");
+    const char *p = raw.c_str();
+    for (uint8_t i = 0; i < SPEED_ORCH_RULE_COUNT; ++i) {
+      char *end = nullptr;
+      const long v = strtol(p, &end, 10);
+      if (end == p || v < -30 || v > 127 ||
+          *end != (i + 1u < SPEED_ORCH_RULE_COUNT ? ',' : '\0')) {
+        server.send(400, "application/json", "{\"error\":\"invalid-offsets\"}");
+        return;
+      }
+      const uint8_t limitKph = (uint8_t)((i + 1u) * 5u);
+      if (!speedOrchOffsetValidPure(limitKph, (int8_t)v)) {
+        server.send(400, "application/json", "{\"error\":\"invalid-offset-range\"}");
+        return;
+      }
+      offsets[i] = (int8_t)v;
+      p = end + 1;
+    }
+  }
+  if (!speedOrchApplySettings(enabled, offsets)) {
+    server.send(503, "application/json", "{\"error\":\"save-failed\"}");
+    return;
+  }
+  server.send(200, "application/json", getSpeedOrchStatsJson());
+}
+
 static void httpVisionControlUpdate() {
   if (!visionControlSupported()) {
     server.send(409, "application/json", "{\"error\":\"unsupported-profile\"}"); return;
@@ -3279,6 +3334,8 @@ static void webTask(void *arg) {
     server.on("/api/nag/h-profile/reset", HTTP_POST, httpNagHumanProfileReset);
     server.on("/api/vision-control/stats", HTTP_GET, httpVisionControlStats);
     server.on("/api/vision-control/update", HTTP_POST, httpVisionControlUpdate);
+    server.on("/api/speed-orch/stats", HTTP_GET, httpSpeedOrchStats);
+    server.on("/api/speed-orch/update", HTTP_POST, httpSpeedOrchUpdate);
     server.on("/api/lab/vision-control/stats", HTTP_GET, httpVisionControlStats);
     server.on("/api/lab/vision-control/update", HTTP_POST, httpVisionControlUpdate);
     server.on("/api/country/stats", HTTP_GET, httpCountryOverrideStats);
