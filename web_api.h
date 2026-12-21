@@ -2756,6 +2756,12 @@ static void httpSpeedOrchUpdate() {
     const String raw = server.arg("offsets");
     const char *p = raw.c_str();
     for (uint8_t i = 0; i < SPEED_ORCH_RULE_COUNT; ++i) {
+      // Strict: optional '-' then digits only (strtol alone would accept ' ' and '+').
+      const char *digits = (*p == '-') ? p + 1 : p;
+      if (*digits < '0' || *digits > '9') {
+        server.send(400, "application/json", "{\"error\":\"invalid-offsets\"}");
+        return;
+      }
       char *end = nullptr;
       const long v = strtol(p, &end, 10);
       if (end == p || v < -30 || v > 127 ||
@@ -2772,7 +2778,16 @@ static void httpSpeedOrchUpdate() {
       p = end + 1;
     }
   }
-  if (!speedOrchApplySettings(enabled, offsets)) {
+  const uint8_t applied = speedOrchApplySettings(enabled, offsets);
+  if (applied == SPEED_ORCH_APPLY_INVALID) {
+    server.send(400, "application/json", "{\"error\":\"invalid-offset-range\"}");
+    return;
+  }
+  if (applied == SPEED_ORCH_APPLY_LOCKED_DRIVING) {
+    server.send(409, "application/json", "{\"error\":\"locked-driving\"}");
+    return;
+  }
+  if (applied != SPEED_ORCH_APPLY_OK) {
     server.send(503, "application/json", "{\"error\":\"save-failed\"}");
     return;
   }
@@ -3365,6 +3380,7 @@ static void webTask(void *arg) {
 
   for (;;) {
     server.handleClient();
+    speedOrchPersistTick();
     webBeat++;
     vTaskDelay(1);
   }

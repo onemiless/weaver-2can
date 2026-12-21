@@ -1145,13 +1145,24 @@ async function updateVisionControlLab(key='disabled'){
 }
 $('visionControlDisableToggle').onchange=()=>updateVisionControlLab('disabled');$('visionControlBus').onchange=()=>updateVisionControlLab('bus');
 
-let speedOrchSaved=null,speedOrchDraft=null,speedOrchDirty=false,speedOrchSaving=false,speedOrchEpoch=0;
+let speedOrchSaved=null,speedOrchDraft=null,speedOrchDirty=false,speedOrchSaving=false,speedOrchReloading=false,speedOrchLoaded=false,speedOrchEpoch=0,speedOrchEditEpoch=0,speedOrchRulesKey=null;
 function speedOrchOffsetsToList(arr){const out=[];if(Array.isArray(arr)&&arr.length===29){for(let i=0;i<29;i++){const v=Number(arr[i]);if(Number.isInteger(v)&&v!==127)out.push({limit:(i+1)*5,offset:v})}}return out}
 function speedOrchListToOffsets(list){const out=Array(29).fill(127);for(const r of list){const idx=r.limit/5-1;if(idx>=0&&idx<29)out[idx]=r.offset}return out}
-function renderSpeedOrchRules(){
+function speedOrchBusy(){return !speedOrchLoaded||speedOrchSaving||speedOrchReloading}
+function speedOrchApplyBusy(){
+  const busy=speedOrchBusy();
+  for(const id of ['speedOrchToggle','speedOrchAddRule','speedOrchSave','speedOrchReload','speedOrchClear'])if($(id))$(id).disabled=busy;
+  const wrap=$('speedOrchRulesWrap');if(wrap)wrap.querySelectorAll('select,button').forEach(el=>{el.disabled=busy});
+}
+function speedOrchEdited(){speedOrchEditEpoch++;speedOrchDirty=true;$('speedOrchSaveState').textContent='修改未保存';renderSpeedOrchRules(true)}
+// fromPoll: never rebuild under the user's focus or when the rules did not change.
+function renderSpeedOrchRules(force=false){
   const wrap=$('speedOrchRulesWrap');if(!wrap||!speedOrchDraft)return;
   const list=speedOrchDraft.rules;
   $('speedOrchRuleSummary').textContent=list.length+' 条规则'+(speedOrchDirty?' · 未保存':'');
+  const key=JSON.stringify(list);
+  if(!force&&(key===speedOrchRulesKey||wrap.contains(document.activeElement))){speedOrchApplyBusy();return}
+  speedOrchRulesKey=key;
   if(!list.length){wrap.innerHTML='<div class="empty">暂无规则 · 点击“添加档位”配置</div>';return}
   wrap.innerHTML=list.map((r,idx)=>{
     const t=r.limit+r.offset,sign=r.offset>0?'+':'';
@@ -1168,82 +1179,105 @@ function renderSpeedOrchRules(){
       +'<button class="textbtn" type="button" data-so-del="'+idx+'">删除</button>'
       +'</div>';
   }).join('');
-  wrap.querySelectorAll('[data-so-limit]').forEach(sel=>{sel.onchange=()=>{
+  wrap.querySelectorAll('[data-so-limit]').forEach(sel=>{window.bindMobileSelect?.(sel);sel.onchange=()=>{
+    if(speedOrchBusy())return;
     const i=Number(sel.dataset.soLimit),nl=Number(sel.value);
-    if(speedOrchDraft.rules.some((x,j)=>j!==i&&x.limit===nl)){$('speedOrchSaveState').textContent='该限速档位已存在';renderSpeedOrchRules();return}
+    if(speedOrchDraft.rules.some((x,j)=>j!==i&&x.limit===nl)){$('speedOrchSaveState').textContent='该限速档位已存在';renderSpeedOrchRules(true);return}
     const r=speedOrchDraft.rules[i];r.limit=nl;
     const minOff=Math.max(-30,5-nl),maxOff=Math.min(30,145-nl);
     r.offset=Math.max(minOff,Math.min(maxOff,r.offset));
     speedOrchDraft.rules.sort((a,b)=>a.limit-b.limit);
-    speedOrchDirty=true;renderSpeedOrchRules();
+    speedOrchEdited();
   }});
   wrap.querySelectorAll('[data-so-dec]').forEach(btn=>{btn.onclick=()=>{
+    if(speedOrchBusy())return;
     const r=speedOrchDraft.rules[Number(btn.dataset.soDec)];
-    const nv=r.offset-5;if(nv>=-30&&r.limit+nv>=5){r.offset=nv;speedOrchDirty=true;renderSpeedOrchRules()}
+    const nv=r.offset-5;if(nv>=-30&&r.limit+nv>=5){r.offset=nv;speedOrchEdited()}
   }});
   wrap.querySelectorAll('[data-so-inc]').forEach(btn=>{btn.onclick=()=>{
+    if(speedOrchBusy())return;
     const r=speedOrchDraft.rules[Number(btn.dataset.soInc)];
-    const nv=r.offset+5;if(nv<=30&&r.limit+nv<=145){r.offset=nv;speedOrchDirty=true;renderSpeedOrchRules()}
+    const nv=r.offset+5;if(nv<=30&&r.limit+nv<=145){r.offset=nv;speedOrchEdited()}
   }});
   wrap.querySelectorAll('[data-so-del]').forEach(btn=>{btn.onclick=()=>{
-    speedOrchDraft.rules.splice(Number(btn.dataset.soDel),1);speedOrchDirty=true;renderSpeedOrchRules();
+    if(speedOrchBusy())return;
+    speedOrchDraft.rules.splice(Number(btn.dataset.soDel),1);speedOrchEdited();
   }});
+  speedOrchApplyBusy();
+}
+function speedOrchStatusText(s){
+  if(!s)return'正在读取设置…';
+  if(s.nvsReadError)return'NVS 读取异常 · 仅内存默认值';
+  if(s.nvsCorrupt)return'NVS 配置损坏 · 已使用默认值（保存可覆盖）';
+  if(s.persistPending)return'已在内存中关闭 · 停车后写入 NVS';
+  return s.drivingLocked?'设置已同步 · 行驶中仅允许关闭':'设置已同步';
 }
 function renderSpeedOrch(s){
-  if(!s)return;
+  if(!s){speedOrchApplyBusy();return}
   const en=s.enabled===true;
   if($('speedOrchRowState'))$('speedOrchRowState').textContent=en?(s.blocked?'暂停':'ON · '+(s.ruleCount||0)):'OFF';
   if(!speedOrchDirty&&!speedOrchSaving){
     speedOrchDraft={enabled:en,rules:speedOrchOffsetsToList(s.offsets)};
     if($('speedOrchToggle'))$('speedOrchToggle').checked=en;
-    renderSpeedOrchRules();
   }
-  if($('speedOrchToggle'))$('speedOrchToggle').disabled=speedOrchSaving;
-  if($('speedOrchSave'))$('speedOrchSave').disabled=speedOrchSaving;
+  renderSpeedOrchRules(false);
+  speedOrchApplyBusy();
   if($('speedOrchGate'))$('speedOrchGate').textContent=(s.gateReason||'—')+(s.blocked?' ('+(s.blockReason||'BLOCKED')+')':'');
   if($('speedOrchTarget'))$('speedOrchTarget').textContent=(s.fusedLimitKph?s.fusedLimitKph+' km/h':'—')+' → '+(s.targetKph?s.targetKph+' km/h':'—');
   if($('speedOrchCruise'))$('speedOrchCruise').textContent=s.diFresh?((s.cruiseHalf/2).toFixed(1)+(s.speedUnitsKph?' km/h':' mph')+' · st='+s.cruiseState):'—';
   if($('speedOrchTx'))$('speedOrchTx').textContent=(s.txOk||0)+' / '+(s.txFail||0)+' / '+(s.feedbackMatched||0);
   if($('speedOrchRoute'))$('speedOrchRoute').textContent=(s.canA||'?')+' + '+(s.canB||'?')+(s.busReady?' (就绪)':' (未就绪)')+' · '+(s.txRoute||'0x3C2');
-  if($('speedOrchDas'))$('speedOrchDas').textContent=(s.dasSource||'NONE')+' · '+(s.fsdActive?'ACTIVE_FSD(6)':'ap='+s.apState);
+  if($('speedOrchDas'))$('speedOrchDas').textContent=(s.dasConflict?'0x39B/0x399 冲突':(s.dasSource||'NONE'))+' · '+(s.fsdActive?'ACTIVE_FSD(6)':'ap='+s.apState);
   if($('speedOrchSwitch'))$('speedOrchSwitch').textContent=(s.switchIdleFresh?'IDLE 就绪':'未就绪')+' · RX '+(s.rx3c2||0);
-  if($('speedOrchSafety'))$('speedOrchSafety').textContent=(s.diFresh?'286✓':'286✗')+' '+(s.gearFresh&&s.gear===4?'D✓':'D✗')+' '+(s.fastFresh?'安全✓':'安全✗')+' '+(s.lvFresh?'LV✓':'LV✗');
+  if($('speedOrchSafety'))$('speedOrchSafety').textContent=(s.diFresh?'286✓':'286✗')+' '+(s.gearFresh&&s.gear===4?'D✓':'D✗')+' '+(s.fastFresh?'安全✓':'安全✗')+' '+(s.steeringFresh?'转向✓':'转向✗')+' '+(s.lvFresh?'LV✓':'LV✗');
   if($('speedOrchStep'))$('speedOrchStep').textContent=(s.pendingStep||0)+' / '+(s.lastStep||0)+' / '+(s.blockReason||'NONE');
 }
 async function fetchSpeedOrch(forceReload=false){
-  const epoch=speedOrchEpoch;
+  if(forceReload&&speedOrchBusy())return;
+  const epoch=speedOrchEpoch,editEpoch=speedOrchEditEpoch;
+  if(forceReload){speedOrchReloading=true;speedOrchApplyBusy()}
   try{
     const s=await jget('/api/speed-orch/stats');
     if(epoch!==speedOrchEpoch||speedOrchSaving)return;
-    speedOrchSaved=s;
-    if(forceReload)speedOrchDirty=false;
+    speedOrchSaved=s;speedOrchLoaded=true;
+    // An edit made while the reload was in flight wins over the reloaded settings.
+    if(forceReload&&editEpoch===speedOrchEditEpoch){speedOrchDirty=false;speedOrchRulesKey=null}
+    if(forceReload)speedOrchReloading=false;
     renderSpeedOrch(s);
-    if(!speedOrchDirty)$('speedOrchSaveState').textContent=s.nvsReadError?'NVS 读取异常 · 仅内存默认值':'设置已同步';
+    if(!speedOrchDirty)$('speedOrchSaveState').textContent=speedOrchStatusText(s);
   }catch(e){if(!speedOrchSaved&&$('speedOrchSaveState'))$('speedOrchSaveState').textContent='读取失败 · 重试中'}
+  finally{if(forceReload&&speedOrchReloading){speedOrchReloading=false;speedOrchApplyBusy()}}
 }
 async function saveSpeedOrch(){
-  if(speedOrchSaving||!speedOrchDraft)return;
-  speedOrchSaving=true;speedOrchEpoch++;$('speedOrchSaveState').textContent='保存中…';renderSpeedOrch(speedOrchSaved);
+  if(speedOrchBusy()||!speedOrchDraft)return;
+  speedOrchSaving=true;speedOrchEpoch++;$('speedOrchSaveState').textContent='保存中…';speedOrchApplyBusy();
+  const editEpoch=speedOrchEditEpoch;
   const offsets=speedOrchListToOffsets(speedOrchDraft.rules).join(',');
+  let msg='已保存';
   try{
     speedOrchSaved=await featurePostJson('/api/speed-orch/update?enabled='+(speedOrchDraft.enabled?1:0)+'&offsets='+encodeURIComponent(offsets));
-    speedOrchDirty=false;$('speedOrchSaveState').textContent='已保存';
+    if(editEpoch===speedOrchEditEpoch){speedOrchDirty=false;speedOrchRulesKey=null}
+    if(speedOrchSaved.persistPending)msg='已在内存中关闭 · 停车后写入 NVS';
   }catch(e){
     try{speedOrchSaved=await jget('/api/speed-orch/stats')}catch(x){}
-    $('speedOrchSaveState').textContent='保存失败 · 已恢复原设置';
-  }finally{speedOrchSaving=false;speedOrchEpoch++;renderSpeedOrch(speedOrchSaved)}
+    if(editEpoch===speedOrchEditEpoch){speedOrchDirty=false;speedOrchRulesKey=null}
+    msg=e&&e.message==='locked-driving'?'行驶中禁止开启或修改规则 · 仅允许关闭（已恢复原设置）':'保存失败 · 已恢复原设置';
+  }finally{speedOrchSaving=false;speedOrchEpoch++;renderSpeedOrch(speedOrchSaved);$('speedOrchSaveState').textContent=msg}
 }
-if($('speedOrchToggle'))$('speedOrchToggle').onchange=()=>{if(!speedOrchDraft)speedOrchDraft={enabled:false,rules:[]};speedOrchDraft.enabled=$('speedOrchToggle').checked;speedOrchDirty=true;$('speedOrchSaveState').textContent='修改未保存';renderSpeedOrchRules()};
+function speedOrchEnsureDraft(){if(!speedOrchDraft)speedOrchDraft={enabled:false,rules:[]}}
+if($('speedOrchToggle'))$('speedOrchToggle').onchange=()=>{if(speedOrchBusy())return;speedOrchEnsureDraft();speedOrchDraft.enabled=$('speedOrchToggle').checked;speedOrchEdited()};
 if($('speedOrchAddRule'))$('speedOrchAddRule').onclick=()=>{
-  if(!speedOrchDraft)speedOrchDraft={enabled:false,rules:[]};
+  if(speedOrchBusy())return;
+  speedOrchEnsureDraft();
   const used=new Set(speedOrchDraft.rules.map(r=>r.limit));
   const order=[30,...Array.from({length:29},(_,i)=>5*(i+1))];
-  for(const l of order){if(!used.has(l)){speedOrchDraft.rules.push({limit:l,offset:0});speedOrchDraft.rules.sort((a,b)=>a.limit-b.limit);speedOrchDirty=true;$('speedOrchSaveState').textContent='修改未保存';renderSpeedOrchRules();return}}
+  for(const l of order){if(!used.has(l)){speedOrchDraft.rules.push({limit:l,offset:0});speedOrchDraft.rules.sort((a,b)=>a.limit-b.limit);speedOrchEdited();return}}
   $('speedOrchSaveState').textContent='已添加所有限速档位';
 };
 if($('speedOrchSave'))$('speedOrchSave').onclick=saveSpeedOrch;
 if($('speedOrchReload'))$('speedOrchReload').onclick=()=>fetchSpeedOrch(true);
-if($('speedOrchClear'))$('speedOrchClear').onclick=()=>{if(!speedOrchDraft)speedOrchDraft={enabled:false,rules:[]};speedOrchDraft.rules=[];speedOrchDirty=true;$('speedOrchSaveState').textContent='修改未保存';renderSpeedOrchRules()};
+if($('speedOrchClear'))$('speedOrchClear').onclick=()=>{if(speedOrchBusy())return;speedOrchEnsureDraft();speedOrchDraft.rules=[];speedOrchEdited()};
+speedOrchApplyBusy();
 
 function markHumanPeakDirty(){humanPeakEdit.dirty=true;humanPeakEdit.epoch++;renderHumanPeakEdit()}
 function renderHumanPeakEdit(){
@@ -1906,7 +1940,10 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     const selected=list.querySelector('[aria-selected="true"]')||list.firstElementChild;
     selected.focus({preventScroll:true});selected.scrollIntoView({block:'nearest'});
   }
-  document.querySelectorAll('select').forEach(select=>{
+  // Rendered-later selects (e.g. #speedOrchRulesWrap) bind through window.bindMobileSelect.
+  function bindMobileSelect(select){
+    if(select.dataset.sheetBound)return;
+    select.dataset.sheetBound='1';
     const suppress=event=>{if(select.disabled)return false;event.preventDefault();event.stopPropagation();return true};
     const activate=event=>{if(suppress(event))openSelectSheet(select)};
     // Opening on pointerdown lets the same touch's click hit the new backdrop.
@@ -1936,7 +1973,9 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     }
     select.addEventListener('click',activate,{passive:false});
     select.addEventListener('keydown',event=>{if([' ','Enter','ArrowDown','ArrowUp'].includes(event.key))activate(event)});
-  });
+  }
+  window.bindMobileSelect=bindMobileSelect;
+  document.querySelectorAll('select').forEach(bindMobileSelect);
   sheet.addEventListener('keydown',event=>{
     if(event.key==='Escape'){event.preventDefault();closeSelectSheet();return}
     const choices=[...list.querySelectorAll('.selectChoice')],index=choices.indexOf(document.activeElement);
