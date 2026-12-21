@@ -1401,7 +1401,7 @@ static void countryOverrideCfgLoad() {
 
 
 // ═══════════════════════════════════════════════════════════════
-// SPEED ORCHESTRATION (fsd-hybrid m3.3.4 parity on Party A + Chassis B)
+// SPEED ORCHESTRATION (practical Party A + Chassis B profile)
 // ═══════════════════════════════════════════════════════════════
 
 static SpeedOrchConfigPure speedOrchCfg = {false, {
@@ -1413,8 +1413,6 @@ static SpeedOrchRuntimePure speedOrchRuntime = {};
 static volatile bool speedOrchNvsReadError = false;
 // Key cfg1 exists but has a bad length, version, enabled flag or offsets.
 static volatile bool speedOrchNvsCorrupt = false;
-// RAM config differs from NVS: a disable applied while driving waits for a safe flash write.
-static volatile bool speedOrchPersistPending = false;
 
 struct SpeedOrchNvsBlob {
   uint8_t version;
@@ -1426,7 +1424,6 @@ struct SpeedOrchNvsBlob {
 static constexpr const char *SPEED_ORCH_NVS_NAMESPACE = "spdorch";
 static constexpr const char *SPEED_ORCH_NVS_KEY = "cfg1";
 static constexpr uint8_t SPEED_ORCH_NVS_VERSION = 1u;
-static constexpr uint32_t SPEED_ORCH_PERSIST_RETRY_MS = 1000u;
 
 static void speedOrchCfgLoad() {
   SpeedOrchConfigPure loaded;
@@ -1455,10 +1452,8 @@ static void speedOrchCfgLoad() {
     readOk = p.ok();
     p.end();
   }
-  // A read error is reported separately; only a readable bad blob counts as corrupt.
   speedOrchNvsReadError = !readOk;
   speedOrchNvsCorrupt = readOk && corrupt;
-  speedOrchPersistPending = false;
   portENTER_CRITICAL(&speedOrchMux);
   speedOrchCfg = loaded;
   speedOrchRuntimeResetPure(speedOrchRuntime, false);
@@ -1481,20 +1476,10 @@ static bool speedOrchWriteNvs(const SpeedOrchConfigPure &cfg) {
   return true;
 }
 
-static bool speedOrchConfigChangeAllowedNow() {
-  portENTER_CRITICAL(&speedOrchMux);
-  const uint32_t nowMs = (uint32_t)millis();
-  const bool allowed = speedOrchConfigChangeAllowedPure(speedOrchRuntime.sig, nowMs);
-  portEXIT_CRITICAL(&speedOrchMux);
-  return allowed;
-}
-
-// Publish the config before advancing the cancellation generation: canTaskTwai either
-// captured the old generation (its TX is then refused) or already sees the new config.
 static void speedOrchPublishCfg(const SpeedOrchConfigPure &next) {
   portENTER_CRITICAL(&speedOrchMux);
   speedOrchCfg = next;
-  speedOrchWheelSoftResetPure(speedOrchRuntime.wheel);
+  speedOrchWheelConfigUpdatedPure(speedOrchRuntime.wheel, next.enabled);
   portEXIT_CRITICAL(&speedOrchMux);
   canTxCancellationGenerationAdvance(&speedOrchGeneration);
 }
@@ -1510,43 +1495,25 @@ static uint8_t speedOrchApplySettings(bool enabled,
   portENTER_CRITICAL(&speedOrchMux);
   cur = speedOrchCfg;
   portEXIT_CRITICAL(&speedOrchMux);
-  const bool offsetsChanged = memcmp(cur.offsets, next.offsets, sizeof(next.offsets)) != 0;
-  const bool enabling = next.enabled && !cur.enabled;
-  if (!offsetsChanged && next.enabled == cur.enabled) return SPEED_ORCH_APPLY_OK;
+  const bool changed = (next.enabled != cur.enabled) ||
+      (memcmp(cur.offsets, next.offsets, sizeof(next.offsets)) != 0);
+  if (!changed && !speedOrchNvsCorrupt) return SPEED_ORCH_APPLY_OK;
 
-  // fsd-hybrid hybrid_bridge.h ASSIST_COMMIT parity: enabling or editing the profile
-  // requires parked/maintenance evidence; disabling is always allowed.
-  const bool allowed = speedOrchConfigChangeAllowedNow();
-  if ((enabling || offsetsChanged) && !allowed) return SPEED_ORCH_APPLY_LOCKED_DRIVING;
-  if (!allowed) {
-    // Disable in motion: take effect in RAM now; never stall CAN with a flash write.
-    speedOrchPublishCfg(next);
-    speedOrchPersistPending = true;
-    return SPEED_ORCH_APPLY_OK;
-  }
   if (!speedOrchWriteNvs(next)) return SPEED_ORCH_APPLY_SAVE_FAILED;
-  speedOrchPersistPending = false;
   speedOrchPublishCfg(next);
   return SPEED_ORCH_APPLY_OK;
 }
 
-// Web task: flush a deferred disable once the car is parked/maintenance-safe.
-static void speedOrchPersistTick() {
-  static uint32_t lastTryMs = 0u;
-  if (!speedOrchPersistPending) return;
-  const uint32_t nowMs = (uint32_t)millis();
-  if ((uint32_t)(nowMs - lastTryMs) < SPEED_ORCH_PERSIST_RETRY_MS) return;
-  lastTryMs = nowMs;
-  if (!speedOrchConfigChangeAllowedNow()) return;
-  SpeedOrchConfigPure cur;
+static void speedOrchResume() {
   portENTER_CRITICAL(&speedOrchMux);
-  cur = speedOrchCfg;
+  const uint32_t nowMs = (uint32_t)millis();
+  speedOrchResumePure(speedOrchRuntime.wheel, nowMs, true, false);
   portEXIT_CRITICAL(&speedOrchMux);
-  if (speedOrchWriteNvs(cur)) speedOrchPersistPending = false;
+  canTxCancellationGenerationAdvance(&speedOrchGeneration);
 }
 
 static void speedOrchInvalidateCanState() {
-  // Keeps blocked / blockReason / observedHalf: recovery must not unlock.
+  // Keeps active locks; latches FEEDBACK_TIMEOUT if a step was still pending readback.
   portENTER_CRITICAL(&speedOrchMux);
   speedOrchRuntimeInvalidatePure(speedOrchRuntime);
   portEXIT_CRITICAL(&speedOrchMux);
@@ -1554,7 +1521,7 @@ static void speedOrchInvalidateCanState() {
 }
 
 static void speedOrchObservePartyCanA(uint16_t id, uint8_t dlc, const uint8_t *data) {
-  if (!data) return;
+  if (!data || dlc != 8u) return;
   switch (id) {
     case 0x39Bu:
     case 0x286u:
@@ -1563,16 +1530,13 @@ static void speedOrchObservePartyCanA(uint16_t id, uint8_t dlc, const uint8_t *d
     case 0x145u:
     case 0x155u:
     case 0x2B9u:
-    case 0x221u:
-    case 0x370u:
-    case 0x488u:
       break;
     default:
       return;
   }
   portENTER_CRITICAL(&speedOrchMux);
   const uint32_t nowMs = (uint32_t)millis();
-  speedOrchObservePartyFramePure(speedOrchRuntime, id, dlc, data, nowMs);
+  speedOrchObservePartyFramePure(speedOrchRuntime, id, dlc, data, nowMs, speedOrchCfg.enabled);
   portEXIT_CRITICAL(&speedOrchMux);
 }
 
@@ -1585,47 +1549,57 @@ static void speedOrchObserveChassisCanB(uint16_t id, uint8_t dlc, const uint8_t 
   portEXIT_CRITICAL(&speedOrchMux);
 }
 
-static void speedOrchServiceTwai() {
-  const bool busReady = canBusModeHReadyPure(canAControlRole, canBDetectedRole);
-  const uint32_t generation = canTxCancellationGenerationSnapshot(&speedOrchGeneration);
-  const uint32_t txEpoch = canTxEpochSnapshot();
+static bool speedOrchPrepareUnderBarrier(twai_message_t *msg, void *arg) {
+  const bool busReady = *static_cast<const bool *>(arg);
   uint8_t payload[8] = {};
   bool shouldTx = false;
-
   portENTER_CRITICAL(&speedOrchMux);
   const uint32_t nowMs = (uint32_t)millis();
   shouldTx = speedOrchStepPure(speedOrchRuntime, speedOrchCfg, busReady, nowMs, payload);
   portEXIT_CRITICAL(&speedOrchMux);
-  if (!shouldTx) return;
+  if (!shouldTx) return false;
+  msg->identifier = 0x3C2u;
+  msg->data_length_code = 8u;
+  msg->flags = 0;
+  memcpy(msg->data, payload, 8u);
+  return true;
+}
 
-  twai_message_t out = {};
-  out.identifier = 0x3C2u;
-  out.data_length_code = 8u;
-  out.flags = 0;
-  memcpy(out.data, payload, 8u);
-
-  esp_err_t err = ESP_ERR_INVALID_STATE;
-  if (twaiNonSummonAdmissionOpen()) {
-    err = canTxTwaiTransmitWithMaskTaggedGuarded(
-        &out, txEpoch, CAN_TX_FRESH_BOTH, CAN_TX_TRACE_SOURCE_DEFAULT,
-        &speedOrchGeneration, generation);
+static void speedOrchServiceTwai() {
+  const bool busReady = canBusModeHReadyPure(canAControlRole, canBDetectedRole);
+  if (!twaiNonSummonAdmissionOpen()) {
+    // Still advance timeout/gate state without taking the TX barrier when Summon sheds TX.
+    portENTER_CRITICAL(&speedOrchMux);
+    const uint32_t nowMs = (uint32_t)millis();
+    if (speedOrchRuntime.wheel.pending != 0 &&
+        (uint32_t)(nowMs - speedOrchRuntime.wheel.sinceMs) >= SPEED_ORCH_FEEDBACK_TIMEOUT_MS) {
+      speedOrchRuntime.wheel.blocked = true;
+      speedOrchRuntime.wheel.blockReason = SPEED_ORCH_BLOCK_FEEDBACK_TIMEOUT;
+      speedOrchRuntime.wheel.pausedLimitKph = 0u;
+      speedOrchRuntime.wheel.pending = 0;
+    }
+    portEXIT_CRITICAL(&speedOrchMux);
+    return;
   }
+
+  const uint32_t generation = canTxCancellationGenerationSnapshot(&speedOrchGeneration);
+  const uint32_t txEpoch = canTxEpochSnapshot();
+  twai_message_t out = {};
+  bool driverAttempted = false;
+  bool busReadyArg = busReady;
+  const esp_err_t err = canTxTwaiTransmitWithMaskValidated(
+      &out, txEpoch, CAN_TX_FRESH_BOTH, CAN_TX_TRACE_SOURCE_DEFAULT,
+      &speedOrchGeneration, generation,
+      speedOrchPrepareUnderBarrier, &busReadyArg, &driverAttempted);
+
+  if (!driverAttempted) return;
   const bool ok = (err == ESP_OK);
   researchCaptureObserveTxVh(0x3C2u, 8u, out.data, ok);
-  // ESP_ERR_TIMEOUT = barrier contention (or driver queue full), ESP_ERR_INVALID_STATE =
-  // admin hold / generation cancel / epoch / driver not running: the frame never reached
-  // the bus, so just drop it. Any other error is a real transmit failure.
-  const uint8_t result = ok ? SPEED_ORCH_TX_OK
-      : (err == ESP_ERR_TIMEOUT || err == ESP_ERR_INVALID_STATE) ? SPEED_ORCH_TX_NOT_ADMITTED
-      : SPEED_ORCH_TX_FAILED;
-
   portENTER_CRITICAL(&speedOrchMux);
-  const uint32_t doneMs = (uint32_t)millis();
-  if (canTxCancellationGenerationSnapshot(&speedOrchGeneration) != generation) {
-    // Config/recovery cancelled this decision: discard the stale completion.
-    speedOrchRuntime.wheel.inFlight = 0;
-  } else {
-    speedOrchRecordTxResultPure(speedOrchRuntime, result, doneMs);
+  if (ok) {
+    speedOrchRecordTxOkPure(speedOrchRuntime);
+  } else if (canTxCancellationGenerationSnapshot(&speedOrchGeneration) == generation) {
+    speedOrchRollbackTxFailPure(speedOrchRuntime);
   }
   portEXIT_CRITICAL(&speedOrchMux);
 }
@@ -1643,44 +1617,35 @@ static String getSpeedOrchStatsJson() {
   uint8_t apState = 0xFFu;
   uint8_t fusedLimit = 0u;
   bool dasFrom39b = false;
-  const uint8_t dasGate = speedOrchActiveDasPure(rt.sig, nowMs, apState, fusedLimit, dasFrom39b);
-  const bool dasFresh = dasGate == SPEED_ORCH_GATE_READY;
-  const bool diFresh = speedOrchSlotFreshPure(rt.sig.diState, nowMs, SPEED_ORCH_DI_STATE_FRESH_MS,
-                                              SPEED_ORCH_MIN_SAMPLES_DI_STATE);
+  const bool dasFresh = speedOrchActiveDasPure(rt.sig, nowMs, apState, fusedLimit, dasFrom39b);
+  const bool diFresh = speedOrchSlotFreshPure(rt.sig.diState, nowMs, SPEED_ORCH_DI_STATE_FRESH_MS);
   const bool idleFresh = rt.wheel.idleValid && (uint32_t)(nowMs - rt.wheel.idleMs) <= SPEED_ORCH_IDLE_FRESH_MS;
-  const bool gearFresh = speedOrchSlotFreshPure(rt.sig.diSys, nowMs, SPEED_ORCH_FAST_FRESH_MS,
-                                                SPEED_ORCH_MIN_SAMPLES_FAST);
+  const bool gearFresh = speedOrchSlotFreshPure(rt.sig.diSys, nowMs, SPEED_ORCH_FAST_FRESH_MS);
   const bool fastFresh =
-      speedOrchSlotFreshPure(rt.sig.diSpeed, nowMs, SPEED_ORCH_FAST_FRESH_MS, SPEED_ORCH_MIN_SAMPLES_FAST) &&
-      speedOrchSlotFreshPure(rt.sig.espStatus, nowMs, SPEED_ORCH_FAST_FRESH_MS, SPEED_ORCH_MIN_SAMPLES_FAST) &&
-      speedOrchSlotFreshPure(rt.sig.espB, nowMs, SPEED_ORCH_FAST_FRESH_MS, SPEED_ORCH_MIN_SAMPLES_FAST) &&
-      speedOrchSlotFreshPure(rt.sig.dasCtrl, nowMs, SPEED_ORCH_DAS_CTRL_FRESH_MS, SPEED_ORCH_MIN_SAMPLES_DAS_CTRL);
-  const bool steeringFresh =
-      speedOrchSlotFreshPure(rt.sig.epas, nowMs, SPEED_ORCH_FAST_FRESH_MS, SPEED_ORCH_MIN_SAMPLES_FAST) &&
-      speedOrchSlotFreshPure(rt.sig.dasSteer, nowMs, SPEED_ORCH_FAST_FRESH_MS, SPEED_ORCH_MIN_SAMPLES_FAST);
-  const bool lvFresh = speedOrchSlotFreshPure(rt.sig.lvPower, nowMs, SPEED_ORCH_LV_FRESH_MS,
-                                              SPEED_ORCH_MIN_SAMPLES_LV);
-  const bool drivingLocked = !speedOrchConfigChangeAllowedPure(rt.sig, nowMs);
+      speedOrchSlotFreshPure(rt.sig.diSpeed, nowMs, SPEED_ORCH_FAST_FRESH_MS) &&
+      speedOrchSlotFreshPure(rt.sig.espStatus, nowMs, SPEED_ORCH_FAST_FRESH_MS) &&
+      speedOrchSlotFreshPure(rt.sig.espB, nowMs, SPEED_ORCH_FAST_FRESH_MS) &&
+      speedOrchSlotFreshPure(rt.sig.dasCtrl, nowMs, SPEED_ORCH_FAST_FRESH_MS);
   const uint8_t targetKph = dasFresh ? speedOrchTargetKphPure(cfg, fusedLimit) : 0u;
+  const bool driverPaused = rt.wheel.blocked && speedOrchIsDriverPausePure(rt.wheel.blockReason);
 
   String json;
-  json.reserve(1000);
+  json.reserve(960);
   JsonWriterArduino jw(json);
   jw.boolean("enabled", cfg.enabled);
   jw.boolean("nvsReadError", speedOrchNvsReadError);
   jw.boolean("nvsCorrupt", speedOrchNvsCorrupt);
-  jw.boolean("persistPending", speedOrchPersistPending);
-  jw.boolean("drivingLocked", drivingLocked);
   jw.boolean("busReady", busReady);
   jw.string("canA", canBusDetectRoleNamePure(canADetectedRole));
   jw.string("canB", canBusDetectRoleNamePure(canBDetectedRole));
   jw.string("txRoute", "Chassis CAN B · 0x3C2");
   jw.u32("ruleCount", speedOrchRuleCountPure(cfg));
   jw.boolean("blocked", rt.wheel.blocked);
+  jw.boolean("driverPaused", driverPaused);
+  jw.u32("pausedLimitKph", rt.wheel.pausedLimitKph);
   jw.string("blockReason", speedOrchBlockReasonNamePure(rt.wheel.blockReason));
   jw.string("gateReason", speedOrchGateReasonNamePure(rt.wheel.gateReason));
   jw.boolean("dasFresh", dasFresh);
-  jw.boolean("dasConflict", dasGate == SPEED_ORCH_GATE_DAS_CONFLICT);
   jw.string("dasSource", dasFresh ? (dasFrom39b ? "Party 0x39B" : "Chassis 0x399") : "NONE");
   jw.u32("apState", dasFresh ? apState : 255u);
   jw.boolean("fsdActive", dasFresh && apState == SPEED_ORCH_AP_ACTIVE_FSD);
@@ -1695,8 +1660,6 @@ static String getSpeedOrchStatsJson() {
   jw.boolean("gearFresh", gearFresh);
   jw.u32("gear", gearFresh ? rt.sig.gear : 0u);
   jw.boolean("fastFresh", fastFresh);
-  jw.boolean("steeringFresh", steeringFresh);
-  jw.boolean("lvFresh", lvFresh && rt.sig.driveActive);
   jw.i32("pendingStep", rt.wheel.pending);
   jw.i32("lastStep", rt.wheel.lastSentStep);
   jw.u32("txAttempt", rt.wheel.txAttempt);
@@ -1707,10 +1670,6 @@ static String getSpeedOrchStatsJson() {
   jw.u32("rx286Ok", rt.sig.diState.rxOk);
   jw.u32("rx118Ok", rt.sig.diSys.rxOk);
   jw.u32("rx2b9Ok", rt.sig.dasCtrl.rxOk);
-  jw.u32("rx221Ok", rt.sig.lvPower.rxOk);
-  jw.u32("rx370Ok", rt.sig.epas.rxOk);
-  jw.u32("rx370Bad", rt.sig.epas.rxBad);
-  jw.u32("rx488Ok", rt.sig.dasSteer.rxOk);
   String offsetsArr;
   offsetsArr.reserve(128);
   offsetsArr += '[';

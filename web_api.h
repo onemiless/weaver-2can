@@ -2783,14 +2783,15 @@ static void httpSpeedOrchUpdate() {
     server.send(400, "application/json", "{\"error\":\"invalid-offset-range\"}");
     return;
   }
-  if (applied == SPEED_ORCH_APPLY_LOCKED_DRIVING) {
-    server.send(409, "application/json", "{\"error\":\"locked-driving\"}");
-    return;
-  }
   if (applied != SPEED_ORCH_APPLY_OK) {
     server.send(503, "application/json", "{\"error\":\"save-failed\"}");
     return;
   }
+  server.send(200, "application/json", getSpeedOrchStatsJson());
+}
+
+static void httpSpeedOrchResume() {
+  speedOrchResume();
   server.send(200, "application/json", getSpeedOrchStatsJson());
 }
 
@@ -3351,6 +3352,7 @@ static void webTask(void *arg) {
     server.on("/api/vision-control/update", HTTP_POST, httpVisionControlUpdate);
     server.on("/api/speed-orch/stats", HTTP_GET, httpSpeedOrchStats);
     server.on("/api/speed-orch/update", HTTP_POST, httpSpeedOrchUpdate);
+    server.on("/api/speed-orch/resume", HTTP_POST, httpSpeedOrchResume);
     server.on("/api/lab/vision-control/stats", HTTP_GET, httpVisionControlStats);
     server.on("/api/lab/vision-control/update", HTTP_POST, httpVisionControlUpdate);
     server.on("/api/country/stats", HTTP_GET, httpCountryOverrideStats);
@@ -3380,7 +3382,6 @@ static void webTask(void *arg) {
 
   for (;;) {
     server.handleClient();
-    speedOrchPersistTick();
     webBeat++;
     vTaskDelay(1);
   }

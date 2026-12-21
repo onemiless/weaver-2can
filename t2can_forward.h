@@ -118,7 +118,7 @@ static void isaSuppressionControlSnapshot(bool &enabledOut,
 static void countryOverrideCfgLoad();
 static void speedOrchCfgLoad();
 static uint8_t speedOrchApplySettings(bool enabled, const int8_t offsets[SPEED_ORCH_RULE_COUNT]);
-static void speedOrchPersistTick();
+static void speedOrchResume();
 static void speedOrchObservePartyCanA(uint16_t id, uint8_t dlc, const uint8_t *data);
 static void speedOrchObserveChassisCanB(uint16_t id, uint8_t dlc, const uint8_t *data);
 static void speedOrchServiceTwai();
@@ -126,6 +126,7 @@ static void speedOrchInvalidateCanState();
 static String getSpeedOrchStatsJson();
 static void httpSpeedOrchStats();
 static void httpSpeedOrchUpdate();
+static void httpSpeedOrchResume();
 static String nagCfgToJson();
 static String nagStatsToJson();
 static String summonStatsToJson();

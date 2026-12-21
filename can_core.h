@@ -435,6 +435,34 @@ static esp_err_t canTxTwaiTransmitWithMaskTaggedGuarded(
   return err;
 }
 
+static esp_err_t canTxTwaiTransmitWithMaskValidated(
+    twai_message_t *msg, uint32_t expectedEpoch,
+    uint8_t requiredFreshMask, uint8_t traceSource,
+    const volatile uint32_t *generation, uint32_t expectedGeneration,
+    bool (*prepareUnderBarrier)(twai_message_t *msg, void *arg), void *arg,
+    bool *driverAttemptedOut = nullptr) {
+  if (driverAttemptedOut) *driverAttemptedOut = false;
+  if (!msg || !generation || !prepareUnderBarrier) return ESP_ERR_INVALID_ARG;
+  if (canTxAdministrativeHold) return ESP_ERR_INVALID_STATE;
+  if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) {
+    return ESP_ERR_TIMEOUT;
+  }
+  esp_err_t err = ESP_ERR_INVALID_STATE;
+  bool attempted = false;
+  if (!canTxAdministrativeHold && twaiReady &&
+      canTxCancellationGenerationSnapshot(generation) == expectedGeneration &&
+      canTxBarrierAllowsMaskedPure(
+          canTxBarrierState, expectedEpoch, requiredFreshMask) &&
+      prepareUnderBarrier(msg, arg)) {
+    attempted = true;
+    err = twai_transmit(msg, 0);
+  }
+  xSemaphoreGive(canTxBarrierMutex);
+  if (driverAttemptedOut) *driverAttemptedOut = attempted;
+  if (attempted) canBTraceRecordTx(msg, err, traceSource);
+  return err;
+}
+
 static esp_err_t canTxTwaiTransmitWithMask(
     const twai_message_t *msg, uint32_t expectedEpoch, uint8_t requiredFreshMask) {
   return canTxTwaiTransmitWithMaskTagged(

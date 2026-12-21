@@ -750,16 +750,17 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 </div>
 <section class="panel" id="panelSpeedOrch"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">功能</div></div><div class="panelHero">速度编排</div><div class="panelSub">按 0x39B 融合限速逐档配置偏移（5–145 km/h，±30 km/h，步进 5）；仅在公制 FSD 激活巡航时通过 0x3C2 右滚轮±5/±1 闭环调速。默认关闭。</div>
 <section class="card">
-<div class="labControlRow"><div><div class="labControlTitle">启用速度编排</div><div class="labControlSub">需 Party CAN A + Chassis CAN B 就绪 · 人工操作暂停至退出巡航</div></div><label class="toggle"><input id="speedOrchToggle" type="checkbox"/><span class="track"></span></label></div>
+<div class="labControlRow"><div><div class="labControlTitle">启用速度编排</div><div class="labControlSub">需 Party CAN A + Chassis CAN B 就绪 · 人工调速后可上下/下上拨滚轮或限速变化自动恢复</div></div><label class="toggle"><input id="speedOrchToggle" type="checkbox"/><span class="track"></span></label></div>
 <div class="labValueGrid"><div class="labValue"><div class="labValueK">状态 / 门控</div><div class="labValueV" id="speedOrchGate">—</div></div><div class="labValue"><div class="labValueK">融合限速 → 目标</div><div class="labValueV" id="speedOrchTarget">—</div></div><div class="labValue"><div class="labValueK">当前巡航设定</div><div class="labValueV" id="speedOrchCruise">—</div></div><div class="labValue"><div class="labValueK">TX 成功 / 失败 / 闭环确认</div><div class="labValueV" id="speedOrchTx">0 / 0 / 0</div></div></div>
-<div class="body"><div class="r"><span class="rk2">总线拓扑 / 发送路由</span><span id="speedOrchRoute">—</span></div><div class="r"><span class="rk2">DAS 来源 / FSD 状态</span><span id="speedOrchDas">—</span></div><div class="r"><span class="rk2">0x3C2 空闲模板 / 接收数</span><span id="speedOrchSwitch">—</span></div><div class="r"><span class="rk2">安全信号（DI / 档位 / 踏板制动 / LV）</span><span id="speedOrchSafety">—</span></div><div class="r"><span class="rk2">待确认步进 / 最近步进 / 暂停原因</span><span id="speedOrchStep">—</span></div></div>
+<div class="body"><div class="r"><span class="rk2">总线拓扑 / 发送路由</span><span id="speedOrchRoute">—</span></div><div class="r"><span class="rk2">DAS 来源 / FSD 状态</span><span id="speedOrchDas">—</span></div><div class="r"><span class="rk2">0x3C2 空闲模板 / 接收数</span><span id="speedOrchSwitch">—</span></div><div class="r"><span class="rk2">安全信号（286 / D档 / 踏板制动AEB）</span><span id="speedOrchSafety">—</span></div><div class="r"><span class="rk2">待确认步进 / 最近步进 / 暂停原因</span><span id="speedOrchStep">—</span></div></div>
+<div class="controlgrid"><button class="btn" id="speedOrchResume" style="grid-column:1/-1" type="button" disabled>解除暂停</button></div>
 </section>
 <div class="sectionhead"><div class="sectiontitle">限速偏移表</div><div class="sectionnote" id="speedOrchRuleSummary">0 条规则</div></div>
 <section class="card">
 <div class="body" id="speedOrchRulesWrap"><div class="empty" id="speedOrchEmpty">暂无规则 · 点击“添加档位”配置</div></div>
 <div class="controlgrid"><button class="btn" id="speedOrchAddRule" type="button">添加档位</button><button class="btn primary" id="speedOrchSave" type="button">保存设置</button><button class="btn" id="speedOrchReload" type="button">重新读取</button><button class="btn" id="speedOrchClear" type="button">清空规则</button></div>
 <div class="softNote" id="speedOrchSaveState" role="status">正在读取设置…</div>
-<div class="softNote">逻辑与 fsd-hybrid m3.3.4 一致：差值 ≥5 km/h 发右滚轮右/左拨（±5），小于 5 km/h 发单格滚轮（±1）；每次发送后 1.2 秒内校验 0x286 巡航设定变化，未匹配、超时或人工触碰滚轮立即暂停至退出巡航。注：Party+Chassis 接线无 Vehicle/Body CAN，0x3C2 经 Chassis CAN B 注入，实车是否响应可直接通过“闭环确认”计数与暂停原因判定。</div>
+<div class="softNote">差值 ≥5 km/h 发右滚轮右/左拨（±5），小于 5 km/h 发单格滚轮（±1），1.2 秒内闭环校验 0x286 巡航设定。人工动滚轮或手动调速会暂停当前限速段：1.5 秒内上下/下上拨动右滚轮、融合限速变档、退出巡航或点击“解除暂停”均可恢复；反馈超时/不匹配/发送失败会锁定至退出巡航或手动解除，防止刷总线。</div>
 </section>
 </div></section>
 <section class="panel" id="panelVisionControl"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">功能</div></div><div class="panelHero">Visual Speed Control</div><div class="panelSub">Applies during Autopilot · default OFF</div>
@@ -1152,6 +1153,7 @@ function speedOrchBusy(){return !speedOrchLoaded||speedOrchSaving||speedOrchRelo
 function speedOrchApplyBusy(){
   const busy=speedOrchBusy();
   for(const id of ['speedOrchToggle','speedOrchAddRule','speedOrchSave','speedOrchReload','speedOrchClear'])if($(id))$(id).disabled=busy;
+  if($('speedOrchResume'))$('speedOrchResume').disabled=busy||!(speedOrchSaved&&speedOrchSaved.blocked===true);
   const wrap=$('speedOrchRulesWrap');if(wrap)wrap.querySelectorAll('select,button').forEach(el=>{el.disabled=busy});
 }
 function speedOrchEdited(){speedOrchEditEpoch++;speedOrchDirty=true;$('speedOrchSaveState').textContent='修改未保存';renderSpeedOrchRules(true)}
@@ -1208,15 +1210,16 @@ function renderSpeedOrchRules(force=false){
 function speedOrchStatusText(s){
   if(!s)return'正在读取设置…';
   if(s.nvsReadError)return'NVS 读取异常 · 仅内存默认值';
-  if(s.nvsCorrupt)return'NVS 配置损坏 · 已使用默认值（保存可覆盖）';
-  if(s.persistPending)return'已在内存中关闭 · 停车后写入 NVS';
-  return s.drivingLocked?'设置已同步 · 行驶中仅允许关闭':'设置已同步';
+  if(s.nvsCorrupt)return'NVS 配置损坏 · 已使用默认值（点击保存可修复）';
+  return'设置已同步';
 }
 function renderSpeedOrch(s){
   if(!s){speedOrchApplyBusy();return}
   const en=s.enabled===true;
   if($('speedOrchRowState'))$('speedOrchRowState').textContent=en?(s.blocked?'暂停':'ON · '+(s.ruleCount||0)):'OFF';
-  if(!speedOrchDirty&&!speedOrchSaving){
+  const wrap=$('speedOrchRulesWrap');
+  const focused=!!(wrap&&wrap.contains(document.activeElement));
+  if(!speedOrchDirty&&!speedOrchSaving&&!focused){
     speedOrchDraft={enabled:en,rules:speedOrchOffsetsToList(s.offsets)};
     if($('speedOrchToggle'))$('speedOrchToggle').checked=en;
   }
@@ -1227,10 +1230,10 @@ function renderSpeedOrch(s){
   if($('speedOrchCruise'))$('speedOrchCruise').textContent=s.diFresh?((s.cruiseHalf/2).toFixed(1)+(s.speedUnitsKph?' km/h':' mph')+' · st='+s.cruiseState):'—';
   if($('speedOrchTx'))$('speedOrchTx').textContent=(s.txOk||0)+' / '+(s.txFail||0)+' / '+(s.feedbackMatched||0);
   if($('speedOrchRoute'))$('speedOrchRoute').textContent=(s.canA||'?')+' + '+(s.canB||'?')+(s.busReady?' (就绪)':' (未就绪)')+' · '+(s.txRoute||'0x3C2');
-  if($('speedOrchDas'))$('speedOrchDas').textContent=(s.dasConflict?'0x39B/0x399 冲突':(s.dasSource||'NONE'))+' · '+(s.fsdActive?'ACTIVE_FSD(6)':'ap='+s.apState);
+  if($('speedOrchDas'))$('speedOrchDas').textContent=(s.dasSource||'NONE')+' · '+(s.fsdActive?'ACTIVE_FSD(6)':'ap='+s.apState);
   if($('speedOrchSwitch'))$('speedOrchSwitch').textContent=(s.switchIdleFresh?'IDLE 就绪':'未就绪')+' · RX '+(s.rx3c2||0);
-  if($('speedOrchSafety'))$('speedOrchSafety').textContent=(s.diFresh?'286✓':'286✗')+' '+(s.gearFresh&&s.gear===4?'D✓':'D✗')+' '+(s.fastFresh?'安全✓':'安全✗')+' '+(s.steeringFresh?'转向✓':'转向✗')+' '+(s.lvFresh?'LV✓':'LV✗');
-  if($('speedOrchStep'))$('speedOrchStep').textContent=(s.pendingStep||0)+' / '+(s.lastStep||0)+' / '+(s.blockReason||'NONE');
+  if($('speedOrchSafety'))$('speedOrchSafety').textContent=(s.diFresh?'286✓':'286✗')+' '+(s.gearFresh&&s.gear===4?'D✓':'D✗')+' '+(s.fastFresh?'安全✓':'安全✗');
+  if($('speedOrchStep'))$('speedOrchStep').textContent=(s.pendingStep||0)+' / '+(s.lastStep||0)+' / '+(s.blockReason||'NONE')+(s.driverPaused&&s.pausedLimitKph?' @'+s.pausedLimitKph:'');
 }
 async function fetchSpeedOrch(forceReload=false){
   if(forceReload&&speedOrchBusy())return;
@@ -1257,12 +1260,18 @@ async function saveSpeedOrch(){
   try{
     speedOrchSaved=await featurePostJson('/api/speed-orch/update?enabled='+(speedOrchDraft.enabled?1:0)+'&offsets='+encodeURIComponent(offsets));
     if(editEpoch===speedOrchEditEpoch){speedOrchDirty=false;speedOrchRulesKey=null}
-    if(speedOrchSaved.persistPending)msg='已在内存中关闭 · 停车后写入 NVS';
   }catch(e){
     try{speedOrchSaved=await jget('/api/speed-orch/stats')}catch(x){}
     if(editEpoch===speedOrchEditEpoch){speedOrchDirty=false;speedOrchRulesKey=null}
-    msg=e&&e.message==='locked-driving'?'行驶中禁止开启或修改规则 · 仅允许关闭（已恢复原设置）':'保存失败 · 已恢复原设置';
+    msg='保存失败 · 已恢复原设置';
   }finally{speedOrchSaving=false;speedOrchEpoch++;renderSpeedOrch(speedOrchSaved);$('speedOrchSaveState').textContent=msg}
+}
+async function resumeSpeedOrch(){
+  if(speedOrchBusy())return;
+  speedOrchSaving=true;speedOrchEpoch++;speedOrchApplyBusy();
+  try{speedOrchSaved=await featurePostJson('/api/speed-orch/resume');$('speedOrchSaveState').textContent='已解除暂停'}
+  catch(e){$('speedOrchSaveState').textContent='解除暂停失败'}
+  finally{speedOrchSaving=false;speedOrchEpoch++;renderSpeedOrch(speedOrchSaved)}
 }
 function speedOrchEnsureDraft(){if(!speedOrchDraft)speedOrchDraft={enabled:false,rules:[]}}
 if($('speedOrchToggle'))$('speedOrchToggle').onchange=()=>{if(speedOrchBusy())return;speedOrchEnsureDraft();speedOrchDraft.enabled=$('speedOrchToggle').checked;speedOrchEdited()};
@@ -1275,6 +1284,7 @@ if($('speedOrchAddRule'))$('speedOrchAddRule').onclick=()=>{
   $('speedOrchSaveState').textContent='已添加所有限速档位';
 };
 if($('speedOrchSave'))$('speedOrchSave').onclick=saveSpeedOrch;
+if($('speedOrchResume'))$('speedOrchResume').onclick=resumeSpeedOrch;
 if($('speedOrchReload'))$('speedOrchReload').onclick=()=>fetchSpeedOrch(true);
 if($('speedOrchClear'))$('speedOrchClear').onclick=()=>{if(speedOrchBusy())return;speedOrchEnsureDraft();speedOrchDraft.rules=[];speedOrchEdited()};
 speedOrchApplyBusy();
