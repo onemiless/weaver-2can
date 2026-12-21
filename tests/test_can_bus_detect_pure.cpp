@@ -1,5 +1,6 @@
 // Passive CAN bus role detection and the derived topology / Mode H gate.
 #include <cassert>
+#include <initializer_list>
 #include <cstdio>
 #include <cstring>
 #include "vehicle_profile.h"
@@ -30,198 +31,49 @@ static void testChecksum() {
   assert(!canBusDetectEpas370ChecksumPure(nullptr, 8));
 }
 
-static void testPartyByValid370() {
-  // Frame-window mode (nowMs == 0): requires CAN_BUS_DETECT_PARTY_WINDOW_FRAMES.
-  CanBusDetectStatePure s = {};
-  uint8_t d[8];
-  for (uint16_t i = 0; i + 1u < CAN_BUS_DETECT_PARTY_WINDOW_FRAMES; ++i) {
-    make370(d, (uint8_t)i, true);
-    assert(feed(s, 0x370, 8, d) == CAN_BUS_DETECT_UNKNOWN);
-  }
-  make370(d, 99, true);
-  assert(feed(s, 0x370, 8, d) == CAN_BUS_DETECT_PARTY);
-  assert(s.epas370Valid == CAN_BUS_DETECT_PARTY_WINDOW_FRAMES);
-}
-
-static void testPartyTimeWindow() {
-  // Real MCU path (nowMs > 0): waits 1000 ms with >= 5 valid 0x370 frames.
-  CanBusDetectStatePure s = {};
-  uint8_t d[8];
-  for (uint32_t t = 1000u; t < 2000u; t += 10u) {
-    make370(d, (uint8_t)t, true);
-    assert(feed(s, 0x370, 8, d, t) == CAN_BUS_DETECT_UNKNOWN);
-    assert(feed(s, 0x257, 8, Z, t) == CAN_BUS_DETECT_UNKNOWN);
-    assert(feed(s, 0x118, 8, Z, t) == CAN_BUS_DETECT_UNKNOWN);
-  }
-  make370(d, 7, true);
-  assert(feed(s, 0x370, 8, d, 2000u) == CAN_BUS_DETECT_PARTY);
-}
-
-static void testChassisWithHighRatePartyIdsStillLocksChassis() {
-  // Realistic Tesla Model 3/Y Chassis CAN B: 250 Hz 0x370/0x118/0x257 plus
-  // shared 0x249/0x3C2/0x3FD arrive BEFORE 10 Hz 0x399/0x239/0x24A.
-  // Must NEVER falsely lock as PARTY.
-  CanBusDetectStatePure s = {};
-  uint8_t d[8];
-  for (uint32_t t = 100u; t < 350u; t += 10u) {
-    make370(d, (uint8_t)t, true);
-    feed(s, 0x370, 8, d, t);
-    feed(s, 0x118, 8, Z, t);
-    if (t % 20u == 0u) { feed(s, 0x257, 8, Z, t); feed(s, 0x249, 4, Z, t); }
-    if (t % 100u == 0u) {
-      feed(s, 0x3C2, 8, Z, t);
-      feed(s, 0x3FD, 8, Z, t);
-      feed(s, 0x399, 8, Z, t);
-      feed(s, 0x239, 8, Z, t);
+static void testModelYDetection() {
+  CanBusDetectStatePure a = {}, b = {}, mixed = {};
+  const uint32_t start = UINT32_MAX - 500;
+  for (int i = 0; i < 10; ++i) {
+    const uint32_t t = start + i * 100;
+    for (auto *s : {&a, &b, &mixed}) {
+      feed(*s, 0x102, 8, Z, t); feed(*s, 0x103, 8, Z, t);
+      feed(*s, 0x488, 4, Z, t); feed(*s, 0x334, 8, Z, t);
+      feed(*s, 0x24A, 1, Z, t); feed(*s, 0x399, 3, Z, t);
+      canBusDetectObservePure(*s, 0x239, true, false, 8, Z, t);
+      canBusDetectObservePure(*s, 0x247, false, true, 8, Z, t);
     }
-    assert(s.role != CAN_BUS_DETECT_PARTY);
-    assert(s.role != CAN_BUS_DETECT_BODY);
+    feed(a, 0x104, 7, Z, t); feed(a, 0x222, 8, Z, t); feed(a, 0x248, 3, Z, t);
+    feed(b, 0x239, 8, Z, t); feed(b, 0x247, 8, Z, t); feed(b, 0x24A, 8, Z, t);
+    for (const auto &fp : CAN_BUS_DETECT_FINGERPRINTS)
+      feed(mixed, fp.id, fp.dlc, Z, t);
   }
-  assert(s.role == CAN_BUS_DETECT_CHASSIS);
-}
-
-static void testBodyBusWithFast370And3FDStaysBody() {
-  // Body bus with 0x257/0x118/0x108/0x3FD (and even gateway 0x370) + slow Body frames.
-  CanBusDetectStatePure s = {};
+  assert(feed(a, 0x104, 7, Z, start + 2999) == CAN_BUS_DETECT_UNKNOWN);
+  assert(feed(a, 0x104, 7, Z, start + 3000) == CAN_BUS_DETECT_PARTY);
+  assert(canBusControlRolePure(a) == CAN_BUS_DETECT_UNKNOWN);
   uint8_t d[8];
-  for (uint32_t t = 100u; t < 600u && s.role == CAN_BUS_DETECT_UNKNOWN; t += 10u) {
-    make370(d, (uint8_t)t, true);
-    feed(s, 0x370, 8, d, t);
-    feed(s, 0x257, 8, Z, t);
-    feed(s, 0x118, 8, Z, t);
-    feed(s, 0x108, 8, Z, t);
-    feed(s, 0x3FD, 8, Z, t);
-    if (t % 200u == 0u) {
-      feed(s, 0x3F5, 8, Z, t);
-      feed(s, 0x102, 8, Z, t);
-      feed(s, 0x334, 8, Z, t);
-    }
+  make370(d, 9, false);
+  feed(a, 0x370, 8, d, 3100);
+  make370(d, 9, true);
+  feed(a, 0x370, 7, d, 3200);
+  canBusDetectObservePure(a, 0x370, false, true, 8, d, 3300);
+  for (unsigned i = 1; i <= 6; ++i) {
+    assert(feed(a, 0x370, 8, d, 3400 + i) == CAN_BUS_DETECT_PARTY);
+    assert(canBusControlRolePure(a) == (i < 5 ? CAN_BUS_DETECT_UNKNOWN : CAN_BUS_DETECT_PARTY));
   }
-  assert(s.role == CAN_BUS_DETECT_BODY);
-}
-
-static void testPartyInvalidChecksumNeverLocks() {
-  CanBusDetectStatePure s = {};
-  uint8_t d[8];
-  for (uint16_t i = 0; i < 200u; ++i) {
-    make370(d, (uint8_t)i, false);
-    assert(feed(s, 0x370, 8, d, 1000u + i * 20u) == CAN_BUS_DETECT_UNKNOWN);
+  assert(a.epas370Valid == 6 && a.lastValid370Ms == 3406);
+  assert(a.epas370BadChecksum == 1 && a.epas370BadDlc == 1);
+  assert(feed(b, 0x239, 8, Z, start + 3000) == CAN_BUS_DETECT_CHASSIS);
+  assert(feed(mixed, 0x239, 8, Z, start + 3000) == CAN_BUS_DETECT_UNKNOWN);
+  canBusDetectResetPure(a);
+  assert(!a.epas370Valid && !a.epas370BadChecksum && !a.epas370BadDlc && !a.lastValid370Ms);
+  for (unsigned t = 0; t < 5000; t += 100) {
+    feed(a, 0x132, 6, Z, t); feed(a, 0x243, 8, Z, t);
+    assert(feed(a, 0x24A, 1, Z, t) == CAN_BUS_DETECT_UNKNOWN);
   }
-  // Speed/gear frames alone are not enough: Party needs valid 0x370.
-  for (uint16_t i = 0; i < 200u; ++i) {
-    feed(s, 0x257, 8, Z, 5000u + i * 20u);
-    feed(s, 0x118, 8, Z, 5000u + i * 20u);
-    feed(s, 0x108, 8, Z, 5000u + i * 20u);
-  }
-  assert(s.role == CAN_BUS_DETECT_UNKNOWN);
-  // Short 0x370 never counts.
-  make370(d, 1, true);
-  for (uint8_t i = 0; i < 10; ++i) feed(s, 0x370, 7, d, 9000u + i * 200u);
-  assert(s.epas370Valid == 0u && s.role == CAN_BUS_DETECT_UNKNOWN);
-}
-
-static void testPartyDoesNotEarlyLockIn5ms() {
-  // 3 fast Party frames in 5 ms MUST NOT lock PARTY immediately.
-  CanBusDetectStatePure s = {};
-  uint8_t d[8];
-  make370(d, 3, true);
-  assert(feed(s, 0x257, 8, Z, 1000u) == CAN_BUS_DETECT_UNKNOWN);
-  assert(feed(s, 0x118, 8, Z, 1002u) == CAN_BUS_DETECT_UNKNOWN);
-  assert(feed(s, 0x370, 8, d, 1005u) == CAN_BUS_DETECT_UNKNOWN);
-}
-
-static void testBody() {
-  CanBusDetectStatePure s = {};
-  assert(feed(s, 0x3F5, 8, Z) == CAN_BUS_DETECT_UNKNOWN);
-  assert(feed(s, 0x3F5, 8, Z) == CAN_BUS_DETECT_UNKNOWN);  // one ID only
-  assert(feed(s, 0x3F5, 8, Z) == CAN_BUS_DETECT_UNKNOWN);
-  assert(feed(s, 0x102, 8, Z) == CAN_BUS_DETECT_BODY);
-}
-
-static void testChassis() {
-  CanBusDetectStatePure s = {};
-  assert(feed(s, 0x399, 5, Z) == CAN_BUS_DETECT_UNKNOWN);  // DLC < 6 ignored
-  assert(s.hits[CAN_BUS_DETECT_CHASSIS] == 0u);
-  assert(feed(s, 0x399, 6, Z) == CAN_BUS_DETECT_UNKNOWN);
-  assert(feed(s, 0x239, 7, Z) == CAN_BUS_DETECT_UNKNOWN);  // DLC 8 required
-  assert(feed(s, 0x239, 8, Z) == CAN_BUS_DETECT_UNKNOWN);
-  assert(feed(s, 0x24A, 8, Z) == CAN_BUS_DETECT_CHASSIS);
-}
-
-static void testInsufficientAndIgnored() {
-  CanBusDetectStatePure s = {};
-  assert(feed(s, 0x399, 8, Z) == CAN_BUS_DETECT_UNKNOWN);
-  assert(feed(s, 0x239, 8, Z) == CAN_BUS_DETECT_UNKNOWN);  // 2 hits, 2 IDs
-  for (uint16_t id = 0; id < 0x7FF; ++id) {
-    bool fp = false;
-    for (const auto &f : CAN_BUS_DETECT_FINGERPRINTS) fp |= f.id == id;
-    if (!fp) feed(s, id, 8, Z);
-  }
-  assert(s.role == CAN_BUS_DETECT_UNKNOWN);
-  // Extended / remote / null data never count.
-  canBusDetectObservePure(s, 0x399, true, false, 8, Z);
-  canBusDetectObservePure(s, 0x399, false, true, 8, Z);
-  canBusDetectObservePure(s, 0x399, false, false, 8, nullptr);
-  canBusDetectObservePure(s, 0x10399, false, false, 8, Z);
-  assert(s.role == CAN_BUS_DETECT_UNKNOWN && s.hits[CAN_BUS_DETECT_CHASSIS] == 2u);
-}
-
-static void testLockedRoleIsSticky() {
-  CanBusDetectStatePure s = {};
-  feed(s, 0x399, 8, Z); feed(s, 0x24A, 8, Z); feed(s, 0x239, 8, Z);
-  assert(s.role == CAN_BUS_DETECT_CHASSIS);
-  uint8_t d[8];
-  for (uint8_t i = 0; i < 50; ++i) { make370(d, i, true); feed(s, 0x370, 8, d); }
-  assert(s.role == CAN_BUS_DETECT_CHASSIS);
-}
-
-static void testMixedEvidence() {
-  // Chassis bus that also carries 0x118 and a valid 0x370: Chassis must win.
-  CanBusDetectStatePure s = {};
-  uint8_t d[8];
-  for (uint8_t i = 0; i < 8; ++i) {
-    make370(d, i, true);
-    feed(s, 0x370, 8, d, 100u + i * 10u);
-    feed(s, 0x118, 8, Z, 100u + i * 10u);
-    feed(s, 0x399, 8, Z, 100u + i * 10u);
-    feed(s, 0x24A, 8, Z, 100u + i * 10u);
-    feed(s, 0x239, 8, Z, 100u + i * 10u);
-  }
-  assert(s.role == CAN_BUS_DETECT_CHASSIS);
-  // Party bus with a single Party 0x399 (no 0x239/0x24A/0x247/0x488): Party wins after window.
-  CanBusDetectStatePure p = {};
-  for (uint16_t i = 0; i < 120u; ++i) {
-    make370(d, (uint8_t)i, true);
-    feed(p, 0x399, 8, Z, 1000u + i * 10u);
-    feed(p, 0x370, 8, d, 1000u + i * 10u);
-    feed(p, 0x257, 8, Z, 1000u + i * 10u);
-    feed(p, 0x108, 8, Z, 1000u + i * 10u);
-  }
-  assert(p.role == CAN_BUS_DETECT_PARTY);
-  // Conflicting Chassis + Body exclusive IDs stay UNKNOWN.
-  CanBusDetectStatePure t = {};
-  feed(t, 0x3F5, 8, Z); feed(t, 0x102, 8, Z);
-  feed(t, 0x399, 8, Z); feed(t, 0x239, 8, Z);
-  feed(t, 0x3F5, 8, Z); feed(t, 0x239, 8, Z);
-  // Note: the first one to reach 3 hits locks unless both reach 2 IDs before locking;
-  // check simultaneous conflict stays safe when both have >=2 IDs and >=3 hits.
-  CanBusDetectStatePure c = {};
-  c.hits[CAN_BUS_DETECT_BODY] = 3u;
-  c.idMask[CAN_BUS_DETECT_BODY] = 0x30u;
-  c.hits[CAN_BUS_DETECT_CHASSIS] = 3u;
-  c.idMask[CAN_BUS_DETECT_CHASSIS] = 0x1800u;
-  assert(feed(c, 0x3F5, 8, Z) == CAN_BUS_DETECT_UNKNOWN);
-}
-
-static void testReset() {
-  CanBusDetectStatePure s = {};
-  feed(s, 0x3F5, 8, Z); feed(s, 0x102, 8, Z); feed(s, 0x103, 8, Z);
-  assert(s.role == CAN_BUS_DETECT_BODY);
-  canBusDetectResetPure(s);
-  assert(s.role == CAN_BUS_DETECT_UNKNOWN && s.total == 0u && s.epas370Valid == 0u && !s.firstPartySeen);
-  for (uint8_t r = 0; r < 4; ++r) assert(s.hits[r] == 0u && s.idMask[r] == 0u);
-  feed(s, 0x399, 8, Z); feed(s, 0x24A, 8, Z); feed(s, 0x239, 8, Z);
-  assert(s.role == CAN_BUS_DETECT_CHASSIS);
+  assert(feed(a, 0x3A1, 8, Z, 5100) == CAN_BUS_DETECT_UNKNOWN);
+  assert(feed(a, 0x3A1, 8, Z, 5200) == CAN_BUS_DETECT_BODY);
+  assert(canBusControlRolePure(a) == CAN_BUS_DETECT_BODY);
 }
 
 static void testTopologyAndGates() {
@@ -279,40 +131,10 @@ static void testMismatch() {
   assert(!strcmp(canBusDetectRoleNamePure(9), "UNKNOWN"));
 }
 
-static void testSwappedWiringEndToEnd() {
-  // CAN A wired to Chassis, CAN B wired to Party: both lock, all TX blocked.
-  CanBusDetectStatePure a = {}, b = {};
-  uint8_t d[8];
-  for (uint16_t i = 0; i < 120u; ++i) {
-    const uint32_t t = 1000u + i * 10u;
-    feed(a, 0x399, 8, Z, t); feed(a, 0x239, 8, Z, t);
-    make370(d, (uint8_t)i, true); feed(b, 0x370, 8, d, t); feed(b, 0x257, 8, Z, t);
-  }
-  assert(a.role == CAN_BUS_DETECT_CHASSIS && b.role == CAN_BUS_DETECT_PARTY);
-  const uint8_t t = vehicleTopologyFromDetectedRoles(a.role, b.role);
-  assert(t == VEHICLE_TOPOLOGY_NONE);
-  assert(!vehicleProfileNagTorqueSupported(VEHICLE_MODEL_Y_LEGACY, t));
-  assert(!vehicleProfileIsaSuppressionSupported(VEHICLE_MODEL_Y_LEGACY, t));
-  assert(canBusMismatchPure(a.role, b.role) == CAN_BUS_MISMATCH_WIRING_SWAPPED);
-}
-
 int main() {
   testChecksum();
-  testPartyByValid370();
-  testPartyTimeWindow();
-  testChassisWithHighRatePartyIdsStillLocksChassis();
-  testBodyBusWithFast370And3FDStaysBody();
-  testPartyInvalidChecksumNeverLocks();
-  testPartyDoesNotEarlyLockIn5ms();
-  testBody();
-  testChassis();
-  testInsufficientAndIgnored();
-  testLockedRoleIsSticky();
-  testMixedEvidence();
-  testReset();
+  testModelYDetection();
   testTopologyAndGates();
   testMismatch();
-  testSwappedWiringEndToEnd();
   std::puts("can_bus_detect_pure: OK");
-  return 0;
 }

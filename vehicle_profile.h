@@ -224,26 +224,34 @@ static volatile bool vehicleProfileNvsError = false;
 
 // Each detector is written only by its own CAN task; readers take a byte copy.
 static CanBusDetectStatePure canADetect = {};
+static portMUX_TYPE epas370Mux = portMUX_INITIALIZER_UNLOCKED;
 static CanBusDetectStatePure canBDetect = {};
+static volatile uint8_t canAControlRole = CAN_BUS_DETECT_UNKNOWN;
 static volatile uint8_t canADetectedRole = CAN_BUS_DETECT_UNKNOWN;
 static volatile uint8_t canBDetectedRole = CAN_BUS_DETECT_UNKNOWN;
 
 static inline void canADetectObserve(uint32_t id, uint8_t dlc, const uint8_t *data) {
-  if (canADetectedRole != CAN_BUS_DETECT_UNKNOWN) return;
+  if (canADetectedRole != CAN_BUS_DETECT_UNKNOWN && id != 0x370) return;
   const uint32_t now = (uint32_t)millis();
-  canADetectedRole = canBusDetectObservePure(canADetect, id, false, false, dlc, data, now ? now : 1u);
+  if (id == 0x370) portENTER_CRITICAL(&epas370Mux);
+  canADetectedRole = canBusDetectObservePure(canADetect, id, false, false, dlc, data, now);
+  if (canADetectedRole && !canAControlRole) canAControlRole = canBusControlRolePure(canADetect);
+  if (id == 0x370) portEXIT_CRITICAL(&epas370Mux);
 }
 
 static inline void canBDetectObserve(uint32_t id, uint8_t dlc, const uint8_t *data) {
   if (canBDetectedRole != CAN_BUS_DETECT_UNKNOWN) return;
   const uint32_t now = (uint32_t)millis();
-  canBDetectedRole = canBusDetectObservePure(canBDetect, id, false, false, dlc, data, now ? now : 1u);
+  canBDetectedRole = canBusDetectObservePure(canBDetect, id, false, false, dlc, data, now);
 }
 
 // Called with the owning CAN task parked or from that task (recovery).
 static inline void canADetectReset() {
+  canAControlRole = CAN_BUS_DETECT_UNKNOWN;
   canADetectedRole = CAN_BUS_DETECT_UNKNOWN;
+  portENTER_CRITICAL(&epas370Mux);
   canBusDetectResetPure(canADetect);
+  portEXIT_CRITICAL(&epas370Mux);
 }
 
 static inline void canBDetectReset() {
@@ -252,7 +260,7 @@ static inline void canBDetectReset() {
 }
 
 static inline uint8_t activeVehicleTopology() {
-  return vehicleTopologyFromDetectedRoles(canADetectedRole, canBDetectedRole);
+  return vehicleTopologyFromDetectedRoles(canAControlRole, canBDetectedRole);
 }
 
 static inline uint16_t activeAutopilotControlId() {

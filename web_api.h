@@ -121,9 +121,9 @@ static String nagStatsToJson() {
   jw.u32("canBDetectedRole", canBRole);
   jw.string("canADetectedRoleName", canBusDetectRoleNamePure(canARole));
   jw.string("canBDetectedRoleName", canBusDetectRoleNamePure(canBRole));
-  jw.boolean("modeHBusReady", canBusModeHReadyPure(canARole, canBRole));
+  jw.boolean("modeHBusReady", canBusModeHReadyPure(canAControlRole, canBRole));
   jw.string("modeHBusMismatchReason",
-            canBusMismatchNamePure(canBusMismatchPure(canARole, canBRole)));
+            canBusMismatchNamePure(canBusMismatchPure(canAControlRole, canBRole)));
   jw.u32("rx", nagRxFrames);
   jw.u32("echo", nagEchoCount);
   jw.u32("txOk", txOk);
@@ -1863,9 +1863,9 @@ static void writeProfileCapabilityJson(JsonWriterArduino &jw) {
   jw.u32("canBDetectedRole", canBRole);
   jw.string("canADetectedRoleName", canBusDetectRoleNamePure(canARole));
   jw.string("canBDetectedRoleName", canBusDetectRoleNamePure(canBRole));
-  jw.boolean("modeHBusReady", canBusModeHReadyPure(canARole, canBRole));
+  jw.boolean("modeHBusReady", canBusModeHReadyPure(canAControlRole, canBRole));
   jw.string("modeHBusMismatchReason",
-            canBusMismatchNamePure(canBusMismatchPure(canARole, canBRole)));
+            canBusMismatchNamePure(canBusMismatchPure(canAControlRole, canBRole)));
   jw.boolean("chassisFeaturesReady", canBRole == CAN_BUS_DETECT_CHASSIS);
   jw.boolean("nagTorqueSupported", activeProfileNagTorqueSupported());
   jw.boolean("bodyControlsSupported", activeProfileBodyControlsSupported());

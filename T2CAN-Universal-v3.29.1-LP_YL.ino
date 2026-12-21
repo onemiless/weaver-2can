@@ -243,6 +243,41 @@ void setup() {
 }
 
 void loop() {
+#if ARDUINO_USB_CDC_ON_BOOT
+  if (Serial) {
+    const CanTrafficUiSnapshot traffic = canTrafficUiSnapshot();
+    portENTER_CRITICAL(&epas370Mux);
+    const uint32_t valid = canADetect.epas370Valid;
+    const uint32_t bad = canADetect.epas370BadChecksum;
+    const uint32_t badDlc = canADetect.epas370BadDlc;
+    const uint32_t lastValid = canADetect.lastValid370Ms;
+    portEXIT_CRITICAL(&epas370Mux);
+    portENTER_CRITICAL(&nagCfgMux);
+    const bool enabled = nagCfg.mode == MODE_H && nagCfg.enabled;
+    portEXIT_CRITICAL(&nagCfgMux);
+    portENTER_CRITICAL(&nagDiagMux);
+    const uint32_t ok = nagTxOk, fail = nagTxFail;
+    const uint8_t skip = nagLastSkipReason, block = nagLastTxBlockReason;
+    portEXIT_CRITICAL(&nagDiagMux);
+
+    char line[256];
+    const int n = snprintf(line, sizeof(line),
+        "[CAN] A=%s online=%u rx=%lu B=%s online=%u rx=%lu\n"
+        "[A:0x370] rx=%lu ok=%lu bad=%lu dlcErr=%lu ageMs=%lld\n"
+        "[H] en=%u busReady=%u tx=%lu/%lu last=%s/%s\n",
+        activeProfileCanAName(), (unsigned)traffic.mcpOnline,
+        (unsigned long)__atomic_load_n(&canARxCount, __ATOMIC_RELAXED),
+        activeProfileCanBName(), (unsigned)traffic.twaiOnline,
+        (unsigned long)__atomic_load_n(&canBRxCount, __ATOMIC_RELAXED),
+        (unsigned long)(valid + bad + badDlc), (unsigned long)valid,
+        (unsigned long)bad, (unsigned long)badDlc,
+        valid ? (long long)((uint32_t)millis() - lastValid) : -1LL,
+        (unsigned)enabled, (unsigned)canBusModeHReadyPure(canAControlRole, canBDetectedRole),
+        (unsigned long)ok, (unsigned long)fail, nagSkipReasonName(skip), nagTxBlockReasonName(block));
+    if (n > 0 && n < (int)sizeof(line) && Serial.availableForWrite() >= n)
+      Serial.write((const uint8_t *)line, n);
+  }
+#endif
 #if T2CAN_SERIAL_DIAGNOSTICS
   static unsigned long lastBeatLog = 0;
   static uint32_t loopBeat = 0;
