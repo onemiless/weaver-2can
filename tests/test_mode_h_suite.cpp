@@ -600,12 +600,72 @@ static void visualRescueRampsFromCurrentOutput() {
   assert(s.visualRescueCount == 1u);
 }
 
+static void failedTxRevertPreservesSlewLimit() {
+  ModeHConfigPure c = modeHDefaultConfigPure();
+  c.carrierMinRaw = c.carrierMaxRaw = 40u;
+  ModeHStatePure s = {};
+  primeMoving(s, 0x2468u);
+  // First TX succeeds with positive stock -> output below center.
+  auto first = step(s, c, 100u, z + 30u);
+  assert(first.tx && first.phase == MH_WAIT);
+  const uint16_t lastSent = first.raw;
+  assert(s.outputValid && s.base.outputRaw == lastSent);
+  // Second step flips stock sign, but wire TX fails -> revert unsent output.
+  auto failed = step(s, c, 110u, z - 30u);
+  assert(failed.tx && absDiff(failed.raw, lastSent) == (int)MODE_H_CARRIER_SLEW_MAX_RAW);
+  modeHRevertUnsentOutputPure(s);
+  assert(s.outputValid && s.base.outputRaw == lastSent);
+  // Third step must slew from lastSent (delta <= 8), never 16 raw.
+  auto next = step(s, c, 120u, z - 30u);
+  assert(next.tx && absDiff(next.raw, lastSent) <= (int)MODE_H_CARRIER_SLEW_MAX_RAW);
+}
+
+static void stopCancelsPendingVisualRescue() {
+  ModeHConfigPure c = modeHDefaultConfigPure();
+  c.visualRescueEnabled = true;
+  c.visualRescueDelayMs = 500u;
+  ModeHStatePure s = {};
+  primeMoving(s, 0x3579u);
+  // Warning epoch 9 starts while moving -> rescue pending.
+  auto r = step(s, c, 100u, z + 20u, 9u, 100u, true);
+  assert(r.tx && r.phase == MH_WAIT && s.visualRescuePending);
+  // Vehicle stops -> pending rescue cleared and epoch consumed.
+  r = modeHStepPure(s, c, 300u, z + 20u, true, true, true, 0u, 9u, 100u, true);
+  assert(!r.tx && !s.visualRescuePending && s.visualWarningEpochSeen == 9u);
+  // Vehicle resumes moving and reconfirms past the old deadline -> must NOT fire rescue.
+  r = step(s, c, 700u, z + 20u, 9u, 100u, true);
+  assert(!r.tx);
+  r = step(s, c, 1100u, z + 20u, 9u, 100u, true);
+  assert(r.tx && r.phase == MH_WAIT && s.visualRescueCount == 0u && !s.visualRescuePending);
+}
+
+static void normalRampInPreservesValidZeroOutput() {
+  ModeHConfigPure c = modeHDefaultConfigPure();
+  ModeHStatePure s = {};
+  primeMoving(s, 0x468Au);
+  s.base.event = modeHGenerateEventPure(s, c);
+  s.base.eventValid = true;
+  s.base.event.waitDurationMs = 100u;
+  s.base.event.rampInDurationMs = 200u;
+  s.base.phase = MH_WAIT;
+  s.base.phaseStartMs = 100u;
+  s.base.outputRaw = 0u;
+  s.outputValid = true;
+  // Transition WAIT -> RAMP_IN at t=200 with extreme stock 4095 must keep baseline 0.
+  auto r = step(s, c, 200u, 4095u);
+  assert(r.tx && r.phase == MH_RAMP_IN);
+  assert(s.base.rampBaselineRaw == 0u && r.raw == 0u);
+}
+
 int run() {
   randomWalkStaysBoundedAndContinuous();
   deadbandFadeIsContinuous();
   carrierSlewPreventsZeroCrossSnap();
   dynamicRampOutTracksStock();
   visualRescueRampsFromCurrentOutput();
+  failedTxRevertPreservesSlewLimit();
+  stopCancelsPendingVisualRescue();
+  normalRampInPreservesValidZeroOutput();
   return 0;
 }
 } // namespace case_mode_h_sl_pure

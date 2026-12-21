@@ -488,6 +488,8 @@ struct ModeHStatePure {
   uint16_t carrierWalkRaw;
   bool carrierWalkValid;
   bool outputValid;  // outputRaw was transmitted in the current active session
+  uint16_t prevOutputRaw;
+  bool prevOutputValid;
 };
 
 static inline ModeHConfigPure modeHDefaultConfigPure() {
@@ -581,6 +583,8 @@ static inline void modeHResetRuntimePure(ModeHStatePure &s, uint8_t phase) {
   s.carrierWalkRaw = 0u;
   s.carrierWalkValid = false;
   s.outputValid = false;
+  s.prevOutputRaw = 0u;
+  s.prevOutputValid = false;
 }
 
 static inline void modeHReseedPure(ModeHStatePure &s, uint32_t seed) {
@@ -735,6 +739,11 @@ static inline uint16_t modeHSlewLimitPure(uint16_t target, uint16_t previous) {
   return target;
 }
 
+static inline void modeHRevertUnsentOutputPure(ModeHStatePure &s) {
+  s.base.outputRaw = s.prevOutputRaw;
+  s.outputValid = s.prevOutputValid;
+}
+
 static inline ModeHBaseStepResultPure modeHStepPure(
     ModeHStatePure &s,
     const ModeHConfigPure &c,
@@ -766,6 +775,11 @@ static inline ModeHBaseStepResultPure modeHStepPure(
     s.lastCarrierApplied = false;
     s.carrierWalkValid = false;
     s.outputValid = false;
+    s.prevOutputRaw = 0u;
+    s.prevOutputValid = false;
+    s.visualRescuePending = false;
+    s.visualRescuePendingSinceMs = 0u;
+    if (visualWarningEpoch != 0u) s.visualWarningEpochSeen = visualWarningEpoch;
     result.phase = s.base.phase;
     result.motion = s.base.motion;
     result.blockReason = motionBlock;
@@ -799,7 +813,7 @@ static inline ModeHBaseStepResultPure modeHStepPure(
     if (s.base.phase == MH_WAIT) {
       s.base.phase = MH_RAMP_IN;
       s.base.eventStartMs = s.base.phaseStartMs;
-      s.base.rampBaselineRaw = s.base.outputRaw != 0u ? s.base.outputRaw : sourceRaw;
+      s.base.rampBaselineRaw = s.outputValid ? s.base.outputRaw : sourceRaw;
       s.base.eventCount++;
       if (s.base.event.type == MH_EVENT_CORRECTION) s.base.correctionCount++;
       else s.base.simpleCount++;
@@ -860,6 +874,8 @@ static inline ModeHBaseStepResultPure modeHStepPure(
     raw = modeHBaseLerpRawPure(modeHBaseFinalEventRawPure(s.base.event), s.rampOutTargetRaw, p);
   }
 
+  s.prevOutputRaw = s.base.outputRaw;
+  s.prevOutputValid = s.outputValid;
   s.base.outputRaw = raw;
   s.outputValid = true;
   s.base.carrier = carrier;

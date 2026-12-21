@@ -115,6 +115,20 @@ int main() {
   assert(result.phase == H1_RAMP_IN);
   assert(state.visualRescueCount == 1u);
 
+  // Stopping cancels any pending rescue so motion reconfirmation cannot fire
+  // the stale pre-stop warning epoch.
+  primeMoving(state, 0x1006u);
+  config.visualRescueDelayMs = 500u;
+  result = step(state, config, 100u, 14u, 100u, true);
+  assert(state.visualRescuePending);
+  result = nagHumanV4StepPure(
+      state, config, 300u, center + 20u, true, true, true, 0u, 14u, 100u, true);
+  assert(!result.tx && !state.visualRescuePending && state.visualWarningEpochSeen == 14u);
+  result = step(state, config, 700u, 14u, 100u, true);
+  assert(!result.tx);
+  result = step(state, config, 1100u, 14u, 100u, true);
+  assert(result.tx && result.phase == H1_WAIT && state.visualRescueCount == 0u);
+
   // Range validation protects the dashboard/NVS boundary.
   config.visualRescueDelayMs = NAG_HUMAN_V4_VISUAL_RESCUE_MAX_DELAY_MS;
   assert(nagHumanV4ConfigValidPure(config));

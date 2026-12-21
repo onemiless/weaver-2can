@@ -80,6 +80,12 @@ static ModeHBaseStepResultPure nagHumanRuntimeStep(uint32_t nowMs,
   return result;
 }
 
+static void nagHumanRuntimeRevertUnsentOutput() {
+  portENTER_CRITICAL(&nagHumanMux);
+  modeHRevertUnsentOutputPure(modeHState);
+  portEXIT_CRITICAL(&nagHumanMux);
+}
+
 static ModeHStatePure modeHRuntimeSnapshot() {
   ModeHStatePure snapshot = {};
   portENTER_CRITICAL(&nagHumanMux);

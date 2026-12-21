@@ -62,6 +62,8 @@ struct NagHumanV4StatePure {
   uint16_t carrierWalkRaw;
   bool carrierWalkValid;
   bool outputValid;  // outputRaw was transmitted in the current active session
+  uint16_t prevOutputRaw;
+  bool prevOutputValid;
 };
 
 static inline NagHumanV4ConfigPure nagHumanV4DefaultConfigPure() {
@@ -155,6 +157,8 @@ static inline void nagHumanV4ResetRuntimePure(NagHumanV4StatePure &s, uint8_t ph
   s.carrierWalkRaw = 0u;
   s.carrierWalkValid = false;
   s.outputValid = false;
+  s.prevOutputRaw = 0u;
+  s.prevOutputValid = false;
 }
 
 static inline void nagHumanV4ReseedPure(NagHumanV4StatePure &s, uint32_t seed) {
@@ -309,6 +313,11 @@ static inline uint16_t nagHumanV4SlewLimitPure(uint16_t target, uint16_t previou
   return target;
 }
 
+static inline void nagHumanV4RevertUnsentOutputPure(NagHumanV4StatePure &s) {
+  s.base.outputRaw = s.prevOutputRaw;
+  s.outputValid = s.prevOutputValid;
+}
+
 static inline NagHumanV1StepResultPure nagHumanV4StepPure(
     NagHumanV4StatePure &s,
     const NagHumanV4ConfigPure &c,
@@ -340,6 +349,11 @@ static inline NagHumanV1StepResultPure nagHumanV4StepPure(
     s.lastCarrierApplied = false;
     s.carrierWalkValid = false;
     s.outputValid = false;
+    s.prevOutputRaw = 0u;
+    s.prevOutputValid = false;
+    s.visualRescuePending = false;
+    s.visualRescuePendingSinceMs = 0u;
+    if (visualWarningEpoch != 0u) s.visualWarningEpochSeen = visualWarningEpoch;
     result.phase = s.base.phase;
     result.motion = s.base.motion;
     result.blockReason = motionBlock;
@@ -373,7 +387,7 @@ static inline NagHumanV1StepResultPure nagHumanV4StepPure(
     if (s.base.phase == H1_WAIT) {
       s.base.phase = H1_RAMP_IN;
       s.base.eventStartMs = s.base.phaseStartMs;
-      s.base.rampBaselineRaw = s.base.outputRaw != 0u ? s.base.outputRaw : sourceRaw;
+      s.base.rampBaselineRaw = s.outputValid ? s.base.outputRaw : sourceRaw;
       s.base.eventCount++;
       if (s.base.event.type == H1_EVENT_CORRECTION) s.base.correctionCount++;
       else s.base.simpleCount++;
@@ -434,6 +448,8 @@ static inline NagHumanV1StepResultPure nagHumanV4StepPure(
     raw = nagHumanV1LerpRawPure(nagHumanV1FinalEventRawPure(s.base.event), s.rampOutTargetRaw, p);
   }
 
+  s.prevOutputRaw = s.base.outputRaw;
+  s.prevOutputValid = s.outputValid;
   s.base.outputRaw = raw;
   s.outputValid = true;
   s.base.carrier = carrier;

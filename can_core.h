@@ -1922,6 +1922,7 @@ static void nagProcessMcpFrame(const struct can_frame& rxf) {
 
   const uint32_t txEpoch = canTxEpochSnapshot();
   if (txEpoch == 0) {
+    if (modeNow == MODE_H && !modeHStopCarrier) nagHumanRuntimeRevertUnsentOutput();
     nagDiagRecordTxBlock(MCP_TX_MUTEX_BUSY, nowMs);
     return;
   }
@@ -1965,6 +1966,7 @@ static void nagProcessMcpFrame(const struct can_frame& rxf) {
       McpTxResultReason txReason = MCP_TX_INVALID_MSG;
       const bool attempted = canTxMcpSend(&txf, txEpoch, err, &txReason);
       if (!attempted) {
+        if (modeNow == MODE_H && !modeHStopCarrier) nagHumanRuntimeRevertUnsentOutput();
         nagDiagRecordTxBlock(txReason, nowMs);
         return;
       }
@@ -1996,6 +1998,7 @@ static void nagProcessMcpFrame(const struct can_frame& rxf) {
         nagLastTxBlockMs = 0;
         portEXIT_CRITICAL(&nagDiagMux);
       } else {
+        if (modeNow == MODE_H && !modeHStopCarrier) nagHumanRuntimeRevertUnsentOutput();
         mcpTxFail++;
         if (mcpTxFailConsecutive < 255) mcpTxFailConsecutive++;
         portENTER_CRITICAL(&nagDiagMux);

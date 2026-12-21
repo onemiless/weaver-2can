@@ -145,6 +145,8 @@ static void compareState(const legacy::NagHumanV4StatePure &a,const ModeHStatePu
   SAME(carrierWalkRaw);
   SAME(carrierWalkValid);
   SAME(outputValid);
+  SAME(prevOutputRaw);
+  SAME(prevOutputValid);
 }
 
 static uint32_t nextRandom(uint32_t &x) { x^=x<<13;x^=x>>17;x^=x<<5;return x; }
