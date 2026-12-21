@@ -24,10 +24,13 @@ enum CanBusMismatchPure : uint8_t {
 static constexpr uint8_t CAN_BUS_DETECT_MIN_HITS = 3u;
 static constexpr uint8_t CAN_BUS_DETECT_MIN_IDS = 2u;
 static constexpr uint8_t CAN_BUS_DETECT_MIN_EPAS370 = 5u;
-// Some IDs (0x118, 0x3FD, 0x3C2, a Party 0x399) appear on more than one bus.
-// With mixed evidence (or 0x370 as the only Party ID), decide only after this
-// many matching frames.
-static constexpr uint16_t CAN_BUS_DETECT_MIXED_MIN_FRAMES = 24u;
+// Party CAN shares 0x370/0x257/0x118/0x108 with Chassis/Body at 100-250 Hz,
+// while Chassis-exclusive (0x239/0x24A/0x247/0x399/0x488) and Body-exclusive
+// (0x3F5/0x102/0x103/0x334/0x332/0x312/0x3A1) frames arrive at 1-10 Hz.
+// Never lock PARTY until a real observation window has elapsed with zero
+// competing Chassis/Body qualification.
+static constexpr uint32_t CAN_BUS_DETECT_PARTY_WINDOW_MS = 1000u;
+static constexpr uint16_t CAN_BUS_DETECT_PARTY_WINDOW_FRAMES = 120u;
 
 struct CanBusDetectFingerprintPure {
   uint16_t id;
@@ -35,25 +38,26 @@ struct CanBusDetectFingerprintPure {
   uint8_t minDlc;
 };
 
-// Party 0x370 is handled separately because it also needs a valid checksum.
+// Fingerprints use bus-exclusive IDs for CHASSIS and BODY so shared IDs
+// (0x3FD on Body+Chassis; 0x249/0x3C2 on Body+Chassis; 0x370/0x257/0x118 on
+// Party+Chassis/Body) cannot cause a premature misclassification at boot.
 static constexpr CanBusDetectFingerprintPure CAN_BUS_DETECT_FINGERPRINTS[] = {
   {0x370u, CAN_BUS_DETECT_PARTY, 8u},   // EPAS steering torque (checksum)
   {0x257u, CAN_BUS_DETECT_PARTY, 8u},   // DI vehicle speed
   {0x108u, CAN_BUS_DETECT_PARTY, 8u},   // DI torque
   {0x118u, CAN_BUS_DETECT_PARTY, 8u},   // DI system status / gear
-  {0x3F5u, CAN_BUS_DETECT_BODY, 1u},    // lighting
-  {0x102u, CAN_BUS_DETECT_BODY, 1u},    // doors left
-  {0x103u, CAN_BUS_DETECT_BODY, 1u},    // doors right
-  {0x334u, CAN_BUS_DETECT_BODY, 1u},    // powertrain UI
-  {0x332u, CAN_BUS_DETECT_BODY, 1u},    // BMS brick min/max
-  {0x312u, CAN_BUS_DETECT_BODY, 1u},    // BMS thermal
-  {0x3A1u, CAN_BUS_DETECT_BODY, 1u},    // BMS thermal
-  {0x249u, CAN_BUS_DETECT_BODY, 1u},    // left stalk
-  {0x3C2u, CAN_BUS_DETECT_BODY, 1u},    // VCLEFT switch
-  {0x399u, CAN_BUS_DETECT_CHASSIS, 6u}, // DAS status
-  {0x3FDu, CAN_BUS_DETECT_CHASSIS, 8u}, // UI driver assist control
-  {0x239u, CAN_BUS_DETECT_CHASSIS, 8u}, // DAS lanes
-  {0x24Au, CAN_BUS_DETECT_CHASSIS, 8u}  // DAS visual debug
+  {0x3F5u, CAN_BUS_DETECT_BODY, 1u},    // VCFRONT lighting (Body-only)
+  {0x102u, CAN_BUS_DETECT_BODY, 1u},    // VCLEFT doors (Body-only)
+  {0x103u, CAN_BUS_DETECT_BODY, 1u},    // VCRIGHT doors (Body-only)
+  {0x334u, CAN_BUS_DETECT_BODY, 1u},    // UI powertrain (Body-only)
+  {0x332u, CAN_BUS_DETECT_BODY, 1u},    // BMS brick min/max (Body-only)
+  {0x312u, CAN_BUS_DETECT_BODY, 1u},    // BMS thermal (Body-only)
+  {0x3A1u, CAN_BUS_DETECT_BODY, 1u},    // VCFRONT thermal (Body-only)
+  {0x399u, CAN_BUS_DETECT_CHASSIS, 6u}, // DAS status (Chassis)
+  {0x239u, CAN_BUS_DETECT_CHASSIS, 8u}, // DAS lanes (Chassis-only)
+  {0x24Au, CAN_BUS_DETECT_CHASSIS, 8u}, // DAS visual debug (Chassis-only)
+  {0x247u, CAN_BUS_DETECT_CHASSIS, 8u}, // DAS autopilot debug (Chassis-only)
+  {0x488u, CAN_BUS_DETECT_CHASSIS, 4u}  // DAS steering control (Chassis-only)
 };
 static constexpr uint8_t CAN_BUS_DETECT_FINGERPRINT_COUNT =
     (uint8_t)(sizeof(CAN_BUS_DETECT_FINGERPRINTS) /
@@ -66,6 +70,8 @@ struct CanBusDetectStatePure {
   uint32_t idMask[4];  // distinct fingerprint entries per role
   uint16_t epas370Valid;
   uint16_t total;      // matching frames, all roles (saturating)
+  uint32_t firstPartyMs;
+  bool firstPartySeen;
 };
 
 static inline void canBusDetectResetPure(CanBusDetectStatePure &s) {
@@ -90,19 +96,20 @@ static inline bool canBusDetectRoleQualifiedPure(const CanBusDetectStatePure &s,
                                                  uint8_t role) {
   const bool generic = s.hits[role] >= CAN_BUS_DETECT_MIN_HITS &&
       canBusDetectPopcountPure(s.idMask[role]) >= CAN_BUS_DETECT_MIN_IDS;
-  // Party must have carried at least one checksum-valid EPAS 0x370: Mode H
-  // injects 0x370, and 0x257/0x118 also appear on other buses.
+  // Party must carry checksum-valid EPAS 0x370 frames (Mode H injects 0x370).
   if (role == CAN_BUS_DETECT_PARTY)
-    return s.epas370Valid >= CAN_BUS_DETECT_MIN_EPAS370 ||
-           (generic && s.epas370Valid >= 1u);
+    return s.epas370Valid >= CAN_BUS_DETECT_MIN_EPAS370;
   return generic;
 }
 
 // Observe one frame. Returns the (possibly newly) locked role.
+// Pass nowMs (e.g. millis()) on MCU; when nowMs == 0 in frame-only tests,
+// Party uses the frame-count window (CAN_BUS_DETECT_PARTY_WINDOW_FRAMES).
 static inline uint8_t canBusDetectObservePure(CanBusDetectStatePure &s,
                                               uint32_t id, bool extended,
                                               bool remote, uint8_t dlc,
-                                              const uint8_t *data) {
+                                              const uint8_t *data,
+                                              uint32_t nowMs = 0u) {
   if (s.role != CAN_BUS_DETECT_UNKNOWN) return s.role;
   if (extended || remote || id > 0x7FFu || !data) return s.role;
   for (uint8_t i = 0; i < CAN_BUS_DETECT_FINGERPRINT_COUNT; ++i) {
@@ -113,38 +120,50 @@ static inline uint8_t canBusDetectObservePure(CanBusDetectStatePure &s,
       if (!canBusDetectEpas370ChecksumPure(data, dlc)) return s.role;
       if (s.epas370Valid < 0xFFFFu) s.epas370Valid++;
     }
+    if (fp.role == CAN_BUS_DETECT_PARTY && !s.firstPartySeen && nowMs != 0u) {
+      s.firstPartyMs = nowMs;
+      s.firstPartySeen = true;
+    }
     if (s.hits[fp.role] < 0xFFFFu) s.hits[fp.role]++;
     s.idMask[fp.role] |= (1UL << i);
     if (s.total < 0xFFFFu) s.total++;
     break;
   }
-  // Clean bus (one role seen): lock as soon as it qualifies. Mixed evidence:
-  // after enough frames, lock the qualified role with strictly the most
-  // distinct IDs; a tie keeps the bus UNKNOWN (TX stays blocked).
-  uint8_t rolesSeen = 0;
-  for (uint8_t r = CAN_BUS_DETECT_PARTY; r <= CAN_BUS_DETECT_CHASSIS; ++r)
-    if (s.hits[r]) ++rolesSeen;
-  if (rolesSeen > 1u && s.total < CAN_BUS_DETECT_MIXED_MIN_FRAMES) return s.role;
-  uint8_t best = CAN_BUS_DETECT_UNKNOWN, bestIds = 0;
-  bool tie = false;
-  for (uint8_t r = CAN_BUS_DETECT_PARTY; r <= CAN_BUS_DETECT_CHASSIS; ++r) {
-    if (!canBusDetectRoleQualifiedPure(s, r)) continue;
-    const uint8_t ids = canBusDetectPopcountPure(s.idMask[r]);
-    if (best == CAN_BUS_DETECT_UNKNOWN || ids > bestIds) {
-      best = r; bestIds = ids; tie = false;
-    } else if (ids == bestIds) {
-      tie = true;
+
+  // Tier 1: Exclusive CHASSIS markers (DAS lanes/visual/debug/steering/status).
+  // Real Chassis CAN also carries 0x370/0x257/0x118, so Chassis ALWAYS takes
+  // precedence over Party once >= 2 distinct Chassis IDs and >= 3 hits arrive.
+  const bool chassisQualified =
+      canBusDetectRoleQualifiedPure(s, CAN_BUS_DETECT_CHASSIS);
+  const bool bodyQualified =
+      canBusDetectRoleQualifiedPure(s, CAN_BUS_DETECT_BODY);
+  if (chassisQualified && !bodyQualified) {
+    s.role = CAN_BUS_DETECT_CHASSIS;
+    return s.role;
+  }
+  // Tier 2: Exclusive BODY markers (VCFRONT/VCLEFT/VCRIGHT/BMS/UI powertrain).
+  // Real Body CAN also carries 0x257/0x118/0x108/0x3FD, so Body takes
+  // precedence over Party when no Chassis-exclusive IDs have qualified.
+  if (bodyQualified && !chassisQualified &&
+      canBusDetectPopcountPure(s.idMask[CAN_BUS_DETECT_CHASSIS]) < CAN_BUS_DETECT_MIN_IDS) {
+    s.role = CAN_BUS_DETECT_BODY;
+    return s.role;
+  }
+  // Conflicting Chassis + Body exclusive IDs stay UNKNOWN (fail-closed).
+  if (chassisQualified && bodyQualified) return s.role;
+
+  // Tier 3: PARTY requires checksum-valid 0x370 AND a full observation window
+  // during which neither Chassis nor Body exclusive markers qualified.
+  if (canBusDetectRoleQualifiedPure(s, CAN_BUS_DETECT_PARTY) &&
+      s.hits[CAN_BUS_DETECT_BODY] == 0u) {
+    const bool timeElapsed = s.firstPartySeen &&
+        (uint32_t)(nowMs - s.firstPartyMs) >= CAN_BUS_DETECT_PARTY_WINDOW_MS;
+    const bool frameWindowElapsed =
+        !s.firstPartySeen && s.hits[CAN_BUS_DETECT_PARTY] >= CAN_BUS_DETECT_PARTY_WINDOW_FRAMES;
+    if (timeElapsed || frameWindowElapsed) {
+      s.role = CAN_BUS_DETECT_PARTY;
     }
   }
-  // Mixed evidence also needs the winner to out-number every other role.
-  if (rolesSeen > 1u && best != CAN_BUS_DETECT_UNKNOWN)
-    for (uint8_t r = CAN_BUS_DETECT_PARTY; r <= CAN_BUS_DETECT_CHASSIS; ++r)
-      if (r != best && canBusDetectPopcountPure(s.idMask[r]) >= bestIds) tie = true;
-  // 0x370 alone (one distinct ID) also waits for the window: it can outpace
-  // slower Body/Chassis frames, and a false Party lock would arm Mode H TX.
-  if (best == CAN_BUS_DETECT_PARTY && bestIds < CAN_BUS_DETECT_MIN_IDS &&
-      s.total < CAN_BUS_DETECT_MIXED_MIN_FRAMES) return s.role;
-  if (best != CAN_BUS_DETECT_UNKNOWN && !tie) s.role = best;
   return s.role;
 }
 

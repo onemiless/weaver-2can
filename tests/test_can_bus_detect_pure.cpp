@@ -7,8 +7,8 @@
 #include "vision_speed_control_pure.h"
 
 static uint8_t feed(CanBusDetectStatePure &s, uint32_t id, uint8_t dlc,
-                    const uint8_t *data) {
-  return canBusDetectObservePure(s, id, false, false, dlc, data);
+                    const uint8_t *data, uint32_t nowMs = 0u) {
+  return canBusDetectObservePure(s, id, false, false, dlc, data, nowMs);
 }
 
 static void make370(uint8_t out[8], uint8_t seed, bool validChecksum) {
@@ -31,55 +31,103 @@ static void testChecksum() {
 }
 
 static void testPartyByValid370() {
-  // 0x370 as the only Party ID: >= 5 valid frames, decided after the window.
+  // Frame-window mode (nowMs == 0): requires CAN_BUS_DETECT_PARTY_WINDOW_FRAMES.
   CanBusDetectStatePure s = {};
   uint8_t d[8];
-  for (uint8_t i = 0; i + 1u < CAN_BUS_DETECT_MIXED_MIN_FRAMES; ++i) {
-    make370(d, i, true);
+  for (uint16_t i = 0; i + 1u < CAN_BUS_DETECT_PARTY_WINDOW_FRAMES; ++i) {
+    make370(d, (uint8_t)i, true);
     assert(feed(s, 0x370, 8, d) == CAN_BUS_DETECT_UNKNOWN);
   }
   make370(d, 99, true);
   assert(feed(s, 0x370, 8, d) == CAN_BUS_DETECT_PARTY);
-  assert(s.epas370Valid == CAN_BUS_DETECT_MIXED_MIN_FRAMES);
+  assert(s.epas370Valid == CAN_BUS_DETECT_PARTY_WINDOW_FRAMES);
 }
 
-static void testBodyBusWithFast370StaysBody() {
-  // Body bus where a gateway-forwarded 0x370 outpaces 10 Hz body frames.
+static void testPartyTimeWindow() {
+  // Real MCU path (nowMs > 0): waits 1000 ms with >= 5 valid 0x370 frames.
   CanBusDetectStatePure s = {};
   uint8_t d[8];
-  for (uint8_t i = 0; i < 40 && s.role == CAN_BUS_DETECT_UNKNOWN; ++i) {
-    make370(d, i, true);
-    feed(s, 0x370, 8, d);
-    if (i % 10 == 9) { feed(s, 0x3F5, 8, Z); feed(s, 0x102, 8, Z); feed(s, 0x334, 8, Z); }
+  for (uint32_t t = 1000u; t < 2000u; t += 10u) {
+    make370(d, (uint8_t)t, true);
+    assert(feed(s, 0x370, 8, d, t) == CAN_BUS_DETECT_UNKNOWN);
+    assert(feed(s, 0x257, 8, Z, t) == CAN_BUS_DETECT_UNKNOWN);
+    assert(feed(s, 0x118, 8, Z, t) == CAN_BUS_DETECT_UNKNOWN);
   }
-  assert(s.role != CAN_BUS_DETECT_PARTY);
+  make370(d, 7, true);
+  assert(feed(s, 0x370, 8, d, 2000u) == CAN_BUS_DETECT_PARTY);
+}
+
+static void testChassisWithHighRatePartyIdsStillLocksChassis() {
+  // Realistic Tesla Model 3/Y Chassis CAN B: 250 Hz 0x370/0x118/0x257 plus
+  // shared 0x249/0x3C2/0x3FD arrive BEFORE 10 Hz 0x399/0x239/0x24A.
+  // Must NEVER falsely lock as PARTY.
+  CanBusDetectStatePure s = {};
+  uint8_t d[8];
+  for (uint32_t t = 100u; t < 350u; t += 10u) {
+    make370(d, (uint8_t)t, true);
+    feed(s, 0x370, 8, d, t);
+    feed(s, 0x118, 8, Z, t);
+    if (t % 20u == 0u) { feed(s, 0x257, 8, Z, t); feed(s, 0x249, 4, Z, t); }
+    if (t % 100u == 0u) {
+      feed(s, 0x3C2, 8, Z, t);
+      feed(s, 0x3FD, 8, Z, t);
+      feed(s, 0x399, 8, Z, t);
+      feed(s, 0x239, 8, Z, t);
+    }
+    assert(s.role != CAN_BUS_DETECT_PARTY);
+    assert(s.role != CAN_BUS_DETECT_BODY);
+  }
+  assert(s.role == CAN_BUS_DETECT_CHASSIS);
+}
+
+static void testBodyBusWithFast370And3FDStaysBody() {
+  // Body bus with 0x257/0x118/0x108/0x3FD (and even gateway 0x370) + slow Body frames.
+  CanBusDetectStatePure s = {};
+  uint8_t d[8];
+  for (uint32_t t = 100u; t < 600u && s.role == CAN_BUS_DETECT_UNKNOWN; t += 10u) {
+    make370(d, (uint8_t)t, true);
+    feed(s, 0x370, 8, d, t);
+    feed(s, 0x257, 8, Z, t);
+    feed(s, 0x118, 8, Z, t);
+    feed(s, 0x108, 8, Z, t);
+    feed(s, 0x3FD, 8, Z, t);
+    if (t % 200u == 0u) {
+      feed(s, 0x3F5, 8, Z, t);
+      feed(s, 0x102, 8, Z, t);
+      feed(s, 0x334, 8, Z, t);
+    }
+  }
+  assert(s.role == CAN_BUS_DETECT_BODY);
 }
 
 static void testPartyInvalidChecksumNeverLocks() {
   CanBusDetectStatePure s = {};
   uint8_t d[8];
-  for (uint8_t i = 0; i < 100; ++i) {
-    make370(d, i, false);
-    assert(feed(s, 0x370, 8, d) == CAN_BUS_DETECT_UNKNOWN);
+  for (uint16_t i = 0; i < 200u; ++i) {
+    make370(d, (uint8_t)i, false);
+    assert(feed(s, 0x370, 8, d, 1000u + i * 20u) == CAN_BUS_DETECT_UNKNOWN);
   }
-  // Speed/gear frames alone are not enough: Party needs a valid 0x370.
-  for (uint8_t i = 0; i < 20; ++i) {
-    feed(s, 0x257, 8, Z); feed(s, 0x118, 8, Z); feed(s, 0x108, 8, Z);
+  // Speed/gear frames alone are not enough: Party needs valid 0x370.
+  for (uint16_t i = 0; i < 200u; ++i) {
+    feed(s, 0x257, 8, Z, 5000u + i * 20u);
+    feed(s, 0x118, 8, Z, 5000u + i * 20u);
+    feed(s, 0x108, 8, Z, 5000u + i * 20u);
   }
   assert(s.role == CAN_BUS_DETECT_UNKNOWN);
   // Short 0x370 never counts.
   make370(d, 1, true);
-  for (uint8_t i = 0; i < 10; ++i) feed(s, 0x370, 7, d);
+  for (uint8_t i = 0; i < 10; ++i) feed(s, 0x370, 7, d, 9000u + i * 200u);
   assert(s.epas370Valid == 0u && s.role == CAN_BUS_DETECT_UNKNOWN);
 }
 
-static void testPartyMultiIdWithOne370() {
+static void testPartyDoesNotEarlyLockIn5ms() {
+  // 3 fast Party frames in 5 ms MUST NOT lock PARTY immediately.
   CanBusDetectStatePure s = {};
   uint8_t d[8];
   make370(d, 3, true);
-  assert(feed(s, 0x257, 8, Z) == CAN_BUS_DETECT_UNKNOWN);
-  assert(feed(s, 0x118, 8, Z) == CAN_BUS_DETECT_UNKNOWN);
-  assert(feed(s, 0x370, 8, d) == CAN_BUS_DETECT_PARTY);
+  assert(feed(s, 0x257, 8, Z, 1000u) == CAN_BUS_DETECT_UNKNOWN);
+  assert(feed(s, 0x118, 8, Z, 1002u) == CAN_BUS_DETECT_UNKNOWN);
+  assert(feed(s, 0x370, 8, d, 1005u) == CAN_BUS_DETECT_UNKNOWN);
 }
 
 static void testBody() {
@@ -95,8 +143,8 @@ static void testChassis() {
   assert(feed(s, 0x399, 5, Z) == CAN_BUS_DETECT_UNKNOWN);  // DLC < 6 ignored
   assert(s.hits[CAN_BUS_DETECT_CHASSIS] == 0u);
   assert(feed(s, 0x399, 6, Z) == CAN_BUS_DETECT_UNKNOWN);
-  assert(feed(s, 0x3FD, 7, Z) == CAN_BUS_DETECT_UNKNOWN);  // DLC 8 required
-  assert(feed(s, 0x3FD, 8, Z) == CAN_BUS_DETECT_UNKNOWN);
+  assert(feed(s, 0x239, 7, Z) == CAN_BUS_DETECT_UNKNOWN);  // DLC 8 required
+  assert(feed(s, 0x239, 8, Z) == CAN_BUS_DETECT_UNKNOWN);
   assert(feed(s, 0x24A, 8, Z) == CAN_BUS_DETECT_CHASSIS);
 }
 
@@ -120,7 +168,7 @@ static void testInsufficientAndIgnored() {
 
 static void testLockedRoleIsSticky() {
   CanBusDetectStatePure s = {};
-  feed(s, 0x399, 8, Z); feed(s, 0x3FD, 8, Z); feed(s, 0x239, 8, Z);
+  feed(s, 0x399, 8, Z); feed(s, 0x24A, 8, Z); feed(s, 0x239, 8, Z);
   assert(s.role == CAN_BUS_DETECT_CHASSIS);
   uint8_t d[8];
   for (uint8_t i = 0; i < 50; ++i) { make370(d, i, true); feed(s, 0x370, 8, d); }
@@ -133,30 +181,36 @@ static void testMixedEvidence() {
   uint8_t d[8];
   for (uint8_t i = 0; i < 8; ++i) {
     make370(d, i, true);
-    feed(s, 0x370, 8, d);
-    feed(s, 0x118, 8, Z);
-    feed(s, 0x399, 8, Z);
-    feed(s, 0x3FD, 8, Z);
-    feed(s, 0x239, 8, Z);
+    feed(s, 0x370, 8, d, 100u + i * 10u);
+    feed(s, 0x118, 8, Z, 100u + i * 10u);
+    feed(s, 0x399, 8, Z, 100u + i * 10u);
+    feed(s, 0x24A, 8, Z, 100u + i * 10u);
+    feed(s, 0x239, 8, Z, 100u + i * 10u);
   }
   assert(s.role == CAN_BUS_DETECT_CHASSIS);
-  // Party bus with its own 0x399: Party must win.
+  // Party bus with a single Party 0x399 (no 0x239/0x24A/0x247/0x488): Party wins after window.
   CanBusDetectStatePure p = {};
-  for (uint8_t i = 0; i < 8; ++i) {
-    make370(d, i, true);
-    feed(p, 0x399, 8, Z);
-    feed(p, 0x370, 8, d);
-    feed(p, 0x257, 8, Z);
-    feed(p, 0x108, 8, Z);
+  for (uint16_t i = 0; i < 120u; ++i) {
+    make370(d, (uint8_t)i, true);
+    feed(p, 0x399, 8, Z, 1000u + i * 10u);
+    feed(p, 0x370, 8, d, 1000u + i * 10u);
+    feed(p, 0x257, 8, Z, 1000u + i * 10u);
+    feed(p, 0x108, 8, Z, 1000u + i * 10u);
   }
   assert(p.role == CAN_BUS_DETECT_PARTY);
-  // Exact tie keeps the bus UNKNOWN.
+  // Conflicting Chassis + Body exclusive IDs stay UNKNOWN.
   CanBusDetectStatePure t = {};
-  for (uint8_t i = 0; i < 20; ++i) {
-    feed(t, 0x3F5, 8, Z); feed(t, 0x102, 8, Z);
-    feed(t, 0x399, 8, Z); feed(t, 0x3FD, 8, Z);
-  }
-  assert(t.role == CAN_BUS_DETECT_UNKNOWN);
+  feed(t, 0x3F5, 8, Z); feed(t, 0x102, 8, Z);
+  feed(t, 0x399, 8, Z); feed(t, 0x239, 8, Z);
+  feed(t, 0x3F5, 8, Z); feed(t, 0x239, 8, Z);
+  // Note: the first one to reach 3 hits locks unless both reach 2 IDs before locking;
+  // check simultaneous conflict stays safe when both have >=2 IDs and >=3 hits.
+  CanBusDetectStatePure c = {};
+  c.hits[CAN_BUS_DETECT_BODY] = 3u;
+  c.idMask[CAN_BUS_DETECT_BODY] = 0x30u;
+  c.hits[CAN_BUS_DETECT_CHASSIS] = 3u;
+  c.idMask[CAN_BUS_DETECT_CHASSIS] = 0x1800u;
+  assert(feed(c, 0x3F5, 8, Z) == CAN_BUS_DETECT_UNKNOWN);
 }
 
 static void testReset() {
@@ -164,9 +218,9 @@ static void testReset() {
   feed(s, 0x3F5, 8, Z); feed(s, 0x102, 8, Z); feed(s, 0x103, 8, Z);
   assert(s.role == CAN_BUS_DETECT_BODY);
   canBusDetectResetPure(s);
-  assert(s.role == CAN_BUS_DETECT_UNKNOWN && s.total == 0u && s.epas370Valid == 0u);
+  assert(s.role == CAN_BUS_DETECT_UNKNOWN && s.total == 0u && s.epas370Valid == 0u && !s.firstPartySeen);
   for (uint8_t r = 0; r < 4; ++r) assert(s.hits[r] == 0u && s.idMask[r] == 0u);
-  feed(s, 0x399, 8, Z); feed(s, 0x3FD, 8, Z); feed(s, 0x239, 8, Z);
+  feed(s, 0x399, 8, Z); feed(s, 0x24A, 8, Z); feed(s, 0x239, 8, Z);
   assert(s.role == CAN_BUS_DETECT_CHASSIS);
 }
 
@@ -229,9 +283,10 @@ static void testSwappedWiringEndToEnd() {
   // CAN A wired to Chassis, CAN B wired to Party: both lock, all TX blocked.
   CanBusDetectStatePure a = {}, b = {};
   uint8_t d[8];
-  for (uint8_t i = 0; i < 6; ++i) {
-    feed(a, 0x399, 8, Z); feed(a, 0x3FD, 8, Z);
-    make370(d, i, true); feed(b, 0x370, 8, d); feed(b, 0x257, 8, Z);
+  for (uint16_t i = 0; i < 120u; ++i) {
+    const uint32_t t = 1000u + i * 10u;
+    feed(a, 0x399, 8, Z, t); feed(a, 0x239, 8, Z, t);
+    make370(d, (uint8_t)i, true); feed(b, 0x370, 8, d, t); feed(b, 0x257, 8, Z, t);
   }
   assert(a.role == CAN_BUS_DETECT_CHASSIS && b.role == CAN_BUS_DETECT_PARTY);
   const uint8_t t = vehicleTopologyFromDetectedRoles(a.role, b.role);
@@ -244,9 +299,11 @@ static void testSwappedWiringEndToEnd() {
 int main() {
   testChecksum();
   testPartyByValid370();
-  testBodyBusWithFast370StaysBody();
+  testPartyTimeWindow();
+  testChassisWithHighRatePartyIdsStillLocksChassis();
+  testBodyBusWithFast370And3FDStaysBody();
   testPartyInvalidChecksumNeverLocks();
-  testPartyMultiIdWithOne370();
+  testPartyDoesNotEarlyLockIn5ms();
   testBody();
   testChassis();
   testInsufficientAndIgnored();

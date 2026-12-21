@@ -230,12 +230,14 @@ static volatile uint8_t canBDetectedRole = CAN_BUS_DETECT_UNKNOWN;
 
 static inline void canADetectObserve(uint32_t id, uint8_t dlc, const uint8_t *data) {
   if (canADetectedRole != CAN_BUS_DETECT_UNKNOWN) return;
-  canADetectedRole = canBusDetectObservePure(canADetect, id, false, false, dlc, data);
+  const uint32_t now = (uint32_t)millis();
+  canADetectedRole = canBusDetectObservePure(canADetect, id, false, false, dlc, data, now ? now : 1u);
 }
 
 static inline void canBDetectObserve(uint32_t id, uint8_t dlc, const uint8_t *data) {
   if (canBDetectedRole != CAN_BUS_DETECT_UNKNOWN) return;
-  canBDetectedRole = canBusDetectObservePure(canBDetect, id, false, false, dlc, data);
+  const uint32_t now = (uint32_t)millis();
+  canBDetectedRole = canBusDetectObservePure(canBDetect, id, false, false, dlc, data, now ? now : 1u);
 }
 
 // Called with the owning CAN task parked or from that task (recovery).
