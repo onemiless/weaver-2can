@@ -1994,9 +1994,6 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
 <script>
 (()=>{
 const exact=Object.fromEntries(`
-SINGLE	单击
-DOUBLE	双击
-LONG	长按
 of	/
 Steering	转向辅助中
 Navigating	导航驾驶中
@@ -2007,13 +2004,6 @@ Navigate on Autopilot is active.	自动辅助导航驾驶已启用。
 Autopilot · Autosteer (restricted)	自动辅助驾驶 · 自动转向辅助（受限）
 Autopilot · state unknown	自动辅助驾驶 · 状态未知
 AP Unknown	AP 状态未知
-Single TX	单次发送
-Stabilization	稳定中
-STABILIZATION	稳定中
-NOA exit confirmation	NOA 退出确认
-EXIT WAIT	退出等待
-NOA INACTIVE	NOA 未激活
-WAITING FOR LANE	等待车道
 DELAY	延迟中
 ALLOW	允许
 BLOCK	阻止
@@ -2070,8 +2060,6 @@ Waiting for Autopilot to engage.	等待 Autopilot 启用。
 Stock torque Nm	原厂扭矩 Nm
 Hands-On state	手握方向盘状态
 Nag Killer	提醒抑制
-NOA only	仅限 NOA
-Waiting for NOA	等待 NOA
 AP only	仅限 AP
 Waiting for CAN data	等待 CAN 数据
 Last TX	上次发送
@@ -2080,10 +2068,6 @@ TX OK	发送成功
 Fail	失败
 No frames yet	尚未收到帧
 Devices	设备
- / 3 paired	 / 3 已配对
-+ Add Button	+ 添加按钮
-Wireless Settings ›	无线设置 ›
-Paired Buttons	已配对按钮
 Settings	设置
 Vehicle profile · locked at boot	车型配置 · 启动时锁定
 Change	更改
@@ -2096,21 +2080,15 @@ Disable Driver Monitoring	禁用驾驶员监控
 Request cabin-camera monitoring off during Autopilot.	在 Autopilot 期间请求关闭座舱摄像头监控。
 Visual Speed Control	视觉限速控制
 Request visual speed control off.	请求关闭视觉限速控制。
-Signal automatically for NOA lane changes.	NOA 变道时自动开启转向灯。
 Summon Status	智能召唤状态
 View the current Summon session and status.	查看当前智能召唤会话和状态。
 Country / Map	国家 / 地图
 Change country and map signals.	更改国家和地图信号。
-Lane Change	变道设置
-Change acceleration response for this drive.	更改本次驾驶的加速响应。
-Re-engage AP after a signaled lane change.	在转向灯变道完成后重新启用 AP。
-Use Chill acceleration and chosen regen during AP.	AP 期间使用舒适加速和所选能量回收强度。
 LAB Menu	实验室菜单
 Show experimental controls and capture tools.	显示实验性控制和采集工具。
 System	系统
 Firmware	固件
 Current application	当前应用程序
-Wireless	无线连接
 Appearance	外观
 Follows phone setting	跟随手机设置
 FOLLOW PHONE	跟随手机
@@ -2128,17 +2106,11 @@ Firmware Update	固件更新
 Install an application .bin file	安装应用程序 .bin 文件
 Restart controller	重启控制器
 Reset Feature Settings	重置功能设置
-DANGER	危险
-Review warnings before enabling	启用前请阅读警告
-Override 0x331 on Chassis CAN while enabled.	开启后在 CH（Chassis）CAN 上覆盖 0x331。
 Driving State · live	驾驶状态 · 实时
 Waiting	等待中
 Gear	挡位
 ALC STATE	自动变道状态
 Research Tools	研究工具
-Test Summon heartbeat signals.	测试智能召唤心跳信号。
-Test lane-change enable signals.	测试自动变道启用信号。
-Test window opening in Park.	测试在驻车挡打开车窗。
 CAN Research Capture	CAN 研究采集
 Record and download CAN signals.	记录并下载 CAN 信号。
 Driver Monitoring Capture	驾驶员监控采集
@@ -2151,10 +2123,8 @@ Cancel	取消
 Apply	应用
 Retry	重试
 Remove	移除
-Rename	重命名
 Connect	连接
 Disconnect	断开连接
-Forget Device	移除设备
 Done	完成
 Select	选择
 Save Labels	保存标签
@@ -2182,15 +2152,11 @@ Download Research CSV	下载研究数据 CSV
 Download Driver Monitoring CSV	下载驾驶员监控 CSV
 Reset CAN Research Capture	重置 CAN 研究采集
 Reset Driver Monitoring Capture	重置驾驶员监控采集
-Save Delay	保存延迟
-Save Wait Times	保存等待时间
-Apply Timing	应用时序
 Apply Mode H Tuning	应用 Mode H 参数
 Apply Mode H Tuning · Unsaved	应用 Mode H 参数 · 未保存
 Reset Current Profile	重置当前配置
 Reset Mode A	重置 Mode A
 Apply Wi-Fi Settings	应用 Wi-Fi 设置
-Send B6 Handshake	发送 B6 握手
 Resetting Firmware Settings	正在重置固件设置
 Factory Reset · Rebooting	恢复出厂设置 · 正在重启
 Reboot T-2CAN	重启 T-2CAN
@@ -2198,7 +2164,6 @@ Reset NAG to Mode H defaults?	要将 NAG 重置为 Mode H 默认值吗？
 Reboot T-2CAN now?	现在重启 T-2CAN 吗？
 Hard reinitialize CAN A and CAN B?	要强制重新初始化 CAN A 和 CAN B 吗？
 Reset runtime counters and permanently delete stored BUS OFF evidence?	要重置运行时计数器并永久删除已保存的 BUS OFF 证据吗？
-Open the driver window with a two-frame Auto Down test pulse?	要发送两帧自动下降测试脉冲来打开驾驶员车窗吗？
 Reset all CAN Research Capture segments and PRE snapshots?	要重置所有 CAN 研究采集分段和 PRE 快照吗？
 Reset all Driver Monitoring Capture segments?	要重置所有驾驶员监控采集分段吗？
 capture mode change failed	采集模式更改失败
@@ -2215,12 +2180,6 @@ Loading vehicle capabilities…	正在加载车辆功能…
 Loading…	正在加载…
 Saving…	正在保存…
 Applying…	正在应用…
-Saved · 2–10 seconds	已保存 · 2–10 秒
-Enter a whole number from 2 to 10 seconds	请输入 2 到 10 秒之间的整数
-Choose a raw value from 0 to 3	请选择 0 到 3 的原始值
-Session state unavailable · retrying	会话状态不可用 · 正在重试
-Session active · resets OFF on reboot	会话已激活 · 重启后关闭
-Session only · OFF after reboot	仅限本次会话 · 重启后关闭
 LAB is disabled	实验室已禁用
 Unsupported topology	不支持的拓扑
 Vehicle capabilities unavailable.	车辆功能信息不可用。
@@ -2289,13 +2248,7 @@ Waiting for stock	等待原厂数据
 Waiting for AP	等待 AP
 Stock already 0 · no TX	原厂值已为 0 · 无需发送
 UNSUPPORTED	不支持
-CHILL	舒适
-SPORT	运动
 STANDARD	标准
-AGGRESSIVE	激进
-MAD MAX	极限
-MINIMAL	最小
-REDUCED	减弱
 KOREA	韩国
 NEW ZEALAND	新西兰
 US	美国
@@ -2314,74 +2267,14 @@ Reconnecting…	正在重新连接…
 Connection Error	连接错误
 Offline	离线
 OFFLINE	离线
-Secure	安全
-Not secure	不安全
-Auto connect	自动连接
-Manual connect	手动连接
-Not currently connected	当前未连接
-Disconnected manually	已手动断开
-Connect manually now.	立即手动连接。
-Disconnect this button until manually reconnected.	断开此按钮，直到手动重新连接。
-Global Auto Connect is ON. This device setting controls whether this button participates.	全局自动连接已开启。此设备设置决定该按钮是否参与自动连接。
-Global Auto Connect is OFF in Settings → Wireless.	设置 → 无线连接中的全局自动连接已关闭。
-Global Auto Connect is off.	全局自动连接已关闭。
-Pair request could not be started.	无法启动配对请求。
-No buttons are currently paired.	当前没有已配对按钮。
-All devices connected	所有设备均已连接
-No devices connected	没有设备已连接
-One or more buttons need attention.	一个或多个按钮需要处理。
-T-2CAN will keep trying eligible buttons.	T-2CAN 会持续尝试连接可用的按钮。
-Multiple Buttons Found	发现多个按钮
-Searching…	正在搜索…
-More than one unregistered button is nearby. Choose the correct button.	附近有多个未注册按钮，请选择正确的按钮。
-A pairing-mode button was found. T-2CAN will start pairing automatically.	已发现处于配对模式的按钮，T-2CAN 将自动开始配对。
-AUTO PAIRING…	自动配对中…
-Already Added	已添加
-Scan Again	重新扫描
 Connecting	正在连接
-The button	该按钮
-Configure Button	配置按钮
-Couldn't Connect	无法连接
-CONNECTION ERROR	连接错误
-Try Again	重试
-Device found	已发现设备
-Securing connection	正在建立安全连接
-Preparing button	正在准备按钮
-New buttons start with no vehicle actions assigned.	新按钮默认未分配车辆操作。
-Single	单击
-Double	双击
 Long	长按
-Single press	单击
-Double press	双击
-Long press	长按
-Single Action	单击操作
-Double Action	双击操作
-Long Action	长按操作
-Choose what single press should do.	请选择单击时执行的操作。
-Choose what double press should do.	请选择双击时执行的操作。
-Choose what long press should do.	请选择长按时执行的操作。
-Choose Action	选择操作
 Select an option to apply it.	选择一个选项即可应用。
 Choose setting	选择设置
 Choose Setting	选择设置
-NOA Lane Change Cancel	取消 NOA 变道
-Acceleration Mode Toggle	切换加速模式
-Performance Mode	高性能模式
-Research Capture A	研究采集 A
-Research Capture B	研究采集 B
-Research Capture C	研究采集 C
-Research Capture D	研究采集 D
-Research Capture Reset	重置研究采集
 Unavailable for current profile	当前车型不可用
-BUTTON ACTIONS	按钮操作
-Device name	设备名称
 Diagnostics	诊断
 Connection	连接
-Connection settings	连接设置
-Auto Connect	自动连接
-Reconnects saved buttons automatically.	自动重新连接已保存的按钮。
-Registered Buttons	已注册按钮
-Wireless Settings	无线设置
 Wi-Fi	Wi-Fi
 WI-FI ACCESS POINT	Wi-Fi 接入点
 Dashboard access point	仪表盘接入点
@@ -2397,37 +2290,11 @@ Body	车身
 Request state	请求状态
 Stock → requested bit49	原厂 → 请求 bit49
 Selected bus · RX / age	所选总线 · 接收 / 时间
-OFF keeps the default AP behavior	关闭时保持默认 AP 行为
-Separate setting · default OFF	独立设置 · 默认关闭
-AP Policy	AP 策略
-Block during AP	AP 期间阻止
-Delay after AP	AP 后延迟
-AP DELAY (S)	AP 延迟（秒）
 Gate state	门控状态
 Remaining	剩余
-ACTION STATE	操作状态
-AVAILABILITY	可用性
-Stock 0x3C2 age	原厂 0x3C2 时间
-Requests / completed / blocked	请求 / 完成 / 阻止
-Stock raw	原厂原始数据
-Last TX raw	上次发送原始数据
-OPEN DRIVER WINDOW · AUTO DOWN	打开驾驶员车窗 · 自动下降
-Continuous Override	持续覆盖
-Raw Value	原始值
-Two-bit field · 0, 1, 2 or 3	两位字段 · 0、1、2 或 3
-RUNTIME STATE	运行状态
 GATE	门控
-Stock raw / age	原厂原始值 / 时间
-Selected / last applied	所选值 / 上次应用值
-Applied / TX fail / blocked	已应用 / 发送失败 / 已阻止
 Transport	传输
 Periodic	周期
-Bit 18 policy	Bit 18 策略
-Driver Monitoring bit43	驾驶员监控 bit43
-Runtime / template	运行时 / 模板
-Fast attempts / OK / FAIL	快速尝试 / 成功 / 失败
-Periodic OK / FAIL	周期成功 / 失败
-Quiet arm / fire / guard	静默准备 / 触发 / 防护
 PRIMARY PEAK MIN (Nm)	主峰值最小值（Nm）
 PRIMARY PEAK MAX (Nm)	主峰值最大值（Nm）
 WAIT MIN (s)	等待最小值（秒）
@@ -2453,34 +2320,11 @@ Current profile runtime	当前配置运行状态
 PHASE / EVENT	阶段 / 事件
 ENGINE OUTPUT	引擎输出
 Mode H tuning and live engine monitor.	Mode H 参数调整和实时引擎监控。
-SESSION TARGET	会话目标
-SESSION ORIGIN	会话来源
-TOTAL TX OK / FAIL	总发送成功 / 失败
-Immediate one-shot TX OK / FAIL	即时单次发送成功 / 失败
-Stock-follow TX OK / FAIL	跟随原厂发送成功 / 失败
-0x334 age / blocked	0x334 时间 / 阻止
-Apply Before AP Starts	在 AP 启动前应用
-OFF · AP ACTIVE ONLY · current/default behavior	关闭 · 仅限 AP 激活 · 当前/默认行为
-INJECTION GATE	注入门控
-STOCK / FORCED BIT1	原厂 / 强制 BIT1
-Last forced TX / age	上次强制发送 / 时间
 Gate-blocked	被门控阻止
-COMPOSITOR GATE	合成器门控
-0x3F8 RX age	0x3F8 接收时间
-0x3F8 gate-blocked frames	0x3F8 被门控阻止的帧
-AP GATE	AP 门控
-STOCK A / B	原厂 A / B
-CAN A stock / age / RX	CAN A 原厂值 / 时间 / 接收
-CAN B stock / age / RX	CAN B 原厂值 / 时间 / 接收
-Gate-blocked A / B	被门控阻止 A / B
-Last forced TX	上次强制发送
 Country preset	国家预设
 Map region	地图区域
 Gate-blocked target frames	被门控阻止的目标帧
 Last TX attempt	上次发送尝试
-STOCK BIT19	原厂 BIT19
-STOCK BIT47	原厂 BIT47
-Template / age / RX	模板 / 时间 / 接收
 STATE	状态
 SEGMENTS / MAX	分段数 / 上限
 CURRENT / LAST	当前 / 上次
@@ -2519,27 +2363,12 @@ SCREEN GLANCE	看向屏幕
 SIDE LOOK	侧看
 LOOK DOWN	低头
 TORQUE + LOOK AWAY	扭矩 + 视线移开
-LAST RESULT	上次结果
-Requests / blocked	请求 / 阻止
-Match your vehicle setting	匹配车辆设置
-AP ownership	AP 控制权
-Selected regen	所选能量回收
 NAG Continuity Monitor	NAG 连续性监控
-Re-engage Method	重新启用方式
 Choose one method	选择一种方式
-Choose a method	选择一种方式
-Use the selected AP input method.	使用所选的 AP 输入方式。
-Signal readiness	信号就绪状态
-Last cancellation	上次取消
-Attempts	尝试次数
-Inputs sent / failed	已发送输入 / 失败
-Cancel a lane change with the front door-open button.	通过前排车门打开按钮取消变道。
 Auto Speed Scroll	自动车速滚轮
 Periodic Right Speed	周期性右侧车速
 Right Speed	右侧车速
 Left Volume	左侧音量
-Scroll Click	滚轮单击
-Scroll Double Click	滚轮双击
 TSL9 Input Assist	TSL9 输入辅助
 TSL9 input assist mode	TSL9 输入辅助模式
 TSL9 Sequence	TSL9 序列
@@ -2578,37 +2407,6 @@ HANDSON RATE %	手握比率 %
 BURST MS	持续时间（毫秒）
 PAUSE MS	暂停时间（毫秒）
 TORQUE TABLE · B2 / B3 / Nm	扭矩表 · B2 / B3 / Nm
-SIGNAL DELAY (s)	信号延迟（秒）
-NOA stabilization	NOA 稳定时间
-NOA Start Wait (s)	NOA 启动等待（秒）
-Cancel Wait (s)	取消等待（秒）
-Cancel pause	取消暂停
-Signal Send Mode	信号发送方式
-FAST ECHO · 0 ms	快速回显 · 0 毫秒
-350 ms BURST	350 毫秒脉冲
-2 ms WAIT	2 毫秒等待
-Mode 1 MUX1 transmit wait	Mode 1 MUX1 发送等待
-Mode 1 MUX1 TX	Mode 1 MUX1 发送
-Mode 1 Post-MUX2 reinjection	Mode 1 MUX2 后重新注入
-Mode 2 MUX2 reinjection	Mode 2 MUX2 重新注入
-MUX2 DELAY (MS)	MUX2 延迟（毫秒）
-POST-MUX2 DELAY (MS)	MUX2 后延迟（毫秒）
-Send once after MUX2	在 MUX2 后发送一次
-SEND ONCE	发送一次
-Default STOCK	默认原厂
-Mode 1 · SmartSummonOnly · default STOCK	Mode 1 · SmartSummonOnly · 默认原厂
-Mode 2 always preserves the stock bit18 value	Mode 2 始终保留原厂 bit18 值
-V12 / V13 HW3	V12 / V13 HW3
-Mode 1 / 2 · manual D/R suppression.	Mode 1 / 2 · 人工 D/R 抑制。
-Road Context Monitor	道路环境监控
-GPS Road Match	GPS 道路匹配
-Road Class	道路等级
-Controlled Access	受控道路
-Off Ramp L / R	左 / 右出口匝道
-Highway confirmed	已确认高速公路
-Highway transitions	高速状态转换
-Block on Highways	在高速公路上阻止
-Clear TX OK / FAIL	清除发送成功 / 失败
 Session	会话
 Priority state	优先状态
 Profile route	配置路由
@@ -2659,22 +2457,6 @@ Boot Capture CSV	启动采集 CSV
 System Stats JSON	系统统计 JSON
 CAN A TX CSV	CAN A 发送 CSV
 CAN B TX CSV	CAN B 发送 CSV
-Identity probes / matches	身份探测 / 匹配
-Identity rebinds / mismatches	身份重绑 / 不匹配
-Identity recovery	身份恢复
-Auto exact hits / misses	自动精确命中 / 未命中
-Auto link failures	自动连接失败
-Last auto trace	上次自动跟踪
-Notify / unparsed	通知 / 未解析
-Notify subscription	通知订阅
-Last notify	上次通知
-Reconnects	重连次数
-Failures	失败次数
-Last path	上次路径
-Discover	发现
-Saved 3D49 ID	已保存 3D49 ID
-3D49 NVS verified	3D49 NVS 已验证
-Attempt → READY	尝试 → 就绪
 Last skip	上次跳过
 Last TX block	上次发送阻止
 TX block fresh / epoch / mutex	发送阻止 新鲜度 / 周期 / 互斥锁
@@ -2686,7 +2468,6 @@ Active turn	当前转向灯
 Turn signal	转向灯
 Raw state	原始状态
 ALC state	自动变道状态
-ALC direction gate	自动变道方向门控
 Brake	制动
 Vehicle speed / gate	车速 / 门控
 Mode H phase / motion	Mode H 阶段 / 运动
@@ -2716,9 +2497,6 @@ RESET FIRMWARE SETTINGS	重置固件设置
 Reset Settings	重置设置
 ERASE ALL NVS	清除全部 NVS
 Erase All NVS	清除全部 NVS
-WARNING — BANNED CAR	警告 — 已封禁车辆
-I Understand — Enable	我已了解 — 启用
-I Understand — Enable Restore	我已了解 — 启用恢复
 Firmware .bin file	固件 .bin 文件
 Choose a firmware file to upload.	请选择要上传的固件文件。
 If OTA started, CAN stays stopped. Reboot T-2CAN before use.	如果 OTA 已开始，CAN 会保持停止，使用前请重启 T-2CAN。
@@ -2770,10 +2548,6 @@ BYPASS	绕过
 CURRENT BOOT	本次启动
 PREVIOUS BOOT	上次启动
 event uptime	事件运行时间
-NO ID	无 ID
-READY · NVS VERIFIED	就绪 · NVS 已验证
-ID PRESENT · NVS VERIFY FAILED	ID 已存在 · NVS 验证失败
-NEEDS ONE READY CONNECTION	需要一次成功连接
 CURRENT	当前
 LAST	上次
 PRE	预触发
@@ -2783,10 +2557,8 @@ FAIL	失败
 OK	成功
 RX	接收
 TX	发送
-Secure · Auto connect	安全 · 自动连接
 Disconnected	已断开
 Paused	已暂停
-Paused manually	已手动暂停
 Success	成功
 Failed	失败
 Completed	已完成
@@ -2803,9 +2575,6 @@ AP ACTIVE	AP 激活
 AP WAIT	AP 等待
 WAIT AP	等待 AP
 DEFAULT	默认
-ACTIVE SOURCE	激活来源
-OWNED	已接管
-CLEAR PENDING	等待清除
 STOCK CARRIER selected	已选择原厂载波
 HARD PAUSE active by default	默认强制暂停
 confirmed STOPPED produces no Mode H TX	确认停止时不产生 Mode H 发送
@@ -2815,7 +2584,6 @@ NONE	无
 N/A	不适用
 TOTAL	总计
 Experimental	实验功能
-Request traffic-light and stop-sign control during AP.	AP 期间请求红绿灯与停车标志控制。
 About	关于
 Firmware version and project links	固件版本与项目链接
 `.trim().split('\n').map(line=>line.split('\t')));

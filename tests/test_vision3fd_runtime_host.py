@@ -20,7 +20,6 @@ code=r'''
 #include "vision_speed_control_pure.h"
 #include "driver_monitoring_pure.h"
 bool dmsOn=false;
-bool dmsControlActive(){return dmsOn;}
 #include "runtime_gate_pure.h"
 using esp_err_t=int;
 [[maybe_unused]] constexpr int ESP_FAIL=7;
@@ -35,6 +34,8 @@ void portENTER_CRITICAL(int*){}void portEXIT_CRITICAL(int*){}
 uint32_t fakeNow=100,lastDASStatusMillis=100;
 uint32_t millis(){return fakeNow;}
 bool dasAutopilotStateValid=true;uint8_t dasAutopilotState4=3;
+// Mirrors production: DMS needs setting + profile + valid latched AP state (no AP age timeout).
+bool dmsControlActive(){return driverMonitoringDisablePolicyActivePure(dmsOn,true,dasAutopilotStateValid,dasAutopilotState4>=3&&dasAutopilotState4<=6);}
 bool labMenuEnabled=true,twaiReady=true,mcpReady=true,canTxAdministrativeHold=false;
 uint8_t activeVehicleProfile=3,activeVehicleTopology=2;
 uint8_t readMuxID(const uint8_t*d){return d[0]&7;}
@@ -144,10 +145,12 @@ int main(){
  // Production Visual Speed Control remains active when the LAB menu is OFF.
  reset();visionControlCacheStock(0,stock.data,1,100);takeHook=labOff;visionControlObserveStock(stock,1,false,100);assert(sends==1&&!held);
  reset();visionControlBus=1;takeHook=labOff;visionControlObserveBody(body,1,100);assert(sendsA==1&&!held);
- // In DMS-owned sends AP/stock loss preserves stock bit49 while the DMS enqueue continues.
- for(auto hook:{releaseAp,expireRx}){reset();dmsOn=true;visionControlCacheStock(0,stock.data,1,100);takeHook=hook;
-  auto d=stock;d.data[5]|=0x08;
-  assert(dmsTransmit(d));assert(sends==1&&sent.data[6]==0xA2&&!(sent.data[5]&0x08)&&visionControlTxOk==0);}
+ // AP disengagement after the claim: the final DMS recheck fails, so nothing is sent.
+ reset();dmsOn=true;visionControlCacheStock(0,stock.data,1,100);takeHook=releaseAp;
+ {auto d=stock;d.data[5]|=0x08;assert(dmsTransmit(d));assert(sends==0&&visionControlTxOk==0&&dmsTxOk==0);}
+ // Stale stock (AP still latched active) keeps the DMS send but preserves stock bit49.
+ reset();dmsOn=true;visionControlCacheStock(0,stock.data,1,100);takeHook=expireRx;
+ {auto d=stock;d.data[5]|=0x08;assert(dmsTransmit(d));assert(sends==1&&sent.data[6]==0xA2&&!(sent.data[5]&0x08)&&visionControlTxOk==0);}
  // Pre-observer delays retain actual received timestamp, including exact boundary and wrap.
  reset();fakeNow=lastDASStatusMillis=3101;visionControlCacheStock(0,stock.data,1,100);visionControlObserveStock(stock,1,false,100);assert(!sends&&visionControlStock[0].lastMs==100);
  reset();fakeNow=lastDASStatusMillis=3100;visionControlCacheStock(0,stock.data,1,100);visionControlObserveStock(stock,1,false,100);assert(sends==1);

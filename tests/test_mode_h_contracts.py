@@ -238,6 +238,13 @@ class ModeHContracts(unittest.TestCase):
         assert 'modeHRuntimeConfigSnapshot' in a and 'OPPOSITE_STOCK_PER_RX' in a
         assert 'MODE_H_STOCK_DEADBAND_RAW = 5u' in v4
         assert 'MODE_H_NEGATIVE_BIAS_PCT = 80u' in v4
+        # SL-style Rev.4 refinements stay integer-only and mirrored in the reference engine.
+        ref=(R/'nag_human_v4_pure.h').read_text()
+        for token in ['STOCK_FADE_FULL_RAW = 15u','CARRIER_WALK_STEP_RAW = 3u','CARRIER_SLEW_MAX_RAW = 8u','VISUAL_RESCUE_RAMP_IN_MS = 100u']:
+            assert 'MODE_H_'+token in v4 and 'NAG_HUMAN_V4_'+token in ref, token
+        assert 'float' not in v4 and 'double' not in v4
+        eq=(R/'tests/test_mode_h_equivalence.cpp').read_text()
+        assert '#include "../nag_human_v4_pure.h"' in eq and 'SAME(carrierWalkRaw)' in eq and 'SAME(outputValid)' in eq
         for token in ['c.carrierMinRaw = 10u','c.carrierMaxRaw = 60u','c.base.peakMinRaw = 180u','c.base.peakMaxRaw = 260u','c.base.waitMinMs = 900u','c.base.waitMaxMs = 3000u','c.base.refractoryMinMs = 500u','c.base.refractoryMaxMs = 1500u','c.hoPolicy = MH_HO_TIERED_1_2','c.ho1ThresholdRaw = 40u','c.ho2ThresholdRaw = 200u','c.visualRescueEnabled = true']:
             assert token in v4, token
         print('PASS v3.6f1 Mode H Rev.4/dashboard edit-state contract')

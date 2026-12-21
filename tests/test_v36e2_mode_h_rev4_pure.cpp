@@ -21,31 +21,41 @@ int main() {
   assert(NAG_HUMAN_V4_STOCK_DEADBAND_RAW == 5u);
   assert(NAG_HUMAN_V4_NEGATIVE_BIAS_PCT == 80u);
 
-  // Exact stock-opposite formula with a fixed 0.30 Nm carrier.
+  // Exact stock-opposite formula with a fixed 0.30 Nm carrier (full strength
+  // from 0.15 Nm; 0.05..0.15 Nm fades linearly from stock).
   NagHumanV4ConfigPure c = d;
   c.carrierMinRaw = c.carrierMaxRaw = 30u;
   NagHumanV4StatePure s = {};
   nagHumanV4InitPure(s, 0x12345678u);
   const uint16_t z = NAG_HUMAN_V1_TORQUE_CENTER_RAW;
-  assert(nagHumanV4CarrierOutputPure(s, c, z + 10u) == z - 40u); // +0.10 -> -0.40
+  assert(nagHumanV4CarrierOutputPure(s, c, z + 20u) == z - 50u); // +0.20 -> -0.50
   assert(s.lastCarrierApplied && s.lastCarrierMagnitudeRaw == 30u);
-  assert(nagHumanV4CarrierOutputPure(s, c, z - 10u) == z + 40u); // -0.10 -> +0.40
+  assert(nagHumanV4CarrierOutputPure(s, c, z - 20u) == z + 50u); // -0.20 -> +0.50
+  assert(nagHumanV4CarrierOutputPure(s, c, z + 10u) == z - 15u); // half-way fade
+  assert(nagHumanV4CarrierOutputPure(s, c, z - 10u) == z + 15u);
   assert(nagHumanV4CarrierOutputPure(s, c, z + 5u) == z + 5u);   // near zero -> stock
   assert(!s.lastCarrierApplied);
   assert(nagHumanV4CarrierOutputPure(s, c, z - 5u) == z - 5u);
   assert(!s.lastCarrierApplied);
 
-  // Rev.4 re-samples the carrier on every eligible RX; it has no 350-900 ms hold.
+  // The carrier is a bounded random walk on every eligible RX (no hold timer):
+  // it stays in range and moves at most 0.03 Nm per frame.
   c = d;
   nagHumanV4InitPure(s, 0xCAFEBABEu);
   std::set<uint16_t> samples;
-  for (int i = 0; i < 64; ++i) {
-    const uint16_t out = nagHumanV4CarrierOutputPure(s, c, z + 10u);
-    assert(out >= z - 70u && out <= z - 20u);
+  uint16_t previousWalk = 0u;
+  for (int i = 0; i < 256; ++i) {
+    const uint16_t out = nagHumanV4CarrierOutputPure(s, c, z + 20u);
+    assert(out >= z - 80u && out <= z - 30u);
     assert(s.lastCarrierMagnitudeRaw >= 10u && s.lastCarrierMagnitudeRaw <= 60u);
+    if (i > 0) {
+      const int delta = (int)s.lastCarrierMagnitudeRaw - (int)previousWalk;
+      assert(delta >= -3 && delta <= 3);
+    }
+    previousWalk = s.lastCarrierMagnitudeRaw;
     samples.insert(s.lastCarrierMagnitudeRaw);
   }
-  assert(samples.size() > 20u);
+  assert(samples.size() > 10u);
 
   // Primary event direction is independently 80% negative / 20% positive.
   nagHumanV4InitPure(s, 0x31415926u);
@@ -71,10 +81,9 @@ int main() {
   const uint16_t c2 = s.lastCarrierMagnitudeRaw;
   assert(r1.tx && r2.tx && r1.phase == H1_WAIT && r2.phase == H1_WAIT);
   assert(r1.carrier && r2.carrier);
-  // Deterministic seed chosen so the first two samples differ; proves no hold timer.
-  assert(c1 != c2);
+  assert((int)c1 - (int)c2 >= -3 && (int)c1 - (int)c2 <= 3);
 
-  // RAMP_OUT decays toward a captured Rev.4 carrier target, not stock. This
+  // RAMP_OUT decays toward the live Rev.4 carrier target, not stock. This
   // avoids a stock-sign snap immediately before the carrier-only REFRACTORY.
   c = d;
   c.carrierMinRaw = c.carrierMaxRaw = 30u;
@@ -92,11 +101,11 @@ int main() {
   s.base.phaseStartMs = 1000u;
   const auto ro0 = nagHumanV4StepPure(s, c, 1100u, z + 10u, true, true, true, 1000u);
   assert(ro0.tx && ro0.phase == H1_RAMP_OUT);
-  assert(s.rampOutTargetValid && s.rampOutTargetRaw == z - 40u);
+  assert(s.rampOutTargetValid && s.rampOutTargetRaw == z - 15u);
   assert(ro0.raw == z + 180u);
   const auto roMid = nagHumanV4StepPure(s, c, 1150u, z + 10u, true, true, true, 1000u);
   assert(roMid.phase == H1_RAMP_OUT && !roMid.carrier);
-  assert(roMid.raw < z + 180u && roMid.raw > z - 40u);
+  assert(roMid.raw < z + 180u && roMid.raw > z - 15u);
 
   // Force REFRACTORY and verify the same Rev.4 carrier rule is active there too.
   nagHumanV4InitPure(s, 0x55667788u);

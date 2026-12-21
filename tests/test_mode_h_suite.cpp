@@ -48,31 +48,41 @@ int run() {
   assert(MODE_H_STOCK_DEADBAND_RAW == 5u);
   assert(MODE_H_NEGATIVE_BIAS_PCT == 80u);
 
-  // Exact stock-opposite formula with a fixed 0.30 Nm carrier.
+  // Exact stock-opposite formula with a fixed 0.30 Nm carrier (full strength
+  // from 0.15 Nm; 0.05..0.15 Nm fades linearly from stock).
   ModeHConfigPure c = d;
   c.carrierMinRaw = c.carrierMaxRaw = 30u;
   ModeHStatePure s = {};
   modeHInitPure(s, 0x12345678u);
   const uint16_t z = MODE_H_BASE_TORQUE_CENTER_RAW;
-  assert(modeHCarrierOutputPure(s, c, z + 10u) == z - 40u); // +0.10 -> -0.40
+  assert(modeHCarrierOutputPure(s, c, z + 20u) == z - 50u); // +0.20 -> -0.50
   assert(s.lastCarrierApplied && s.lastCarrierMagnitudeRaw == 30u);
-  assert(modeHCarrierOutputPure(s, c, z - 10u) == z + 40u); // -0.10 -> +0.40
+  assert(modeHCarrierOutputPure(s, c, z - 20u) == z + 50u); // -0.20 -> +0.50
+  assert(modeHCarrierOutputPure(s, c, z + 10u) == z - 15u); // half-way fade
+  assert(modeHCarrierOutputPure(s, c, z - 10u) == z + 15u);
   assert(modeHCarrierOutputPure(s, c, z + 5u) == z + 5u);   // near zero -> stock
   assert(!s.lastCarrierApplied);
   assert(modeHCarrierOutputPure(s, c, z - 5u) == z - 5u);
   assert(!s.lastCarrierApplied);
 
-  // Rev.4 re-samples the carrier on every eligible RX; it has no 350-900 ms hold.
+  // The carrier is a bounded random walk on every eligible RX (no hold timer):
+  // it stays in range and moves at most 0.03 Nm per frame.
   c = d;
   modeHInitPure(s, 0xCAFEBABEu);
   std::set<uint16_t> samples;
-  for (int i = 0; i < 64; ++i) {
-    const uint16_t out = modeHCarrierOutputPure(s, c, z + 10u);
-    assert(out >= z - 70u && out <= z - 20u);
+  uint16_t previousWalk = 0u;
+  for (int i = 0; i < 256; ++i) {
+    const uint16_t out = modeHCarrierOutputPure(s, c, z + 20u);
+    assert(out >= z - 80u && out <= z - 30u);
     assert(s.lastCarrierMagnitudeRaw >= 10u && s.lastCarrierMagnitudeRaw <= 60u);
+    if (i > 0) {
+      const int delta = (int)s.lastCarrierMagnitudeRaw - (int)previousWalk;
+      assert(delta >= -3 && delta <= 3);
+    }
+    previousWalk = s.lastCarrierMagnitudeRaw;
     samples.insert(s.lastCarrierMagnitudeRaw);
   }
-  assert(samples.size() > 20u);
+  assert(samples.size() > 10u);
 
   // Primary event direction is independently 80% negative / 20% positive.
   modeHInitPure(s, 0x31415926u);
@@ -98,10 +108,9 @@ int run() {
   const uint16_t c2 = s.lastCarrierMagnitudeRaw;
   assert(r1.tx && r2.tx && r1.phase == MH_WAIT && r2.phase == MH_WAIT);
   assert(r1.carrier && r2.carrier);
-  // Deterministic seed chosen so the first two samples differ; proves no hold timer.
-  assert(c1 != c2);
+  assert((int)c1 - (int)c2 >= -3 && (int)c1 - (int)c2 <= 3);
 
-  // RAMP_OUT decays toward a captured Rev.4 carrier target, not stock. This
+  // RAMP_OUT decays toward the live Rev.4 carrier target, not stock. This
   // avoids a stock-sign snap immediately before the carrier-only REFRACTORY.
   c = d;
   c.carrierMinRaw = c.carrierMaxRaw = 30u;
@@ -119,11 +128,11 @@ int run() {
   s.base.phaseStartMs = 1000u;
   const auto ro0 = modeHStepPure(s, c, 1100u, z + 10u, true, true, true, 1000u);
   assert(ro0.tx && ro0.phase == MH_RAMP_OUT);
-  assert(s.rampOutTargetValid && s.rampOutTargetRaw == z - 40u);
+  assert(s.rampOutTargetValid && s.rampOutTargetRaw == z - 15u);
   assert(ro0.raw == z + 180u);
   const auto roMid = modeHStepPure(s, c, 1150u, z + 10u, true, true, true, 1000u);
   assert(roMid.phase == MH_RAMP_OUT && !roMid.carrier);
-  assert(roMid.raw < z + 180u && roMid.raw > z - 40u);
+  assert(roMid.raw < z + 180u && roMid.raw > z - 15u);
 
   // Force REFRACTORY and verify the same Rev.4 carrier rule is active there too.
   modeHInitPure(s, 0x55667788u);
@@ -262,22 +271,33 @@ int run() {
   assert(state.visualRescueCount == 0u);
 
   // A new <3 -> 3/4/5 epoch waits for the configured delay. At the first
-  // eligible stock 0x370 on/after the deadline it enters full PRIMARY output,
-  // skipping RAMP_IN regardless of the previous phase.
+  // eligible stock 0x370 on/after the deadline it enters a fixed 100 ms
+  // Smoothstep RAMP_IN from the current output, then the full PRIMARY peak.
   config.visualRescueEnabled = true;
   primeMoving(state, 0x1002u);
   result = step(state, config, 100u, 1u, 100u, true);
   assert(result.phase == MH_WAIT && state.visualRescuePending);
   result = step(state, config, 599u, 1u, 100u, true);
   assert(result.phase == MH_WAIT && state.visualRescuePending);
+  const uint16_t beforeRescue = result.raw;
   result = step(state, config, 600u, 1u, 100u, true);
-  assert(result.phase == MH_INTERACT);
+  assert(result.phase == MH_RAMP_IN);
+  assert(state.base.event.rampInDurationMs == MODE_H_VISUAL_RESCUE_RAMP_IN_MS);
+  assert(result.raw == beforeRescue);
   assert(!result.carrier && !state.visualRescuePending);
   assert(state.visualRescueCount == 1u);
   assert(state.base.eventCount == 1u);
   const uint16_t peak = state.base.event.peakRaw;
+  const uint16_t peakRaw = state.base.event.direction < 0 ? center - peak : center + peak;
   assert(peak >= config.base.peakMinRaw && peak <= config.base.peakMaxRaw);
-  assert(result.raw == (state.base.event.direction < 0 ? center - peak : center + peak));
+  result = step(state, config, 650u, 1u, 100u, true);
+  assert(result.phase == MH_RAMP_IN);
+  assert(state.base.event.direction < 0 ? (result.raw < beforeRescue && result.raw > peakRaw)
+                                        : (result.raw > beforeRescue && result.raw < peakRaw));
+  result = step(state, config, 700u, 1u, 100u, true);
+  assert(result.phase == MH_INTERACT && result.raw == peakRaw);
+  assert(state.base.eventCount == 1u);
+  assert(state.base.simpleCount + state.base.correctionCount == 1u);
 
   // Clearing below 3 before the deadline cancels the pending rescue. The old
   // epoch cannot fire later, even if a stale warning-active flag reappears.
@@ -287,7 +307,7 @@ int run() {
   result = step(state, config, 300u, 7u, 100u, false);
   assert(!state.visualRescuePending && state.visualRescueCount == 0u);
   result = step(state, config, 700u, 7u, 100u, true);
-  assert(result.phase != MH_INTERACT && state.visualRescueCount == 0u);
+  assert(result.phase == MH_WAIT && state.visualRescueCount == 0u);
 
   // 3 -> 4 -> 5 keeps one warning epoch. Once fired, it cannot retrigger even
   // if the ordinary event engine later returns to WAIT while the warning stays.
@@ -306,7 +326,7 @@ int run() {
   assert(!state.visualRescuePending);
   config.visualRescueDelayMs = 0u;
   result = step(state, config, 1400u, 12u, 1400u, true);
-  assert(result.phase == MH_INTERACT);
+  assert(result.phase == MH_RAMP_IN);
   assert(state.visualRescueCount == 2u);
 
   // The deadline comparison remains correct when millis() wraps around.
@@ -315,7 +335,7 @@ int run() {
   result = step(state, config, 0xFFFFFF00u, 13u, 0xFFFFFF00u, true);
   assert(state.visualRescuePending && result.phase == MH_WAIT);
   result = step(state, config, 0x000000F4u, 13u, 0xFFFFFF00u, true);
-  assert(result.phase == MH_INTERACT);
+  assert(result.phase == MH_RAMP_IN);
   assert(state.visualRescueCount == 1u);
 
   // Range validation protects the dashboard/NVS boundary.
@@ -375,11 +395,227 @@ int run() {
 }
 } // namespace case_mode_h_defaults_pure
 
+// SL-style Rev.4 refinements: random-walk carrier, deadband fade, carrier
+// slew limit, dynamic RAMP_OUT target and Visual Rescue RAMP_IN.
+namespace case_mode_h_sl_pure {
+static const uint16_t z = MODE_H_BASE_TORQUE_CENTER_RAW;
+static int absDiff(uint16_t a, uint16_t b) { return a > b ? (int)(a - b) : (int)(b - a); }
+static void primeMoving(ModeHStatePure &s, uint32_t seed) {
+  modeHInitPure(s, seed);
+  s.base.movingConfirmed = true;
+  s.base.motion = MH_MOTION_MOVING;
+}
+static ModeHBaseStepResultPure step(ModeHStatePure &s, const ModeHConfigPure &c,
+                                    uint32_t now, uint16_t stock,
+                                    uint32_t epoch = 0u, uint32_t enter = 0u, bool warning = false) {
+  return modeHStepPure(s, c, now, stock, true, true, true, 1000u, epoch, enter, warning);
+}
+
+static void randomWalkStaysBoundedAndContinuous() {
+  ModeHConfigPure c = modeHDefaultConfigPure();
+  for (uint32_t seed = 1u; seed <= 64u; ++seed) {
+    ModeHStatePure s = {};
+    modeHInitPure(s, seed * 2654435761u);
+    assert(!s.carrierWalkValid);
+    uint16_t lo = 60u, hi = 10u, previous = 0u;
+    for (int i = 0; i < 4000; ++i) {
+      const uint16_t walk = modeHCarrierWalkStepPure(s, c);
+      assert(s.carrierWalkValid && walk == s.lastCarrierMagnitudeRaw);
+      assert(walk >= c.carrierMinRaw && walk <= c.carrierMaxRaw);
+      if (i > 0) assert(absDiff(walk, previous) <= (int)MODE_H_CARRIER_WALK_STEP_RAW);
+      if (walk < lo) lo = walk;
+      if (walk > hi) hi = walk;
+      previous = walk;
+    }
+    assert(hi - lo >= 20);  // it actually explores the range
+  }
+  // A live range edit re-seeds inside the new range, then walks again.
+  ModeHStatePure s = {};
+  modeHInitPure(s, 0x0BADF00Du);
+  c.carrierMinRaw = c.carrierMaxRaw = 10u;
+  assert(modeHCarrierWalkStepPure(s, c) == 10u);
+  c.carrierMinRaw = 70u;
+  c.carrierMaxRaw = 80u;
+  uint16_t previous = modeHCarrierWalkStepPure(s, c);
+  assert(previous >= 70u && previous <= 80u);
+  for (int i = 0; i < 200; ++i) {
+    const uint16_t walk = modeHCarrierWalkStepPure(s, c);
+    assert(walk >= 70u && walk <= 80u && absDiff(walk, previous) <= 3);
+    previous = walk;
+  }
+  // Reset invalidates the walk for the next session.
+  modeHResetRuntimePure(s, MH_IDLE);
+  assert(!s.carrierWalkValid && !s.outputValid);
+}
+
+static void deadbandFadeIsContinuous() {
+  ModeHConfigPure c = modeHDefaultConfigPure();
+  c.carrierMinRaw = c.carrierMaxRaw = 30u;
+  ModeHStatePure s = {};
+  modeHInitPure(s, 0x5151u);
+  for (int sign = -1; sign <= 1; sign += 2) {
+    uint16_t previous = z;
+    for (int a = 0; a <= 40; ++a) {
+      const uint16_t stock = (uint16_t)((int)z + sign * a);
+      const uint16_t out = modeHCarrierOutputPure(s, c, stock);
+      const uint16_t full = (uint16_t)((int)z - sign * (a + 30));
+      if (a <= 5) {
+        assert(out == stock && !s.lastCarrierApplied);
+      } else if (a >= 15) {
+        assert(out == full && s.lastCarrierApplied);
+      } else {
+        assert(s.lastCarrierApplied);
+        assert(out == modeHBaseLerpRawPure(stock, full, (uint32_t)(a - 5) * 32768u / 10u));
+        assert(sign > 0 ? (out < stock && out > full) : (out > stock && out < full));
+      }
+      // Old engine stepped 0.41 Nm between |stock| 5 and 6; now every 0.01 Nm
+      // of stock moves the target by less than 0.08 Nm.
+      if (a > 0) assert(absDiff(out, previous) < 8);
+      previous = out;
+    }
+  }
+}
+
+static void carrierSlewPreventsZeroCrossSnap() {
+  ModeHConfigPure c = modeHDefaultConfigPure();
+  c.base.waitMinMs = c.base.waitMaxMs = 5000u;
+  c.carrierMinRaw = 50u;
+  c.carrierMaxRaw = 60u;
+  ModeHStatePure s = {};
+  primeMoving(s, 0x2468u);
+  // Straight driving: stock oscillates across zero, including a hard flip.
+  uint32_t now = 100u;
+  auto r = step(s, c, now, z + 30u);
+  assert(r.tx && r.carrier && r.phase == MH_WAIT);
+  assert(r.raw == z - 30u - s.lastCarrierMagnitudeRaw);  // first frame: no slew history
+  uint16_t previous = r.raw;
+  int crossings = 0;
+  const int stocks[] = {30, 20, 10, 4, -4, -10, -20, -30, -30, 30, -30, 0, 8, -8, 25};
+  for (int k = 0; k < 4; ++k) for (int v : stocks) {
+    now += 10u;
+    r = step(s, c, now, (uint16_t)((int)z + v));
+    assert(r.tx && r.carrier && r.phase == MH_WAIT);
+    assert(absDiff(r.raw, previous) <= (int)MODE_H_CARRIER_SLEW_MAX_RAW);
+    if ((r.raw > z) != (previous > z)) ++crossings;
+    previous = r.raw;
+  }
+  assert(crossings > 0);  // it does cross zero, gradually
+  // Once stock settles the output converges onto the exact carrier target.
+  for (int i = 0; i < 40; ++i) { now += 10u; r = step(s, c, now, z - 40u); }
+  assert(r.raw == z + 40u + s.lastCarrierMagnitudeRaw);
+
+  // Session end (run gate) clears the slew history; the next session's first
+  // carrier frame is unclamped even after a large stock change.
+  r = modeHStepPure(s, c, now + 10u, z + 40u, false, true, true, 1000u);
+  assert(!r.tx && !s.outputValid && !s.carrierWalkValid);
+  r = step(s, c, now + 20u, z + 40u);  // move-confirm starts
+  assert(!r.tx);
+  r = step(s, c, now + 330u, z + 40u);
+  assert(r.tx && r.phase == MH_WAIT);
+  assert(r.raw == z - 40u - s.lastCarrierMagnitudeRaw);
+  // Speed loss (pause) also clears it.
+  r = modeHStepPure(s, c, now + 340u, z + 40u, true, false, true, 1000u);
+  assert(!r.tx && !s.outputValid);
+
+  // The slew limit never clips primary envelopes: INTERACT reaches the peak in
+  // one frame even when the previous transmitted frame was near zero.
+  primeMoving(s, 0x1357u);
+  s.base.eventValid = true;
+  s.base.event.type = MH_EVENT_SIMPLE;
+  s.base.event.direction = -1;
+  s.base.event.peakRaw = 200u;
+  s.base.event.interactDurationMs = 1000u;
+  s.base.phase = MH_INTERACT;
+  s.base.phaseStartMs = 100u;
+  s.base.outputRaw = z;
+  s.outputValid = true;
+  r = step(s, c, 110u, z);
+  assert(r.phase == MH_INTERACT && r.raw == z - 200u);
+}
+
+static void dynamicRampOutTracksStock() {
+  ModeHConfigPure c = modeHDefaultConfigPure();
+  c.carrierMinRaw = c.carrierMaxRaw = 30u;
+  ModeHStatePure s = {};
+  primeMoving(s, 0xAABBCCDDu);
+  s.base.event = modeHGenerateEventPure(s, c);
+  s.base.eventValid = true;
+  s.base.event.type = MH_EVENT_SIMPLE;
+  s.base.event.direction = 1;
+  s.base.event.peakRaw = 180u;
+  s.base.event.interactDurationMs = 100u;
+  s.base.event.rampOutDurationMs = 100u;
+  s.base.event.refractoryDurationMs = 1000u;
+  s.base.phase = MH_INTERACT;
+  s.base.phaseStartMs = 1000u;
+  auto r = step(s, c, 1100u, z + 20u);
+  assert(r.phase == MH_RAMP_OUT && r.raw == z + 180u);
+  assert(s.rampOutTargetValid && s.rampOutTargetRaw == z - 50u);
+  // Stock reverses sign during RAMP_OUT; the target follows every frame.
+  const int stocks[] = {20, 16, 10, 5, 0, -5, -10, -16, -20};
+  uint16_t last = r.raw;
+  for (int i = 0; i < 9; ++i) {
+    const uint16_t stock = (uint16_t)((int)z + stocks[i]);
+    ModeHStatePure probe = s;
+    const uint16_t expected = modeHCarrierOutputPure(probe, c, stock);
+    r = step(s, c, 1110u + 10u * (uint32_t)i, stock);
+    assert(r.phase == MH_RAMP_OUT && !r.carrier);
+    assert(s.rampOutTargetRaw == expected);
+    last = r.raw;
+  }
+  assert(s.rampOutTargetRaw == z + 50u);
+  assert(absDiff(last, z + 50u) <= 8);  // last RAMP_OUT frame sits on the target
+  r = step(s, c, 1200u, z - 20u);
+  assert(r.phase == MH_REFRACTORY && r.carrier);
+  assert(absDiff(r.raw, last) <= (int)MODE_H_CARRIER_SLEW_MAX_RAW);
+  assert(!s.rampOutTargetValid);
+}
+
+static void visualRescueRampsFromCurrentOutput() {
+  ModeHConfigPure c = modeHDefaultConfigPure();
+  c.visualRescueDelayMs = 0u;
+  c.base.correctionProbabilityPct = 0u;
+  ModeHStatePure s = {};
+  primeMoving(s, 0x7777u);
+  // No prior output in this session: RAMP_IN starts from stock.
+  auto r = step(s, c, 100u, z + 12u, 1u, 100u, true);
+  assert(r.phase == MH_RAMP_IN && r.raw == z + 12u);
+  assert(s.base.rampBaselineRaw == z + 12u);
+  assert(s.base.eventCount == 1u && s.base.simpleCount == 1u && s.visualRescueCount == 1u);
+  const uint16_t peakRaw = modeHBasePrimaryTargetRawPure(s.base.event);
+  uint16_t previous = r.raw;
+  for (uint32_t t = 110u; t < 200u; t += 10u) {
+    r = step(s, c, t, z + 12u, 1u, 100u, true);
+    assert(r.phase == MH_RAMP_IN);
+    assert(peakRaw > z ? r.raw >= previous : r.raw <= previous);  // monotone Smoothstep
+    previous = r.raw;
+  }
+  r = step(s, c, 200u, z + 12u, 1u, 100u, true);
+  assert(r.phase == MH_INTERACT && r.raw == peakRaw);
+  // Through INTERACT, RAMP_OUT and REFRACTORY the event is counted once.
+  const uint32_t end = 200u + s.base.event.interactDurationMs + s.base.event.rampOutDurationMs;
+  for (uint32_t t = 210u; t <= end + 10u; t += 10u) r = step(s, c, t, z + 12u, 1u, 100u, true);
+  assert(r.phase == MH_REFRACTORY);
+  assert(s.base.eventCount == 1u && s.base.simpleCount == 1u && s.base.correctionCount == 0u);
+  assert(s.visualRescueCount == 1u);
+}
+
+int run() {
+  randomWalkStaysBoundedAndContinuous();
+  deadbandFadeIsContinuous();
+  carrierSlewPreventsZeroCrossSnap();
+  dynamicRampOutTracksStock();
+  visualRescueRampsFromCurrentOutput();
+  return 0;
+}
+} // namespace case_mode_h_sl_pure
+
 int main() {
   if (case_mode_h_single_pure::run()) return 1;
   if (case_mode_h_stop_carrier_pure::run()) return 1;
   if (case_mode_h_rev4_pure::run()) return 1;
   if (case_mode_h_visual_rescue_pure::run()) return 1;
   if (case_mode_h_defaults_pure::run()) return 1;
+  if (case_mode_h_sl_pure::run()) return 1;
   return 0;
 }

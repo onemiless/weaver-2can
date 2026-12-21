@@ -1,5 +1,9 @@
-// Differential oracle: byte-identical immutable v3.28.3 headers in fixtures.
-// Compare every named member rather than padding, with identical input streams.
+// Differential oracle: production mode_h_pure.h against the independently named
+// root reference engine nag_human_v4_pure.h (Rev.4 + random-walk carrier,
+// deadband fade, carrier slew, dynamic RAMP_OUT and Visual Rescue RAMP_IN).
+// The frozen v3.28.3 copies in fixtures/mode_h_legacy stay hash-pinned for the
+// historical suites. Compare every named member rather than padding, with
+// identical input streams.
 #include <stdint.h>
 #include <cstddef>
 #include <initializer_list>
@@ -7,8 +11,8 @@
 #include <cstdlib>
 #include <cstring>
 namespace legacy {
-#include "fixtures/mode_h_legacy/nag_human_v4_pure.h"
-#include "fixtures/mode_h_legacy/nag_mode_h_variant_pure.h"
+#include "../nag_human_v4_pure.h"
+#include "../nag_mode_h_variant_pure.h"
 }
 #include "../mode_h_pure.h"
 static_assert(sizeof(legacy::NagHumanV1ConfigPure) == sizeof(ModeHBaseConfigPure), "persisted config size");
@@ -138,6 +142,9 @@ static void compareState(const legacy::NagHumanV4StatePure &a,const ModeHStatePu
   SAME(visualRescuePendingSinceMs);
   SAME(visualRescueCount);
   SAME(visualRescuePending);
+  SAME(carrierWalkRaw);
+  SAME(carrierWalkValid);
+  SAME(outputValid);
 }
 
 static uint32_t nextRandom(uint32_t &x) { x^=x<<13;x^=x>>17;x^=x<<5;return x; }
@@ -190,7 +197,8 @@ static void torqueAndHandsOn() {
   }
 }
 static void timelines() {
-  const uint16_t torques[]={0,1,2044,2045,2046,2049,2050,2051,2054,2055,2056,4094,4095};
+  const uint16_t torques[]={0,1,2035,2036,2040,2044,2045,2046,2049,2050,2051,2054,2055,2056,2060,2064,2065,4094,4095};
+  const unsigned torqueCount=sizeof(torques)/sizeof(torques[0]);
   const uint16_t speeds[]={0,500,502,503,507,508,509,625,4095};
   for(unsigned seedIndex=0;seedIndex<64;++seedIndex) for(unsigned policy=0;policy<3;++policy)
   for(unsigned rollover=0;rollover<2;++rollover) for(unsigned scenario=0;scenario<4;++scenario) {
@@ -214,7 +222,12 @@ static void timelines() {
       const bool valid=scenario<2||cycle!=281;
       const bool fresh=scenario<2||cycle!=282;
       const uint16_t speed=scenario<2||cycle<200?625:speeds[(cycle-200)%9];
-      const uint16_t torque=i%2?torques[r%13]:(uint16_t)(r%4096);
+      // Scenario 3 drives a slow triangle through the deadband/fade zone and
+      // across zero; others mix boundary values with full-range noise.
+      const unsigned tri=i%160;
+      const uint16_t torque=scenario==3?(uint16_t)(2010u+(tri<80u?tri:160u-tri)):i%2?torques[r%torqueCount]:(uint16_t)(r%4096);
+      // Live carrier-range edits leave the walk outside the new range once.
+      if(scenario==0&&i==1200) { a.carrierMinRaw=b.carrierMinRaw=40;a.carrierMaxRaw=b.carrierMaxRaw=45; }
       const auto x=legacy::nagHumanV4StepPure(sa,a,now,torque,run,valid,fresh,speed,epoch,enter,warning);
       const auto y=modeHStepPure(sb,b,now,torque,run,valid,fresh,speed,epoch,enter,warning);
       compareResult(x,y);compareState(sa,sb);++steps;

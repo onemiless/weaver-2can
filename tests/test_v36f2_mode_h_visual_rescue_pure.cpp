@@ -48,22 +48,33 @@ int main() {
   assert(state.visualRescueCount == 0u);
 
   // A new <3 -> 3/4/5 epoch waits for the configured delay. At the first
-  // eligible stock 0x370 on/after the deadline it enters full PRIMARY output,
-  // skipping RAMP_IN regardless of the previous phase.
+  // eligible stock 0x370 on/after the deadline it enters a fixed 100 ms
+  // Smoothstep RAMP_IN from the current output, then the full PRIMARY peak.
   config.visualRescueEnabled = true;
   primeMoving(state, 0x1002u);
   result = step(state, config, 100u, 1u, 100u, true);
   assert(result.phase == H1_WAIT && state.visualRescuePending);
   result = step(state, config, 599u, 1u, 100u, true);
   assert(result.phase == H1_WAIT && state.visualRescuePending);
+  const uint16_t beforeRescue = result.raw;
   result = step(state, config, 600u, 1u, 100u, true);
-  assert(result.phase == H1_INTERACT);
+  assert(result.phase == H1_RAMP_IN);
+  assert(state.base.event.rampInDurationMs == NAG_HUMAN_V4_VISUAL_RESCUE_RAMP_IN_MS);
+  assert(result.raw == beforeRescue);
   assert(!result.carrier && !state.visualRescuePending);
   assert(state.visualRescueCount == 1u);
   assert(state.base.eventCount == 1u);
   const uint16_t peak = state.base.event.peakRaw;
+  const uint16_t peakRaw = state.base.event.direction < 0 ? center - peak : center + peak;
   assert(peak >= config.base.peakMinRaw && peak <= config.base.peakMaxRaw);
-  assert(result.raw == (state.base.event.direction < 0 ? center - peak : center + peak));
+  result = step(state, config, 650u, 1u, 100u, true);
+  assert(result.phase == H1_RAMP_IN);
+  assert(state.base.event.direction < 0 ? (result.raw < beforeRescue && result.raw > peakRaw)
+                                        : (result.raw > beforeRescue && result.raw < peakRaw));
+  result = step(state, config, 700u, 1u, 100u, true);
+  assert(result.phase == H1_INTERACT && result.raw == peakRaw);
+  assert(state.base.eventCount == 1u);
+  assert(state.base.simpleCount + state.base.correctionCount == 1u);
 
   // Clearing below 3 before the deadline cancels the pending rescue. The old
   // epoch cannot fire later, even if a stale warning-active flag reappears.
@@ -73,7 +84,7 @@ int main() {
   result = step(state, config, 300u, 7u, 100u, false);
   assert(!state.visualRescuePending && state.visualRescueCount == 0u);
   result = step(state, config, 700u, 7u, 100u, true);
-  assert(result.phase != H1_INTERACT && state.visualRescueCount == 0u);
+  assert(result.phase == H1_WAIT && state.visualRescueCount == 0u);
 
   // 3 -> 4 -> 5 keeps one warning epoch. Once fired, it cannot retrigger even
   // if the ordinary event engine later returns to WAIT while the warning stays.
@@ -92,7 +103,7 @@ int main() {
   assert(!state.visualRescuePending);
   config.visualRescueDelayMs = 0u;
   result = step(state, config, 1400u, 12u, 1400u, true);
-  assert(result.phase == H1_INTERACT);
+  assert(result.phase == H1_RAMP_IN);
   assert(state.visualRescueCount == 2u);
 
   // The deadline comparison remains correct when millis() wraps around.
@@ -101,7 +112,7 @@ int main() {
   result = step(state, config, 0xFFFFFF00u, 13u, 0xFFFFFF00u, true);
   assert(state.visualRescuePending && result.phase == H1_WAIT);
   result = step(state, config, 0x000000F4u, 13u, 0xFFFFFF00u, true);
-  assert(result.phase == H1_INTERACT);
+  assert(result.phase == H1_RAMP_IN);
   assert(state.visualRescueCount == 1u);
 
   // Range validation protects the dashboard/NVS boundary.

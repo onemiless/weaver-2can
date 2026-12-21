@@ -6,15 +6,24 @@
 // stock-opposite carrier during WAIT and REFRACTORY.
 // Torque uses 0.01 Nm raw units around the EPAS center (2050 = 0 Nm).
 //
-// Carrier rule (outside the near-zero deadband):
-//   stock > 0 -> TX = -(abs(stock) + randomCarrier)
-//   stock < 0 -> TX = +(abs(stock) + randomCarrier)
-// The carrier magnitude is re-sampled on every eligible stock 0x370 RX.
-// Primary-event direction is independently biased 80% negative / 20% positive.
+// Carrier rule (full strength from |stock| >= 0.15 Nm):
+//   stock > 0 -> TX = -(abs(stock) + carrierWalk)
+//   stock < 0 -> TX = +(abs(stock) + carrierWalk)
+// |stock| <= 0.05 Nm passes stock through; 0.05..0.15 Nm fades linearly from
+// stock to the full opposite target. The carrier magnitude is a bounded random
+// walk (+/-0.03 Nm per eligible stock 0x370 RX) inside [carrierMin, carrierMax].
+// WAIT/REFRACTORY output is slew-limited to 0.08 Nm per RX against the previous
+// transmitted frame of the same active session. RAMP_OUT decays toward the live
+// carrier target. Primary-event direction is independently biased 80% negative
+// / 20% positive.
 
 static constexpr uint16_t NAG_HUMAN_V4_CARRIER_MIN_ALLOWED_RAW = 10u; // 0.10 Nm
 static constexpr uint16_t NAG_HUMAN_V4_CARRIER_MAX_ALLOWED_RAW = 80u; // 0.80 Nm
 static constexpr uint16_t NAG_HUMAN_V4_STOCK_DEADBAND_RAW = 5u;       // ±0.05 Nm -> stock passthrough
+static constexpr uint16_t NAG_HUMAN_V4_STOCK_FADE_FULL_RAW = 15u;     // >= 0.15 Nm -> full opposite carrier
+static constexpr uint16_t NAG_HUMAN_V4_CARRIER_WALK_STEP_RAW = 3u;    // +/-0.03 Nm per carrier frame
+static constexpr uint16_t NAG_HUMAN_V4_CARRIER_SLEW_MAX_RAW = 8u;     // 0.08 Nm per RX in WAIT/REFRACTORY
+static constexpr uint16_t NAG_HUMAN_V4_VISUAL_RESCUE_RAMP_IN_MS = 100u;
 static constexpr uint16_t NAG_HUMAN_V4_VISUAL_RESCUE_MAX_DELAY_MS = 2000u;
 static constexpr uint8_t NAG_HUMAN_V4_NEGATIVE_BIAS_PCT = 80u;
 
@@ -50,6 +59,9 @@ struct NagHumanV4StatePure {
   uint32_t visualRescuePendingSinceMs;
   uint32_t visualRescueCount;
   bool visualRescuePending;
+  uint16_t carrierWalkRaw;
+  bool carrierWalkValid;
+  bool outputValid;  // outputRaw was transmitted in the current active session
 };
 
 static inline NagHumanV4ConfigPure nagHumanV4DefaultConfigPure() {
@@ -140,6 +152,9 @@ static inline void nagHumanV4ResetRuntimePure(NagHumanV4StatePure &s, uint8_t ph
   s.visualRescueCount = visualRescueCount;
   s.visualRescuePendingSinceMs = 0u;
   s.visualRescuePending = false;
+  s.carrierWalkRaw = 0u;
+  s.carrierWalkValid = false;
+  s.outputValid = false;
 }
 
 static inline void nagHumanV4ReseedPure(NagHumanV4StatePure &s, uint32_t seed) {
@@ -191,13 +206,17 @@ static inline void nagHumanV4BeginWaitPure(
   s.base.carrier = true;
 }
 
+// Visual Rescue enters a short fixed RAMP_IN from the current output instead
+// of stepping straight to the peak; RAMP_IN -> INTERACT does not re-count.
 static inline void nagHumanV4BeginVisualRescuePeakPure(
-    NagHumanV4StatePure &s, const NagHumanV4ConfigPure &c, uint32_t nowMs) {
+    NagHumanV4StatePure &s, const NagHumanV4ConfigPure &c, uint32_t nowMs, uint16_t sourceRaw) {
   s.base.event = nagHumanV4GenerateEventPure(s, c);
+  s.base.event.rampInDurationMs = NAG_HUMAN_V4_VISUAL_RESCUE_RAMP_IN_MS;
   s.base.eventValid = true;
-  s.base.phase = H1_INTERACT;
+  s.base.phase = H1_RAMP_IN;
   s.base.phaseStartMs = nowMs;
   s.base.eventStartMs = nowMs;
+  s.base.rampBaselineRaw = s.outputValid ? s.base.outputRaw : sourceRaw;
   if (s.base.sessionStartMs == 0u) s.base.sessionStartMs = nowMs;
   s.base.eventCount++;
   if (s.base.event.type == H1_EVENT_CORRECTION) s.base.correctionCount++;
@@ -214,6 +233,7 @@ static inline bool nagHumanV4UpdateVisualRescuePure(
     NagHumanV4StatePure &s,
     const NagHumanV4ConfigPure &c,
     uint32_t nowMs,
+    uint16_t sourceRaw,
     uint32_t visualWarningEpoch,
     uint32_t visualWarningEnterMs,
     bool visualWarningActive) {
@@ -231,14 +251,37 @@ static inline bool nagHumanV4UpdateVisualRescuePure(
   if (!s.visualRescuePending) return false;
   const uint32_t elapsed = (uint32_t)(nowMs - s.visualRescuePendingSinceMs);
   if (elapsed < c.visualRescueDelayMs) return false;
-  nagHumanV4BeginVisualRescuePeakPure(s, c, nowMs);
+  nagHumanV4BeginVisualRescuePeakPure(s, c, nowMs, sourceRaw);
   return true;
 }
 
+// Advance the carrier random walk one frame. The first frame of a session (or
+// a walk left outside a live-edited range) re-seeds uniformly inside the range.
+static inline uint16_t nagHumanV4CarrierWalkStepPure(
+    NagHumanV4StatePure &s, const NagHumanV4ConfigPure &c) {
+  const uint16_t lo = c.carrierMinRaw <= c.carrierMaxRaw ? c.carrierMinRaw : c.carrierMaxRaw;
+  const uint16_t hi = c.carrierMinRaw <= c.carrierMaxRaw ? c.carrierMaxRaw : c.carrierMinRaw;
+  if (!s.carrierWalkValid || s.carrierWalkRaw < lo || s.carrierWalkRaw > hi) {
+    s.carrierWalkRaw = (uint16_t)nagHumanV1RangePure(s.carrierRngState, lo, hi);
+    s.carrierWalkValid = true;
+  } else {
+    const int32_t step = (int32_t)nagHumanV1RangePure(
+        s.carrierRngState, 0u, 2u * NAG_HUMAN_V4_CARRIER_WALK_STEP_RAW) -
+        (int32_t)NAG_HUMAN_V4_CARRIER_WALK_STEP_RAW;
+    int32_t next = (int32_t)s.carrierWalkRaw + step;
+    if (next < (int32_t)lo) next = lo;
+    if (next > (int32_t)hi) next = hi;
+    s.carrierWalkRaw = (uint16_t)next;
+  }
+  s.lastCarrierMagnitudeRaw = s.carrierWalkRaw;
+  return s.carrierWalkRaw;
+}
+
+// Carrier target for one stock RX (no slew limit): stock passthrough inside the
+// deadband, a linear Q15 fade over 0.05..0.15 Nm, full opposite carrier above.
 static inline uint16_t nagHumanV4CarrierOutputPure(
     NagHumanV4StatePure &s, const NagHumanV4ConfigPure &c, uint16_t sourceRaw) {
-  s.lastCarrierMagnitudeRaw = (uint16_t)nagHumanV1RangePure(
-      s.carrierRngState, c.carrierMinRaw, c.carrierMaxRaw);
+  const uint16_t walk = nagHumanV4CarrierWalkStepPure(s, c);
 
   const int32_t stockSigned = (int32_t)sourceRaw - (int32_t)NAG_HUMAN_V1_TORQUE_CENTER_RAW;
   const int32_t stockAbs = stockSigned < 0 ? -stockSigned : stockSigned;
@@ -247,10 +290,23 @@ static inline uint16_t nagHumanV4CarrierOutputPure(
     return sourceRaw;
   }
 
-  const int32_t magnitude = stockAbs + (int32_t)s.lastCarrierMagnitudeRaw;
+  const int32_t magnitude = stockAbs + (int32_t)walk;
   const int32_t oppositeSigned = stockSigned > 0 ? -magnitude : magnitude;
+  const uint16_t full = nagHumanV1ClampRawPure((int32_t)NAG_HUMAN_V1_TORQUE_CENTER_RAW + oppositeSigned);
   s.lastCarrierApplied = true;
-  return nagHumanV1ClampRawPure((int32_t)NAG_HUMAN_V1_TORQUE_CENTER_RAW + oppositeSigned);
+  if (stockAbs >= (int32_t)NAG_HUMAN_V4_STOCK_FADE_FULL_RAW) return full;
+  const uint32_t q15 = ((uint32_t)(stockAbs - (int32_t)NAG_HUMAN_V4_STOCK_DEADBAND_RAW) * 32768u) /
+      (uint32_t)(NAG_HUMAN_V4_STOCK_FADE_FULL_RAW - NAG_HUMAN_V4_STOCK_DEADBAND_RAW);
+  return nagHumanV1LerpRawPure(sourceRaw, full, q15);
+}
+
+static inline uint16_t nagHumanV4SlewLimitPure(uint16_t target, uint16_t previous) {
+  const int32_t delta = (int32_t)target - (int32_t)previous;
+  if (delta > (int32_t)NAG_HUMAN_V4_CARRIER_SLEW_MAX_RAW)
+    return nagHumanV1ClampRawPure((int32_t)previous + (int32_t)NAG_HUMAN_V4_CARRIER_SLEW_MAX_RAW);
+  if (delta < -(int32_t)NAG_HUMAN_V4_CARRIER_SLEW_MAX_RAW)
+    return nagHumanV1ClampRawPure((int32_t)previous - (int32_t)NAG_HUMAN_V4_CARRIER_SLEW_MAX_RAW);
+  return target;
 }
 
 static inline NagHumanV1StepResultPure nagHumanV4StepPure(
@@ -282,6 +338,8 @@ static inline NagHumanV1StepResultPure nagHumanV4StepPure(
   if (!nagHumanV1MotionAllowsPure(
           s.base, c.base, nowMs, speedValid, speedFresh, speedRaw, motionBlock)) {
     s.lastCarrierApplied = false;
+    s.carrierWalkValid = false;
+    s.outputValid = false;
     result.phase = s.base.phase;
     result.motion = s.base.motion;
     result.blockReason = motionBlock;
@@ -289,7 +347,7 @@ static inline NagHumanV1StepResultPure nagHumanV4StepPure(
   }
 
   const bool visualRescueTriggered = nagHumanV4UpdateVisualRescuePure(
-      s, c, nowMs, visualWarningEpoch, visualWarningEnterMs, visualWarningActive);
+      s, c, nowMs, sourceRaw, visualWarningEpoch, visualWarningEnterMs, visualWarningActive);
 
   if (!visualRescueTriggered &&
       (s.base.phase == H1_IDLE || s.base.phase == H1_PAUSED_STOPPED || !s.base.eventValid)) {
@@ -323,14 +381,6 @@ static inline NagHumanV1StepResultPure nagHumanV4StepPure(
       s.base.phase = H1_INTERACT;
     } else if (s.base.phase == H1_INTERACT) {
       s.base.phase = H1_RAMP_OUT;
-      // Refractory uses the Rev.4 opposite-stock carrier. Capture one carrier
-      // target at the start of RAMP_OUT so the event decays toward the
-      // upcoming carrier regime instead of snapping back to stock and then
-      // flipping sign on the next 0x370 frame. Carrier-state frames still
-      // re-sample independently on every RX as specified.
-      s.rampOutTargetRaw = nagHumanV4CarrierOutputPure(s, c, sourceRaw);
-      s.rampOutTargetValid = true;
-      s.lastCarrierApplied = false;
     } else if (s.base.phase == H1_RAMP_OUT) {
       s.base.phase = H1_REFRACTORY;
       s.rampOutTargetValid = false;
@@ -347,6 +397,7 @@ static inline NagHumanV1StepResultPure nagHumanV4StepPure(
 
   if (s.base.phase == H1_WAIT || s.base.phase == H1_REFRACTORY) {
     raw = nagHumanV4CarrierOutputPure(s, c, sourceRaw);
+    if (s.outputValid) raw = nagHumanV4SlewLimitPure(raw, s.base.outputRaw);
     carrier = true;
   } else if (s.base.phase == H1_RAMP_IN) {
     s.lastCarrierApplied = false;
@@ -373,14 +424,18 @@ static inline NagHumanV1StepResultPure nagHumanV4StepPure(
       }
     }
   } else if (s.base.phase == H1_RAMP_OUT) {
-    s.lastCarrierApplied = false;
+    // Decay toward the live carrier target (tracks stock magnitude and sign)
+    // so the last RAMP_OUT frame meets the first REFRACTORY frame.
     const uint32_t p = nagHumanV1SmoothstepQ15Pure(
         nagHumanV1ProgressQ15Pure(elapsed, s.base.event.rampOutDurationMs));
-    const uint16_t target = s.rampOutTargetValid ? s.rampOutTargetRaw : sourceRaw;
-    raw = nagHumanV1LerpRawPure(nagHumanV1FinalEventRawPure(s.base.event), target, p);
+    s.rampOutTargetRaw = nagHumanV4CarrierOutputPure(s, c, sourceRaw);
+    s.rampOutTargetValid = true;
+    s.lastCarrierApplied = false;
+    raw = nagHumanV1LerpRawPure(nagHumanV1FinalEventRawPure(s.base.event), s.rampOutTargetRaw, p);
   }
 
   s.base.outputRaw = raw;
+  s.outputValid = true;
   s.base.carrier = carrier;
   result.tx = true;
   const NagHumanV3HoDecisionPure ho = nagHumanV3HoDecisionPure(
