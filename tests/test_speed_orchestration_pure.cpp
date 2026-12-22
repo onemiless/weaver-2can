@@ -64,10 +64,13 @@ struct FrameGen {
     d[0] = calcChecksum(0x118u, d, 0u);
     speedOrchObservePartyFramePure(rt, 0x118u, 8u, d, nowMs, enabled);
 
-    // 0x257 DI_speed
+    // 0x257 DI_speed (DI_vehicleSpeed = 60 km/h -> raw = (60 + 40) / 0.08 = 1250;
+    // set data[4] = 0x04 to verify bit 34 = DI_uiSpeedHighSpeed LSB never triggers PEDAL_PRESSED)
     memset(d, 0, 8);
-    d[1] = (uint8_t)(c257++ & 0x0Fu);
-    d[4] = gas ? 0x04u : 0x00u;
+    const uint16_t spdRaw = gas ? 500u : 1250u;
+    d[1] = (uint8_t)((c257++ & 0x0Fu) | ((spdRaw & 0x0Fu) << 4));
+    d[2] = (uint8_t)((spdRaw >> 4) & 0xFFu);
+    d[4] = 0x04u;
     d[0] = calcChecksum(0x257u, d, 0u);
     speedOrchObservePartyFramePure(rt, 0x257u, 8u, d, nowMs, enabled);
 
@@ -339,10 +342,9 @@ static void testPracticalSafetyGatesAndMcpDropTolerance() {
     {SPEED_ORCH_GATE_NO_FSD},         // 5: AP != ACTIVE_FSD
     {SPEED_ORCH_GATE_NO_GEAR_D},      // 6: Gear P
     {SPEED_ORCH_GATE_NO_LIMIT},       // 7: No speed limit
-    {SPEED_ORCH_GATE_PEDAL_PRESSED},  // 8: Gas pressed
-    {SPEED_ORCH_GATE_BRAKE_OR_STOP},  // 9: Standstill
+    {SPEED_ORCH_GATE_BRAKE_OR_STOP},  // 8: Standstill
   };
-  for (int tc = 0; tc < 10; ++tc) {
+  for (int tc = 0; tc < 9; ++tc) {
     SpeedOrchRuntimePure rt = {};
     FrameGen gen;
     uint8_t out[8] = {};
@@ -358,11 +360,75 @@ static void testPracticalSafetyGatesAndMcpDropTolerance() {
       case 5: gen.feedAllHealthy(rt, 600u, 2u, 30u, 2u, 60u); break;
       case 6: gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, true, 1u); break;
       case 7: gen.feedAllHealthy(rt, 600u, 6u, 0u, 2u, 60u); break;
-      case 8: gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, true, 4u, 0u, true); break;
-      case 9: gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, true, 4u, 0u, false, false, true); break;
+      case 8: gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, true, 4u, 0u, false, false, true); break;
     }
     assert(!speedOrchStepPure(rt, cfg, true, 600u, out));
     assert(rt.wheel.gateReason == cases[tc].expected);
+  }
+
+  // 0x257 moving fallback when 0x155 ESP_B is absent: stopped (raw 500) blocks, moving (raw 1250) fires
+  {
+    SpeedOrchRuntimePure rt = {};
+    speedOrchRuntimeResetPure(rt, false);
+    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_DISABLED);
+    FrameGen gen;
+    uint8_t out[8] = {};
+    auto feedNo155 = [&](uint32_t nowMs, uint16_t spdRaw) {
+      uint8_t d[8] = {};
+      gen.feed39b(rt, nowMs, 6u, 30u);
+      gen.feed286(rt, nowMs, 2u, 60u, true, true);
+      memset(d, 0, 8); d[1] = gen.c118++ & 0x0Fu; d[2] = 4u << 5; d[4] = 0u;
+      d[0] = calcChecksum(0x118u, d, 0u);
+      speedOrchObservePartyFramePure(rt, 0x118u, 8u, d, nowMs, true);
+      memset(d, 0, 8);
+      d[1] = (uint8_t)((gen.c257++ & 0x0Fu) | ((spdRaw & 0x0Fu) << 4));
+      d[2] = (uint8_t)((spdRaw >> 4) & 0xFFu);
+      d[4] = 0x04u; // odd UI speed bit 34 must NOT trigger PEDAL_PRESSED
+      d[0] = calcChecksum(0x257u, d, 0u);
+      speedOrchObservePartyFramePure(rt, 0x257u, 8u, d, nowMs, true);
+      memset(d, 0, 8); d[1] = gen.c145++ & 0x0Fu; d[3] = 1u << 5;
+      d[0] = calcChecksum(0x145u, d, 0u);
+      speedOrchObservePartyFramePure(rt, 0x145u, 8u, d, nowMs, true);
+      memset(d, 0, 8); d[6] = (gen.c2b9++ & 0x07u) << 5;
+      d[7] = calcChecksum(0x2B9u, d, 7u);
+      speedOrchObservePartyFramePure(rt, 0x2B9u, 8u, d, nowMs, true);
+      gen.feedIdle3c2(rt, nowMs);
+    };
+    feedNo155(100u, 500u); // 0 km/h -> BRAKE_OR_STOP
+    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
+    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_BRAKE_OR_STOP);
+    feedNo155(200u, 1250u); // 60 km/h -> starts stabilizing
+    assert(!speedOrchStepPure(rt, cfg, true, 200u, out));
+    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_STABILIZING);
+    feedNo155(700u, 1250u); // after 500 ms -> fires +5
+    assert(speedOrchStepPure(rt, cfg, true, 700u, out));
+    assert(out[1] == 0x59u);
+  }
+
+  // Cruise speed change while not tracking a rule (target == 0) must NOT falsely lock DRIVER_OVERRIDE
+  {
+    SpeedOrchRuntimePure rt = {};
+    FrameGen gen;
+    uint8_t out[8] = {};
+    gen.feedAllHealthy(rt, 100u, 6u, 30u, 2u, 60u);
+    gen.feedIdle3c2(rt, 100u);
+    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
+    assert(rt.wheel.target == 35u);
+    // Enter an unconfigured limit zone (80 km/h has no rule) -> target clears to 0
+    gen.feedAllHealthy(rt, 200u, 6u, 80u, 2u, 60u);
+    assert(!speedOrchStepPure(rt, cfg, true, 200u, out));
+    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_NO_RULE);
+    assert(rt.wheel.target == 0u);
+    // Car changes cruise speed in the unconfigured zone -> must NOT lock DRIVER_OVERRIDE
+    gen.feedAllHealthy(rt, 300u, 6u, 80u, 2u, 160u);
+    assert(!rt.wheel.blocked);
+    // Re-enter configured 30 km/h zone -> orchestrates cleanly
+    gen.feedAllHealthy(rt, 400u, 6u, 30u, 2u, 80u);
+    assert(!speedOrchStepPure(rt, cfg, true, 400u, out));
+    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_STABILIZING);
+    gen.feedAllHealthy(rt, 900u, 6u, 30u, 2u, 80u);
+    assert(speedOrchStepPure(rt, cfg, true, 900u, out));
+    assert(out[1] == 0x56u); // 40 -> 35 (-5)
   }
 
   // MCP2515 drop tolerance: counter skip of +2 on fast streams does NOT invalidate freshness

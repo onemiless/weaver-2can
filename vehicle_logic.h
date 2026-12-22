@@ -1549,13 +1549,19 @@ static void speedOrchObserveChassisCanB(uint16_t id, uint8_t dlc, const uint8_t 
   portEXIT_CRITICAL(&speedOrchMux);
 }
 
+struct SpeedOrchPrepareArg {
+  bool busReady;
+  bool ran;
+};
+
 static bool speedOrchPrepareUnderBarrier(twai_message_t *msg, void *arg) {
-  const bool busReady = *static_cast<const bool *>(arg);
+  auto *ctx = static_cast<SpeedOrchPrepareArg *>(arg);
+  ctx->ran = true;
   uint8_t payload[8] = {};
   bool shouldTx = false;
   portENTER_CRITICAL(&speedOrchMux);
   const uint32_t nowMs = (uint32_t)millis();
-  shouldTx = speedOrchStepPure(speedOrchRuntime, speedOrchCfg, busReady, nowMs, payload);
+  shouldTx = speedOrchStepPure(speedOrchRuntime, speedOrchCfg, ctx->busReady, nowMs, payload);
   portEXIT_CRITICAL(&speedOrchMux);
   if (!shouldTx) return false;
   msg->identifier = 0x3C2u;
@@ -1565,19 +1571,30 @@ static bool speedOrchPrepareUnderBarrier(twai_message_t *msg, void *arg) {
   return true;
 }
 
+static void speedOrchUpdateIdleGateLocked(uint32_t nowMs) {
+  if (speedOrchRuntime.wheel.pending != 0 &&
+      (uint32_t)(nowMs - speedOrchRuntime.wheel.sinceMs) >= SPEED_ORCH_FEEDBACK_TIMEOUT_MS) {
+    speedOrchRuntime.wheel.blocked = true;
+    speedOrchRuntime.wheel.blockReason = SPEED_ORCH_BLOCK_FEEDBACK_TIMEOUT;
+    speedOrchRuntime.wheel.pausedLimitKph = 0u;
+    speedOrchRuntime.wheel.pending = 0;
+  }
+  speedOrchRuntime.wheel.target = 0u;
+  if (!speedOrchCfg.enabled) {
+    speedOrchRuntime.wheel.gateReason = SPEED_ORCH_GATE_DISABLED;
+  } else if (speedOrchRuntime.wheel.blocked) {
+    speedOrchRuntime.wheel.gateReason = SPEED_ORCH_GATE_BLOCKED;
+  } else {
+    speedOrchRuntime.wheel.gateReason = SPEED_ORCH_GATE_BUS_NOT_READY;
+  }
+}
+
 static void speedOrchServiceTwai() {
   const bool busReady = canBusModeHReadyPure(canAControlRole, canBDetectedRole);
   if (!twaiNonSummonAdmissionOpen()) {
     // Still advance timeout/gate state without taking the TX barrier when Summon sheds TX.
     portENTER_CRITICAL(&speedOrchMux);
-    const uint32_t nowMs = (uint32_t)millis();
-    if (speedOrchRuntime.wheel.pending != 0 &&
-        (uint32_t)(nowMs - speedOrchRuntime.wheel.sinceMs) >= SPEED_ORCH_FEEDBACK_TIMEOUT_MS) {
-      speedOrchRuntime.wheel.blocked = true;
-      speedOrchRuntime.wheel.blockReason = SPEED_ORCH_BLOCK_FEEDBACK_TIMEOUT;
-      speedOrchRuntime.wheel.pausedLimitKph = 0u;
-      speedOrchRuntime.wheel.pending = 0;
-    }
+    speedOrchUpdateIdleGateLocked((uint32_t)millis());
     portEXIT_CRITICAL(&speedOrchMux);
     return;
   }
@@ -1586,12 +1603,21 @@ static void speedOrchServiceTwai() {
   const uint32_t txEpoch = canTxEpochSnapshot();
   twai_message_t out = {};
   bool driverAttempted = false;
-  bool busReadyArg = busReady;
+  SpeedOrchPrepareArg prepArg = {busReady, false};
   const esp_err_t err = canTxTwaiTransmitWithMaskValidated(
       &out, txEpoch, CAN_TX_FRESH_BOTH, CAN_TX_TRACE_SOURCE_DEFAULT,
       &speedOrchGeneration, generation,
-      speedOrchPrepareUnderBarrier, &busReadyArg, &driverAttempted);
+      speedOrchPrepareUnderBarrier, &prepArg, &driverAttempted);
 
+  if (!prepArg.ran) {
+    // Ignore transient barrier contention (ESP_ERR_TIMEOUT) so an in-flight stabilization isn't reset.
+    if (err != ESP_ERR_TIMEOUT) {
+      portENTER_CRITICAL(&speedOrchMux);
+      speedOrchUpdateIdleGateLocked((uint32_t)millis());
+      portEXIT_CRITICAL(&speedOrchMux);
+    }
+    return;
+  }
   if (!driverAttempted) return;
   const bool ok = (err == ESP_OK);
   researchCaptureObserveTxVh(0x3C2u, 8u, out.data, ok);
@@ -1621,16 +1647,16 @@ static String getSpeedOrchStatsJson() {
   const bool diFresh = speedOrchSlotFreshPure(rt.sig.diState, nowMs, SPEED_ORCH_DI_STATE_FRESH_MS);
   const bool idleFresh = rt.wheel.idleValid && (uint32_t)(nowMs - rt.wheel.idleMs) <= SPEED_ORCH_IDLE_FRESH_MS;
   const bool gearFresh = speedOrchSlotFreshPure(rt.sig.diSys, nowMs, SPEED_ORCH_FAST_FRESH_MS);
-  const bool fastFresh =
-      speedOrchSlotFreshPure(rt.sig.diSpeed, nowMs, SPEED_ORCH_FAST_FRESH_MS) &&
-      speedOrchSlotFreshPure(rt.sig.espStatus, nowMs, SPEED_ORCH_FAST_FRESH_MS) &&
-      speedOrchSlotFreshPure(rt.sig.espB, nowMs, SPEED_ORCH_FAST_FRESH_MS) &&
-      speedOrchSlotFreshPure(rt.sig.dasCtrl, nowMs, SPEED_ORCH_FAST_FRESH_MS);
+  const bool diSpeedFresh = speedOrchSlotFreshPure(rt.sig.diSpeed, nowMs, SPEED_ORCH_FAST_FRESH_MS);
+  const bool espStatusFresh = speedOrchSlotFreshPure(rt.sig.espStatus, nowMs, SPEED_ORCH_FAST_FRESH_MS);
+  const bool espBFresh = speedOrchSlotFreshPure(rt.sig.espB, nowMs, SPEED_ORCH_FAST_FRESH_MS);
+  const bool dasCtrlFresh = speedOrchSlotFreshPure(rt.sig.dasCtrl, nowMs, SPEED_ORCH_FAST_FRESH_MS);
+  const bool fastFresh = espStatusFresh && dasCtrlFresh && (espBFresh || (diSpeedFresh && rt.sig.vehicleSpeedValid));
   const uint8_t targetKph = dasFresh ? speedOrchTargetKphPure(cfg, fusedLimit) : 0u;
   const bool driverPaused = rt.wheel.blocked && speedOrchIsDriverPausePure(rt.wheel.blockReason);
 
   String json;
-  json.reserve(960);
+  json.reserve(1152);
   JsonWriterArduino jw(json);
   jw.boolean("enabled", cfg.enabled);
   jw.boolean("nvsReadError", speedOrchNvsReadError);
@@ -1660,6 +1686,10 @@ static String getSpeedOrchStatsJson() {
   jw.boolean("gearFresh", gearFresh);
   jw.u32("gear", gearFresh ? rt.sig.gear : 0u);
   jw.boolean("fastFresh", fastFresh);
+  jw.boolean("diSpeedFresh", diSpeedFresh);
+  jw.boolean("espStatusFresh", espStatusFresh);
+  jw.boolean("espBFresh", espBFresh);
+  jw.boolean("dasCtrlFresh", dasCtrlFresh);
   jw.i32("pendingStep", rt.wheel.pending);
   jw.i32("lastStep", rt.wheel.lastSentStep);
   jw.u32("txAttempt", rt.wheel.txAttempt);
@@ -1667,8 +1697,12 @@ static String getSpeedOrchStatsJson() {
   jw.u32("txFail", rt.wheel.txFail);
   jw.u32("feedbackMatched", rt.wheel.feedbackMatched);
   jw.u32("rx39bOk", rt.sig.das39b.rxOk);
+  jw.u32("rx399Ok", rt.sig.das399.rxOk);
   jw.u32("rx286Ok", rt.sig.diState.rxOk);
   jw.u32("rx118Ok", rt.sig.diSys.rxOk);
+  jw.u32("rx257Ok", rt.sig.diSpeed.rxOk);
+  jw.u32("rx145Ok", rt.sig.espStatus.rxOk);
+  jw.u32("rx155Ok", rt.sig.espB.rxOk);
   jw.u32("rx2b9Ok", rt.sig.dasCtrl.rxOk);
   String offsetsArr;
   offsetsArr.reserve(128);

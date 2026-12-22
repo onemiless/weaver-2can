@@ -1232,7 +1232,7 @@ function renderSpeedOrch(s){
   if($('speedOrchRoute'))$('speedOrchRoute').textContent=(s.canA||'?')+' + '+(s.canB||'?')+(s.busReady?' (就绪)':' (未就绪)')+' · '+(s.txRoute||'0x3C2');
   if($('speedOrchDas'))$('speedOrchDas').textContent=(s.dasSource||'NONE')+' · '+(s.fsdActive?'ACTIVE_FSD(6)':'ap='+s.apState);
   if($('speedOrchSwitch'))$('speedOrchSwitch').textContent=(s.switchIdleFresh?'IDLE 就绪':'未就绪')+' · RX '+(s.rx3c2||0);
-  if($('speedOrchSafety'))$('speedOrchSafety').textContent=(s.diFresh?'286✓':'286✗')+' '+(s.gearFresh&&s.gear===4?'D✓':'D✗')+' '+(s.fastFresh?'安全✓':'安全✗');
+  if($('speedOrchSafety'))$('speedOrchSafety').textContent=(s.diFresh?'286✓':'286✗')+' '+(s.gearFresh&&s.gear===4?'D✓':'D✗')+' '+(s.diSpeedFresh?'257✓':'257✗')+' '+(s.espStatusFresh?'145✓':'145✗')+' '+(s.espBFresh?'155✓':'155✗')+' '+(s.dasCtrlFresh?'2B9✓':'2B9✗');
   if($('speedOrchStep'))$('speedOrchStep').textContent=(s.pendingStep||0)+' / '+(s.lastStep||0)+' / '+(s.blockReason||'NONE')+(s.driverPaused&&s.pausedLimitKph?' @'+s.pausedLimitKph:'');
 }
 async function fetchSpeedOrch(forceReload=false){
@@ -1273,8 +1273,32 @@ async function resumeSpeedOrch(){
   catch(e){$('speedOrchSaveState').textContent='解除暂停失败'}
   finally{speedOrchSaving=false;speedOrchEpoch++;renderSpeedOrch(speedOrchSaved)}
 }
+async function toggleSpeedOrch(){
+  if(speedOrchBusy())return;
+  const nextEnabled=$('speedOrchToggle').checked;
+  speedOrchEnsureDraft();
+  speedOrchDraft.enabled=nextEnabled;
+  if(nextEnabled&&speedOrchDirty){await saveSpeedOrch();return}
+  const hadDirty=speedOrchDirty;
+  speedOrchSaving=true;speedOrchEpoch++;$('speedOrchSaveState').textContent='保存中…';speedOrchApplyBusy();
+  let msg=nextEnabled?'已启用':'已关闭';
+  try{
+    speedOrchSaved=await featurePostJson('/api/speed-orch/update?enabled='+(nextEnabled?1:0));
+    if(hadDirty)msg=(nextEnabled?'已启用':'已关闭')+' · 规则修改未保存';
+    else if(nextEnabled&&!(speedOrchSaved&&speedOrchSaved.ruleCount>0))msg='已启用 · 暂无规则，请添加限速档位并点击保存';
+  }catch(e){
+    try{speedOrchSaved=await jget('/api/speed-orch/stats')}catch(x){}
+    if(speedOrchSaved)speedOrchDraft.enabled=speedOrchSaved.enabled===true;
+    msg='保存失败 · 已恢复原状态';
+  }finally{
+    speedOrchSaving=false;speedOrchEpoch++;
+    if($('speedOrchToggle')&&speedOrchDraft)$('speedOrchToggle').checked=speedOrchDraft.enabled;
+    renderSpeedOrch(speedOrchSaved);
+    $('speedOrchSaveState').textContent=msg;
+  }
+}
 function speedOrchEnsureDraft(){if(!speedOrchDraft)speedOrchDraft={enabled:false,rules:[]}}
-if($('speedOrchToggle'))$('speedOrchToggle').onchange=()=>{if(speedOrchBusy())return;speedOrchEnsureDraft();speedOrchDraft.enabled=$('speedOrchToggle').checked;speedOrchEdited()};
+if($('speedOrchToggle'))$('speedOrchToggle').onchange=toggleSpeedOrch;
 if($('speedOrchAddRule'))$('speedOrchAddRule').onclick=()=>{
   if(speedOrchBusy())return;
   speedOrchEnsureDraft();

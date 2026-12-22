@@ -206,7 +206,8 @@ struct SpeedOrchSignalsPure {
   uint8_t accelPedalPosRaw;
   bool accelPedalValid;
 
-  bool gasPressed;
+  uint16_t vehicleSpeedRaw;
+  bool vehicleSpeedValid;
   bool brakePressed;
   bool standstill;
 
@@ -257,6 +258,7 @@ static inline void speedOrchWheelResetPure(SpeedOrchWheelStatePure &w, bool keep
   const int8_t lastStep = w.lastSentStep;
   const uint32_t lastMs = w.lastSentMs;
   w = SpeedOrchWheelStatePure{};
+  w.gateReason = SPEED_ORCH_GATE_DISABLED;
   if (keepCounters) {
     w.rx3c2Count = rx3c2;
     w.txAttempt = txAttempt;
@@ -436,7 +438,7 @@ static inline void speedOrchObservePartyFramePure(SpeedOrchRuntimePure &rt, uint
             w.pending = 0;
             w.observedHalf = s.digitalSpeedHalf;
           }
-        } else if (enabled && cruise == 2u && w.observedHalf != 0u &&
+        } else if (enabled && cruise == 2u && w.target != 0u && w.observedHalf != 0u &&
                    s.digitalSpeedHalf != w.observedHalf) {
           if (speedOrchResumeGuardActivePure(w, nowMs)) {
             w.observedHalf = s.digitalSpeedHalf;
@@ -446,6 +448,8 @@ static inline void speedOrchObservePartyFramePure(SpeedOrchRuntimePure &rt, uint
             speedOrchSetDriverPausePure(rt, SPEED_ORCH_BLOCK_DRIVER_OVERRIDE, nowMs);
             w.observedHalf = s.digitalSpeedHalf;
           }
+        } else if (w.target == 0u) {
+          w.observedHalf = s.digitalSpeedHalf;
         }
       }
       break;
@@ -462,7 +466,11 @@ static inline void speedOrchObservePartyFramePure(SpeedOrchRuntimePure &rt, uint
     case 0x257u: {
       const uint8_t cnt = (uint8_t)(data[1] & 0x0Fu);
       if (speedOrchSlotAcceptPure(s.diSpeed, id, data, dlc, 0u, cnt, 15u, true, nowMs)) {
-        s.gasPressed = ((data[4] >> 2) & 0x01u) != 0u;
+        // DI_vehicleSpeed: Intel bit 12, len 12, scale 0.08 km/h, offset -40 km/h (500 = 0 km/h, 0xFFF = SNA).
+        // Note: bit 34 (data[4] >> 2) is DI_uiSpeedHighSpeed LSB, NOT an accelerator pedal flag.
+        const uint16_t raw = (uint16_t)(((uint16_t)(data[1] >> 4) & 0x0Fu) | ((uint16_t)data[2] << 4));
+        s.vehicleSpeedValid = (raw != 0x0FFFu);
+        if (s.vehicleSpeedValid) s.vehicleSpeedRaw = raw;
       }
       break;
     }
@@ -620,15 +628,16 @@ static inline bool speedOrchStepPure(SpeedOrchRuntimePure &rt, const SpeedOrchCo
       s.gear != SPEED_ORCH_GEAR_D) {
     SPEED_ORCH_GATE(SPEED_ORCH_GATE_NO_GEAR_D);
   }
-  if (!s.accelPedalValid || s.accelPedalPosRaw != 0u ||
-      !speedOrchSlotFreshPure(s.diSpeed, nowMs, SPEED_ORCH_FAST_FRESH_MS) ||
-      s.gasPressed) {
+  if (!s.accelPedalValid || s.accelPedalPosRaw != 0u) {
     SPEED_ORCH_GATE(SPEED_ORCH_GATE_PEDAL_PRESSED);
   }
+  const bool espBFresh = speedOrchSlotFreshPure(s.espB, nowMs, SPEED_ORCH_FAST_FRESH_MS);
+  const bool diSpeedFresh = speedOrchSlotFreshPure(s.diSpeed, nowMs, SPEED_ORCH_FAST_FRESH_MS) &&
+                            s.vehicleSpeedValid;
+  const bool movingConfirmed = espBFresh ? !s.standstill
+                                         : (diSpeedFresh && s.vehicleSpeedRaw > 500u);
   if (!speedOrchSlotFreshPure(s.espStatus, nowMs, SPEED_ORCH_FAST_FRESH_MS) ||
-      s.brakePressed ||
-      !speedOrchSlotFreshPure(s.espB, nowMs, SPEED_ORCH_FAST_FRESH_MS) ||
-      s.standstill) {
+      s.brakePressed || !movingConfirmed) {
     SPEED_ORCH_GATE(SPEED_ORCH_GATE_BRAKE_OR_STOP);
   }
 #undef SPEED_ORCH_GATE
