@@ -3,122 +3,118 @@
 #include <cstring>
 #include "../speed_orchestration_pure.h"
 
-static uint8_t calcChecksum(uint16_t id, const uint8_t d[8], uint8_t cbyte) {
-  uint8_t sum = (uint8_t)((id & 0xFFu) + ((id >> 8) & 0xFFu));
+static bool observe(SpeedOrchRuntimePure &rt, const SpeedOrchConfigPure &cfg, bool chassisB,
+                    uint16_t id, const uint8_t *d, uint32_t nowMs, uint8_t dlc = 8u) {
+  SpeedOrchFramePure f;
+  if (!speedOrchDecodePure(chassisB, id, dlc, d, f)) return false;
+  speedOrchObservePure(rt, cfg, chassisB, f, nowMs);
+  return true;
+}
+
+static void sign(uint16_t id, uint8_t d[8], uint8_t cbyte) {
+  uint8_t sum = (uint8_t)((id & 0xFFu) + (id >> 8));
   for (uint8_t i = 0; i < 8u; ++i) {
     if (i != cbyte) sum = (uint8_t)(sum + d[i]);
   }
-  return sum;
+  d[cbyte] = sum;
 }
 
-struct FrameGen {
-  uint8_t c39b = 0, c399 = 0, c286 = 0, c118 = 0, c257 = 0, c145 = 0, c155 = 0, c2b9 = 0;
+struct Inputs {
+  uint8_t ap = 6u, limit = 60u, cruise = 2u;
+  uint16_t half = 120u;
+  bool kph = true;
+  uint8_t gear = 4u, accel = 0u, brake = 1u, espQf = 1u, aeb = 0u, acc = 0u, autopark = 0u;
+  bool standstill = false, with155 = true;
+  uint16_t speedRaw = 1250u; // 60 km/h
+  uint16_t dasId = 0x39Bu;
+  bool dasChassis = false;
+};
 
-  void feed39b(SpeedOrchRuntimePure &rt, uint32_t nowMs, uint8_t apState, uint8_t limitKph) {
+// One simulated car + controller. Rules: 30->35, 60->65, 80->90.
+struct Sim {
+  SpeedOrchConfigPure cfg;
+  SpeedOrchRuntimePure rt;
+  Inputs in;
+  uint8_t out[8] = {};
+
+  Sim() {
+    speedOrchConfigInitPure(cfg);
+    cfg.enabled = true;
+    cfg.offsets[5] = 5;
+    cfg.offsets[11] = 5;
+    cfg.offsets[15] = 10;
+    speedOrchRuntimeResetPure(rt);
+    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_DISABLED);
+  }
+
+  bool das(uint32_t t, uint8_t ap, uint8_t rawLimit) {
+    uint8_t d[8] = {ap, rawLimit};
+    sign(in.dasId, d, 7u);
+    return observe(rt, cfg, in.dasChassis, in.dasId, d, t);
+  }
+  bool f286(uint32_t t, uint8_t cruise, uint16_t half) {
     uint8_t d[8] = {};
-    d[0] = (uint8_t)(apState & 0x0Fu);
-    d[1] = (uint8_t)((limitKph / 5u) & 0x1Fu);
-    d[6] = (uint8_t)((c39b++ & 0x0Fu) << 4);
-    d[7] = calcChecksum(0x39Bu, d, 7u);
-    speedOrchObservePartyFramePure(rt, 0x39Bu, 8u, d, nowMs);
+    d[1] = (uint8_t)((cruise << 4) | ((half & 1u) << 7));
+    d[2] = (uint8_t)(half >> 1);
+    d[3] = (uint8_t)((in.kph ? 1u : 0u) | (in.autopark << 1));
+    sign(0x286u, d, 0u);
+    return observe(rt, cfg, false, 0x286u, d, t);
   }
-
-  void feed399(SpeedOrchRuntimePure &rt, uint32_t nowMs, uint8_t apState, uint8_t limitKph) {
-    uint8_t d[8] = {};
-    d[0] = (uint8_t)(apState & 0x0Fu);
-    d[1] = (uint8_t)((limitKph / 5u) & 0x1Fu);
-    d[6] = (uint8_t)((c399++ & 0x0Fu) << 4);
-    d[7] = calcChecksum(0x399u, d, 7u);
-    speedOrchObserveChassisFramePure(rt, 0x399u, 8u, d, nowMs);
+  bool speed(uint32_t t, uint16_t half) { in.half = half; return f286(t, 2u, half); }
+  bool f118(uint32_t t, uint8_t gear, uint8_t accel) {
+    uint8_t d[8] = {0, 0, (uint8_t)(gear << 5), 0, accel};
+    sign(0x118u, d, 0u);
+    return observe(rt, cfg, false, 0x118u, d, t);
   }
-
-  void feed286(SpeedOrchRuntimePure &rt, uint32_t nowMs, uint8_t cruiseState,
-               uint16_t speedHalf, bool metric = true, bool enabled = true) {
-    uint8_t d[8] = {};
-    d[1] = (uint8_t)((c286++ & 0x0Fu) | ((cruiseState & 0x07u) << 4) | ((speedHalf & 1u) << 7));
-    d[2] = (uint8_t)(speedHalf >> 1);
-    d[3] = metric ? 1u : 0u;
-    d[0] = calcChecksum(0x286u, d, 0u);
-    speedOrchObservePartyFramePure(rt, 0x286u, 8u, d, nowMs, enabled);
+  bool f257(uint32_t t, uint16_t raw) {
+    // data[4] = 0x04: bit 34 is DI_uiSpeedHighSpeed LSB and must never read as a pedal press.
+    uint8_t d[8] = {0, (uint8_t)((raw & 0x0Fu) << 4), (uint8_t)(raw >> 4), 0, 0x04u};
+    sign(0x257u, d, 0u);
+    return observe(rt, cfg, false, 0x257u, d, t);
   }
-
-  void feedAllHealthy(SpeedOrchRuntimePure &rt, uint32_t nowMs,
-                      uint8_t apState = 6u, uint8_t fusedLimitKph = 30u,
-                      uint8_t cruiseState = 2u, uint16_t speedHalf = 60u,
-                      bool metric = true, uint8_t gear = 4u,
-                      uint8_t accelRaw = 0u, bool gas = false,
-                      bool brake = false, bool standstill = false,
-                      uint8_t aeb = 0u, bool use399Only = false,
-                      bool enabled = true) {
-    uint8_t d[8] = {};
-    if (!use399Only) feed39b(rt, nowMs, apState, fusedLimitKph);
-    else feed399(rt, nowMs, apState, fusedLimitKph);
-
-    feed286(rt, nowMs, cruiseState, speedHalf, metric, enabled);
-
-    // 0x118 DI_systemStatus
-    memset(d, 0, 8);
-    d[1] = (uint8_t)(c118++ & 0x0Fu);
-    d[2] = (uint8_t)((gear & 0x07u) << 5);
-    d[4] = accelRaw;
-    d[0] = calcChecksum(0x118u, d, 0u);
-    speedOrchObservePartyFramePure(rt, 0x118u, 8u, d, nowMs, enabled);
-
-    // 0x257 DI_speed (DI_vehicleSpeed = 60 km/h -> raw = (60 + 40) / 0.08 = 1250;
-    // set data[4] = 0x04 to verify bit 34 = DI_uiSpeedHighSpeed LSB never triggers PEDAL_PRESSED)
-    memset(d, 0, 8);
-    const uint16_t spdRaw = gas ? 500u : 1250u;
-    d[1] = (uint8_t)((c257++ & 0x0Fu) | ((spdRaw & 0x0Fu) << 4));
-    d[2] = (uint8_t)((spdRaw >> 4) & 0xFFu);
-    d[4] = 0x04u;
-    d[0] = calcChecksum(0x257u, d, 0u);
-    speedOrchObservePartyFramePure(rt, 0x257u, 8u, d, nowMs, enabled);
-
-    // 0x145 ESP_status (1 = released, 2 = applied)
-    memset(d, 0, 8);
-    d[1] = (uint8_t)(c145++ & 0x0Fu);
-    d[3] = (uint8_t)((brake ? 2u : 1u) << 5);
-    d[0] = calcChecksum(0x145u, d, 0u);
-    speedOrchObservePartyFramePure(rt, 0x145u, 8u, d, nowMs, enabled);
-
-    // 0x155 ESP_B (bit 0 = wheelSpeedsQf, bit 1 = standstill)
-    memset(d, 0, 8);
-    d[5] = (uint8_t)(0x01u | (standstill ? 0x02u : 0x00u));
-    d[6] = (uint8_t)((c155++ & 0x0Fu) << 4);
-    d[7] = calcChecksum(0x155u, d, 7u);
-    speedOrchObservePartyFramePure(rt, 0x155u, 8u, d, nowMs, enabled);
-
-    // 0x2B9 DAS_control
-    memset(d, 0, 8);
-    d[2] = (uint8_t)(aeb & 0x03u);
-    d[6] = (uint8_t)((c2b9++ & 0x07u) << 5);
-    d[7] = calcChecksum(0x2B9u, d, 7u);
-    speedOrchObservePartyFramePure(rt, 0x2B9u, 8u, d, nowMs, enabled);
+  bool f145(uint32_t t, uint8_t brake) {
+    uint8_t d[8] = {0, 0, 0, (uint8_t)(brake << 5)};
+    sign(0x145u, d, 0u);
+    return observe(rt, cfg, false, 0x145u, d, t);
   }
-
-  void feedIdle3c2(SpeedOrchRuntimePure &rt, uint32_t nowMs, uint8_t b7 = 0x80u) {
-    uint8_t idle[8] = {0x29u, 0x55u, 0u, 0u, 0u, 0u, 0u, b7};
-    speedOrchObserveChassisFramePure(rt, 0x3C2u, 8u, idle, nowMs);
+  bool f155(uint32_t t, uint8_t qf, bool standstill) {
+    uint8_t d[8] = {0, 0, 0, 0, 0, (uint8_t)(qf | (standstill ? 2u : 0u))};
+    sign(0x155u, d, 7u);
+    return observe(rt, cfg, false, 0x155u, d, t);
   }
-
-  void feedScroll3c2(SpeedOrchRuntimePure &rt, uint32_t nowMs, int8_t tick, bool enabled = true) {
-    uint8_t f[8] = {0x29u, 0x55u, 0u, (uint8_t)((uint8_t)tick & 0x3Fu), 0u, 0u, 0u, 0x80u};
-    speedOrchObserveChassisFramePure(rt, 0x3C2u, 8u, f, nowMs, enabled);
+  bool f2b9(uint32_t t, uint8_t acc, uint8_t aeb) {
+    uint8_t d[8] = {0, (uint8_t)(acc << 4), aeb};
+    sign(0x2B9u, d, 7u);
+    return observe(rt, cfg, false, 0x2B9u, d, t);
   }
-
-  void feedPress3c2(SpeedOrchRuntimePure &rt, uint32_t nowMs, bool enabled = true) {
-    // Right scroll wheel press (swBits != 0x15, rawTick == 0)
-    uint8_t f[8] = {0x29u, 0x65u, 0u, 0u, 0u, 0u, 0u, 0x80u};
-    speedOrchObserveChassisFramePure(rt, 0x3C2u, 8u, f, nowMs, enabled);
+  bool wheel(uint32_t t, uint8_t sw, int8_t tick = 0, uint8_t tail = 0x80u, uint8_t b2 = 0u) {
+    const uint8_t d[8] = {0x29u, sw, b2, (uint8_t)((uint8_t)tick & 0x3Fu), 0, 0, 0, tail};
+    return observe(rt, cfg, true, 0x3C2u, d, t);
   }
+  void idle(uint32_t t, uint8_t tail = 0x80u) { assert(wheel(t, 0x55u, 0, tail)); }
+  void scroll(uint32_t t, int8_t tick) { assert(wheel(t, 0x55u, tick)); }
 
-  void feedParty399(SpeedOrchRuntimePure &rt, uint32_t nowMs, uint8_t apState, uint8_t limitKph) {
-    uint8_t d[8] = {};
-    d[0] = (uint8_t)(apState & 0x0Fu);
-    d[1] = (uint8_t)((limitKph / 5u) & 0x1Fu);
-    d[6] = (uint8_t)((c399++ & 0x0Fu) << 4);
-    d[7] = calcChecksum(0x399u, d, 7u);
-    speedOrchObservePartyFramePure(rt, 0x399u, 8u, d, nowMs);
+  // Feed one full healthy set (everything from `in`), then run the state machine.
+  bool tick(uint32_t t) {
+    assert(das(t, in.ap, (uint8_t)(in.limit / 5u)));
+    assert(f286(t, in.cruise, in.half));
+    assert(f118(t, in.gear, in.accel));
+    assert(f257(t, in.speedRaw));
+    assert(f145(t, in.brake));
+    if (in.with155) assert(f155(t, in.espQf, in.standstill));
+    assert(f2b9(t, in.acc, in.aeb));
+    idle(t);
+    return step(t);
+  }
+  bool step(uint32_t t) { return speedOrchStepPure(rt, cfg, true, t, out); }
+  bool gate(uint8_t reason) const { return rt.wheel.gateReason == reason; }
+  bool paused(uint8_t reason) const { return rt.wheel.blocked && rt.wheel.blockReason == reason; }
+  // Stabilize from t and send the first step at t + 500.
+  void sendFirst(uint32_t t) {
+    assert(!tick(t));
+    assert(gate(SPEED_ORCH_GATE_STABILIZING));
+    assert(tick(t + 500u));
+    assert(rt.wheel.pending != 0);
   }
 };
 
@@ -139,6 +135,7 @@ static void testConfigValidation() {
   assert(speedOrchTargetKphPure(cfg, 5u) == 5u);
   assert(speedOrchTargetKphPure(cfg, 145u) == 140u);
   assert(speedOrchTargetKphPure(cfg, 33u) == 0u);
+  assert(speedOrchTargetKphPure(cfg, 150u) == 0u);
 
   assert(!speedOrchOffsetValidPure(5u, -5));
   assert(!speedOrchOffsetValidPure(145u, 5));
@@ -147,480 +144,577 @@ static void testConfigValidation() {
   assert(!speedOrchOffsetValidPure(60u, -35));
 }
 
-static void testTiltAndScrollConvergenceBothDirections() {
-  for (int sign = -1; sign <= 1; sign += 2) {
-    SpeedOrchConfigPure cfg;
-    speedOrchConfigInitPure(cfg);
-    cfg.enabled = true;
-    cfg.offsets[15] = 0; // limit 80 -> 80
-
-    SpeedOrchRuntimePure rt = {};
-    FrameGen gen;
-    int current = 80 - 14 * sign; // 66 or 94 -> two +/-5 tilts + four +/-1 scrolls
-    uint8_t out[8] = {};
-
-    gen.feedAllHealthy(rt, 100u, 6u, 80u, 2u, (uint16_t)(current * 2));
-    gen.feedIdle3c2(rt, 100u, 0x40u);
-    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_STABILIZING);
-
-    gen.feedAllHealthy(rt, 599u, 6u, 80u, 2u, (uint16_t)(current * 2));
-    assert(!speedOrchStepPure(rt, cfg, true, 599u, out));
-
-    for (unsigned step = 1; step <= 6; ++step) {
-      const uint32_t t = 100u + step * 500u;
-      gen.feedAllHealthy(rt, t, 6u, 80u, 2u, (uint16_t)(current * 2));
-      gen.feedIdle3c2(rt, t, 0x40u);
-      assert(speedOrchStepPure(rt, cfg, true, t, out));
-      speedOrchRecordTxOkPure(rt);
-      const int amount = (step <= 2u) ? 5 : 1;
-      assert(out[0] == 0x29u);
-      assert(out[1] == (amount == 5 ? (sign > 0 ? 0x59u : 0x56u) : 0x55u));
-      assert(out[3] == (amount == 5 ? 0u : (sign > 0 ? 1u : 63u)));
-      assert(out[7] == 0x40u);
-      // Pending blocks duplicate send
-      assert(!speedOrchStepPure(rt, cfg, true, t + 20u, out));
-      current += sign * amount;
-      // Fast feedback arrives immediately after TX -> matches via pre-TX sentDiSeq
-      gen.feed286(rt, t + 5u, 2u, (uint16_t)(current * 2));
-      assert(rt.wheel.pending == 0);
-      assert(!rt.wheel.blocked);
+static void testConvergenceBothDirections() {
+  for (int dir = -1; dir <= 1; dir += 2) {
+    Sim s;
+    s.cfg.offsets[15] = 0; // 80 -> 80
+    s.in.limit = 80u;
+    int kph = 80 - 14 * dir; // two +/-5 tilts + four +/-1 scrolls
+    s.in.half = (uint16_t)(kph * 2);
+    assert(!s.tick(100u));
+    assert(!s.tick(599u));
+    uint32_t t = 600u;
+    for (unsigned n = 1; n <= 6u; ++n) {
+      assert(!s.rt.wheel.pending);
+      s.in.half = (uint16_t)(kph * 2);
+      assert(s.tick(t));
+      const bool tilt = n <= 2u;
+      const uint8_t want[8] = {0x29u, (uint8_t)(tilt ? (dir > 0 ? 0x59u : 0x56u) : 0x55u), 0u,
+                               (uint8_t)(tilt ? 0u : (dir > 0 ? 1u : 63u)), 0u, 0u, 0u, 0x80u};
+      assert(memcmp(s.out, want, 8u) == 0);
+      assert(!s.step(t + 20u)); // pending blocks a duplicate
+      assert(s.gate(SPEED_ORCH_GATE_PENDING_FEEDBACK));
+      kph += dir * (tilt ? 5 : 1);
+      assert(s.speed(t + 5u, (uint16_t)(kph * 2)));
+      assert(s.rt.wheel.pending == 0);
+      if (n < 6u) {
+        assert(!s.tick(t + 504u)); // 500 ms after the feedback, not after the step
+        assert(s.gate(SPEED_ORCH_GATE_STABILIZING));
+      }
+      t += 505u;
     }
-    assert(current == 80);
-    gen.feedAllHealthy(rt, 3600u, 6u, 80u, 2u, 160u);
-    assert(!speedOrchStepPure(rt, cfg, true, 3600u, out));
-    assert(!rt.wheel.blocked);
-    assert(rt.wheel.feedbackMatched == 6u);
-    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_AT_TARGET);
+    assert(kph == 80);
+    assert(!s.tick(t));
+    assert(s.gate(SPEED_ORCH_GATE_AT_TARGET));
+    assert(!s.rt.wheel.blocked && s.rt.wheel.feedbackMatched == 6u);
+  }
+
+  Sim s; // the live idle tail is echoed
+  assert(!s.tick(100u));
+  s.tick(599u);
+  s.idle(600u, 0x40u);
+  assert(s.step(600u) && s.out[7] == 0x40u);
+}
+
+static void testWheelPauseAndResume() {
+  { // UP -> DOWN within 1.5 s resumes; its trailing frames and own 0x286 tick are ignored
+    Sim s;
+    assert(!s.tick(100u));
+    s.scroll(200u, 1);
+    assert(s.paused(SPEED_ORCH_BLOCK_MANUAL_WHEEL) && s.rt.wheel.zoneLimitKph == 60u);
+    s.scroll(600u, -1);
+    assert(!s.rt.wheel.blocked && s.rt.wheel.resumeWaitIdle);
+    s.scroll(650u, -1);
+    assert(!s.rt.wheel.blocked);
+    s.idle(700u);
+    assert(!s.rt.wheel.resumeWaitIdle);
+    s.in.half = 122u;
+    s.sendFirst(750u);
+  }
+  { // DOWN -> UP at exactly 1500 ms resumes; same direction or later does not
+    Sim s;
+    s.tick(100u);
+    s.scroll(200u, -1);
+    s.scroll(1700u, 1);
+    assert(!s.rt.wheel.blocked);
+    Sim p;
+    p.tick(100u);
+    p.scroll(200u, 1);
+    p.scroll(500u, 1);
+    assert(p.rt.wheel.blocked);
+    p.scroll(2001u, -1);
+    assert(p.rt.wheel.blocked);
+    // Same limit keeps the pause, a new limit ends it
+    assert(!p.tick(2200u));
+    assert(p.gate(SPEED_ORCH_GATE_BLOCKED));
+    p.in.limit = 80u;
+    p.sendFirst(2300u);
+    assert(p.rt.wheel.target == 90u && p.out[1] == 0x59u);
+  }
+  { // Tilt pauses; press never does, but the step waits for the wheel to return to idle
+    Sim s;
+    s.tick(100u);
+    assert(s.wheel(150u, 0x65u));
+    assert(!s.rt.wheel.blocked && !s.step(151u));
+    assert(s.gate(SPEED_ORCH_GATE_NO_SWITCH_IDLE));
+    s.idle(200u);
+    assert(s.wheel(250u, 0x59u));
+    assert(s.paused(SPEED_ORCH_BLOCK_MANUAL_WHEEL));
+  }
+  { // Press that engages FSD, with a trailing pressed frame, never pauses
+    Sim s;
+    s.in.cruise = 1u;
+    s.tick(100u);
+    s.wheel(120u, 0x65u);
+    s.speed(150u, 120u);
+    s.wheel(180u, 0x65u);
+    assert(!s.rt.wheel.blocked);
+    s.in.cruise = 2u;
+    s.sendFirst(220u);
+  }
+  { // Scroll under TACC (AP 3) must not leave FSD paused later
+    Sim s;
+    s.in.ap = 3u;
+    s.tick(100u);
+    s.scroll(150u, 1);
+    assert(!s.rt.wheel.blocked);
+    s.in.ap = 6u;
+    s.sendFirst(400u);
+  }
+  { // Neither does a scroll with no rule, unknown limit, or while disabled
+    Sim s;
+    s.in.limit = 40u;
+    s.tick(100u);
+    s.scroll(150u, 1);
+    assert(!s.rt.wheel.blocked);
+    Sim u;
+    u.in.limit = 0u;
+    u.tick(100u);
+    u.scroll(150u, 1);
+    assert(!u.rt.wheel.blocked);
+    Sim d;
+    d.cfg.enabled = false;
+    d.tick(100u);
+    d.scroll(150u, 1);
+    assert(!d.rt.wheel.blocked);
+    d.cfg.enabled = true;
+    d.sendFirst(200u);
+  }
+  { // Limit briefly unknown and back to the same value keeps the pause
+    Sim s;
+    s.tick(100u);
+    s.scroll(150u, 1);
+    s.in.limit = 0u;
+    s.tick(1000u);
+    s.tick(2200u);
+    s.in.limit = 60u;
+    s.tick(2300u);
+    assert(s.rt.wheel.blocked);
   }
 }
 
-static void testDevSpUpDownResumeAndLimitChangeResume() {
-  SpeedOrchConfigPure cfg;
-  speedOrchConfigInitPure(cfg);
-  cfg.enabled = true;
-  cfg.offsets[5] = 10; // 30 -> 40
-  cfg.offsets[7] = 10; // 40 -> 50
-
-  // 1) UP -> DOWN gesture within 1.5 s clears manual pause and ignores gesture's own 0x286 tick
-  SpeedOrchRuntimePure rt = {};
-  FrameGen gen;
-  uint8_t out[8] = {};
-  gen.feedAllHealthy(rt, 100u, 6u, 30u, 2u, 60u);
-  gen.feedIdle3c2(rt, 100u);
-  assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-
-  // Driver scrolls UP -> pauses current limit zone (30)
-  gen.feedScroll3c2(rt, 200u, 1);
-  assert(rt.wheel.blocked);
-  assert(rt.wheel.blockReason == SPEED_ORCH_BLOCK_MANUAL_WHEEL);
-  assert(rt.wheel.pausedLimitKph == 30u);
-
-  // Driver scrolls DOWN within 1500 ms -> dev-sp resume gesture
-  gen.feedScroll3c2(rt, 600u, -1);
-  assert(!rt.wheel.blocked);
-  assert(rt.wheel.resumeWaitIdle);
-  assert(speedOrchResumeGuardActivePure(rt.wheel, 700u));
-
-  // Trailing non-zero frame of the resume gesture must NOT re-pause
-  gen.feedScroll3c2(rt, 650u, -1);
-  assert(!rt.wheel.blocked);
-
-  // Idle returns, then car's 0x286 reflects the gesture's +1/-1 tick within 1200 ms guard
-  gen.feedIdle3c2(rt, 700u);
-  assert(!rt.wheel.resumeWaitIdle);
-  gen.feedAllHealthy(rt, 750u, 6u, 30u, 2u, 62u); // changed from 60 -> 62 during guard
-  assert(!rt.wheel.blocked);
-  // Step stabilizes and fires +5 after 500 ms
-  assert(!speedOrchStepPure(rt, cfg, true, 750u, out));
-  gen.feedAllHealthy(rt, 1250u, 6u, 30u, 2u, 62u);
-  assert(speedOrchStepPure(rt, cfg, true, 1250u, out));
-  assert(out[1] == 0x59u);
-
-  // 2) DOWN -> UP gesture also resumes
-  rt = {};
-  gen = {};
-  gen.feedAllHealthy(rt, 100u, 6u, 30u, 2u, 60u);
-  gen.feedIdle3c2(rt, 100u);
-  gen.feedScroll3c2(rt, 200u, -1);
-  assert(rt.wheel.blocked);
-  gen.feedScroll3c2(rt, 1700u, 1); // exactly 1500 ms later -> resumes
-  assert(!rt.wheel.blocked);
-
-  // 3) Same direction twice or > 1500 ms stays paused
-  rt = {};
-  gen = {};
-  gen.feedAllHealthy(rt, 100u, 6u, 30u, 2u, 60u);
-  gen.feedIdle3c2(rt, 100u);
-  gen.feedScroll3c2(rt, 200u, 1);
-  gen.feedScroll3c2(rt, 500u, 1); // same dir
-  assert(rt.wheel.blocked);
-  gen.feedScroll3c2(rt, 2100u, -1); // 1600 ms > 1500 ms -> stays paused
-  assert(rt.wheel.blocked);
-
-  // 4) Driver pause auto-resumes when fused speed limit changes (30 -> 40)
-  gen.feedAllHealthy(rt, 2200u, 6u, 40u, 2u, 60u);
-  gen.feedIdle3c2(rt, 2200u);
-  assert(!speedOrchStepPure(rt, cfg, true, 2200u, out)); // resumes & starts stabilizing for 50
-  assert(!rt.wheel.blocked);
-  assert(rt.wheel.target == 50u);
-  gen.feedAllHealthy(rt, 2700u, 6u, 40u, 2u, 60u);
-  assert(speedOrchStepPure(rt, cfg, true, 2700u, out));
-  assert(out[1] == 0x59u);
-
-  // 5) Fault lock (FEEDBACK_TIMEOUT) does NOT auto-resume on limit change or UP<->DOWN;
-  //    only cruise exit (cruise == 1) or explicit Resume clears it.
-  speedOrchRecordTxOkPure(rt);
-  // Late feedback at exactly 1200 ms MUST lock (cannot bypass timeout!)
-  gen.feed286(rt, 3900u, 2u, 70u); // 3900 - 2700 = 1200 ms
-  assert(rt.wheel.blocked);
-  assert(rt.wheel.blockReason == SPEED_ORCH_BLOCK_FEEDBACK_TIMEOUT);
-  // Limit change to 30 does NOT clear fault lock
-  gen.feedAllHealthy(rt, 4000u, 6u, 30u, 2u, 70u);
-  gen.feedIdle3c2(rt, 4000u);
-  assert(!speedOrchStepPure(rt, cfg, true, 4000u, out));
-  assert(rt.wheel.blocked);
-  // UP -> DOWN does NOT clear fault lock
-  gen.feedScroll3c2(rt, 4100u, 1);
-  gen.feedScroll3c2(rt, 4300u, -1);
-  assert(rt.wheel.blocked);
-  assert(rt.wheel.blockReason == SPEED_ORCH_BLOCK_FEEDBACK_TIMEOUT);
-  // Explicit web Resume clears fault lock
-  speedOrchResumePure(rt.wheel, 4400u, true, false);
-  assert(!rt.wheel.blocked);
+static void testCarMovesItsOwnSetSpeed() {
+  { // Limit 60 -> 80, our +5 goes out at 500 ms, car jumps to 80 at 700 ms
+    Sim s;
+    s.in.half = 130u;
+    s.tick(100u);
+    s.in.limit = 80u;
+    s.sendFirst(600u);
+    s.speed(1300u, 160u);
+    assert(!s.rt.wheel.blocked && s.rt.wheel.pending == 0 && s.rt.wheel.zoneCorrections == 0u);
+    assert(!s.tick(1700u));
+    assert(s.tick(1800u) && s.out[1] == 0x59u); // recomputed from the real 80
+  }
+  { // Same, before our step: stabilization restarts
+    Sim s;
+    s.in.half = 130u;
+    s.tick(100u);
+    s.in.limit = 80u;
+    s.tick(600u);
+    s.speed(900u, 160u);
+    assert(!s.tick(1399u));
+    assert(s.tick(1400u));
+    assert(s.rt.wheel.zoneCorrections == 0u);
+  }
+  { // +5 reported as a +1 ramp
+    Sim s;
+    s.sendFirst(100u);
+    for (unsigned i = 1; i <= 5u; ++i) s.speed(600u + i * 100u, (uint16_t)(120u + 2u * i));
+    assert(!s.rt.wheel.blocked && s.rt.wheel.zoneCorrections == 0u);
+    assert(s.rt.wheel.feedbackMatched == 1u);
+    assert(!s.tick(1700u));
+    assert(s.gate(SPEED_ORCH_GATE_AT_TARGET));
+  }
+  { // +5 snapped to the next multiple of 5 (66 -> 70)
+    Sim s;
+    s.in.limit = 80u;
+    s.in.half = 132u;
+    s.sendFirst(100u);
+    s.speed(700u, 140u);
+    assert(!s.rt.wheel.blocked && s.rt.wheel.zoneCorrections == 0u);
+    assert(s.tick(1200u));
+  }
+  { // Unexplained changes: 3 corrections, then pause this zone only
+    Sim s;
+    s.in.half = 130u;
+    s.tick(100u);
+    uint32_t t = 1500u;
+    for (unsigned i = 1; i <= 4u; ++i, t += 1500u) {
+      s.tick(t);
+      s.speed(t + 10u, (uint16_t)(130u - 20u * i));
+      assert(s.rt.wheel.blocked == (i == 4u));
+      s.rt.wheel.pending = 0; // keep our own steps out of this scenario
+    }
+    assert(s.paused(SPEED_ORCH_BLOCK_DRIVER_OVERRIDE));
+    s.in.limit = 80u;
+    s.tick(t);
+    assert(!s.rt.wheel.blocked && s.rt.wheel.zoneCorrections == 0u);
+  }
+  { // Car keeps reverting our accepted step: bounded, not an endless tug of war
+    Sim s;
+    uint32_t t = 100u;
+    unsigned sent = 0;
+    for (; t < 60000u && !s.rt.wheel.blocked; t += 100u) {
+      if (s.tick(t)) {
+        ++sent;
+        s.speed(t + 10u, 130u);
+        s.speed(t + 60u, 120u);
+      }
+    }
+    assert(s.paused(SPEED_ORCH_BLOCK_DRIVER_OVERRIDE) && sent == 4u);
+  }
+  { // A scroll tick the car turns into 5 km/h overshoots both ways: also bounded
+    Sim s;
+    s.in.half = 126u; // 63, target 65
+    unsigned sent = 0;
+    for (uint32_t t = 100u; t < 60000u && !s.rt.wheel.blocked; t += 100u) {
+      if (s.tick(t)) {
+        ++sent;
+        s.speed(t + 10u, (uint16_t)(s.in.half + (s.rt.wheel.pending > 0 ? 10 : -10)));
+      }
+    }
+    assert(s.paused(SPEED_ORCH_BLOCK_DRIVER_OVERRIDE) && sent == 4u);
+  }
 }
 
-static void testRecoveryWithPendingAndTxRollbackAndDisabledOverride() {
-  SpeedOrchConfigPure cfg;
-  speedOrchConfigInitPure(cfg);
-  cfg.enabled = true;
-  cfg.offsets[5] = 5; // 30 -> 35
-
-  // 1) CAN recovery while pending != 0 MUST latch FEEDBACK_TIMEOUT so no second +5 fires
-  SpeedOrchRuntimePure rt = {};
-  FrameGen gen;
-  uint8_t out[8] = {};
-  gen.feedAllHealthy(rt, 100u, 6u, 30u, 2u, 60u);
-  gen.feedIdle3c2(rt, 100u);
-  assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-  gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u);
-  assert(speedOrchStepPure(rt, cfg, true, 600u, out));
-  speedOrchRecordTxOkPure(rt);
-  assert(rt.wheel.pending == 5);
-  speedOrchRuntimeInvalidatePure(rt);
-  assert(rt.wheel.blocked);
-  assert(rt.wheel.blockReason == SPEED_ORCH_BLOCK_FEEDBACK_TIMEOUT);
-  assert(rt.wheel.pending == 0);
-
-  // 2) Config save never clears active lock
-  speedOrchWheelConfigUpdatedPure(rt.wheel, true);
-  assert(rt.wheel.blocked);
-
-  // 3) Cruise exit (cruise == 1) clears fault lock
-  gen.feed286(rt, 700u, 1u, 60u);
-  assert(!rt.wheel.blocked);
-
-  // 4) Real TX failure rolls back pending and latches TX_FAILED
-  gen.feedAllHealthy(rt, 800u, 6u, 30u, 2u, 60u);
-  gen.feedIdle3c2(rt, 800u);
-  assert(!speedOrchStepPure(rt, cfg, true, 800u, out));
-  gen.feedAllHealthy(rt, 1300u, 6u, 30u, 2u, 60u);
-  assert(speedOrchStepPure(rt, cfg, true, 1300u, out));
-  speedOrchRollbackTxFailPure(rt);
-  assert(rt.wheel.blocked);
-  assert(rt.wheel.blockReason == SPEED_ORCH_BLOCK_TX_FAILED);
-  assert(rt.wheel.pending == 0);
-  assert(rt.wheel.txFail == 1u);
-
-  // 5) Speed change while disabled does NOT falsely lock DRIVER_OVERRIDE
-  rt = {};
-  gen = {};
-  gen.feedAllHealthy(rt, 100u, 6u, 30u, 2u, 60u, true, 4u, 0u, false, false, false, 0u, false, false);
-  gen.feedAllHealthy(rt, 200u, 6u, 30u, 2u, 70u, true, 4u, 0u, false, false, false, 0u, false, false);
-  assert(!rt.wheel.blocked);
+static void testFeedbackTimeoutBacksOff() {
+  { // Three tries per zone, each retry needs a 0x286 newer than the back-off
+    Sim s;
+    s.sendFirst(100u);
+    s.tick(1799u);
+    assert(s.rt.wheel.pending != 0);
+    assert(!s.tick(1800u));
+    assert(!s.rt.wheel.blocked && s.gate(SPEED_ORCH_GATE_RETRY_BACKOFF));
+    assert(!s.step(3800u)); // 2 s passed, but no new 0x286
+    assert(s.gate(SPEED_ORCH_GATE_RETRY_BACKOFF));
+    s.sendFirst(3800u);
+    s.tick(5500u);
+    assert(!s.rt.wheel.blocked);
+    s.sendFirst(7500u);
+    assert(s.rt.wheel.txAttempt == 3u);
+    assert(!s.tick(9200u));
+    assert(s.paused(SPEED_ORCH_BLOCK_FEEDBACK_TIMEOUT));
+    s.in.limit = 80u;
+    s.sendFirst(9300u);
+    assert(s.rt.wheel.zoneFailures == 0u);
+  }
+  { // Late feedback during back-off is accepted as the new baseline
+    Sim s;
+    s.sendFirst(100u);
+    s.tick(1800u);
+    s.speed(1900u, 130u);
+    assert(!s.rt.wheel.blocked && s.rt.wheel.zoneCorrections == 0u);
+    assert(!s.tick(3800u));
+    assert(!s.tick(4300u));
+    assert(s.gate(SPEED_ORCH_GATE_AT_TARGET));
+  }
+  { // No 0x286 at all after the step: back off without counting a failure
+    Sim s;
+    s.sendFirst(100u);
+    assert(!s.step(1800u));
+    assert(s.gate(SPEED_ORCH_GATE_RETRY_BACKOFF) && s.rt.wheel.zoneFailures == 0u);
+  }
+  { // Success resets the consecutive failure count
+    Sim s;
+    s.in.limit = 80u;
+    s.sendFirst(100u);
+    s.tick(1800u);
+    assert(s.rt.wheel.zoneFailures == 1u);
+    s.sendFirst(3800u);
+    s.speed(4400u, 130u);
+    assert(s.rt.wheel.zoneFailures == 0u);
+  }
 }
 
-static void testPracticalSafetyGatesAndMcpDropTolerance() {
-  SpeedOrchConfigPure cfg;
-  speedOrchConfigInitPure(cfg);
-  cfg.enabled = true;
-  cfg.offsets[5] = 5; // 30 -> 35
+static void testCruiseExitAndOverrideWhilePending() {
+  { // Accelerator override (cruise 4) cancels the step without a failure
+    Sim s;
+    s.sendFirst(100u);
+    s.in.cruise = 4u;
+    s.in.half = 0u;
+    s.tick(650u);
+    s.tick(1900u);
+    assert(!s.rt.wheel.blocked && s.rt.wheel.pending == 0 && s.rt.wheel.zoneFailures == 0u);
+    assert(s.gate(SPEED_ORCH_GATE_NO_CRUISE));
+    s.in.cruise = 2u;
+    s.in.half = 120u;
+    s.sendFirst(2000u);
+  }
+  const uint8_t exits[] = {0u, 1u, 5u};
+  for (uint8_t cruise : exits) {
+    Sim s; // exit with speed 0 while pending
+    s.sendFirst(100u);
+    assert(s.f286(700u, cruise, 0u));
+    assert(!s.rt.wheel.blocked && s.rt.wheel.pending == 0);
+    Sim p; // exit ends a pause
+    p.tick(100u);
+    p.scroll(150u, 1);
+    assert(p.rt.wheel.blocked);
+    p.f286(200u, 4u, 120u);
+    assert(p.rt.wheel.blocked); // override is not an exit
+    p.f286(300u, cruise, 120u);
+    assert(!p.rt.wheel.blocked);
+  }
+}
 
-  // Every safety gate reports its exact gateReason on continuous streams
-  struct Case { uint8_t expected; };
+static void testTxFailure() {
+  const bool busyCases[] = {true, false};
+  for (bool busy : busyCases) {
+    Sim s;
+    uint32_t t = 100u;
+    for (unsigned i = 1; i <= 5u; ++i) { // never locks
+      s.sendFirst(t);
+      t += 500u;
+      speedOrchRollbackTxPure(s.rt, s.rt.wheel.txAttempt, busy, t);
+      assert(!s.rt.wheel.blocked && s.rt.wheel.pending == 0 && s.rt.wheel.txFail == i);
+      const uint32_t wait = busy ? 500u : 2000u;
+      assert(!s.tick(t + wait - 1u));
+      assert(s.gate(SPEED_ORCH_GATE_RETRY_BACKOFF));
+      t += wait;
+    }
+  }
+  { // A failure reported after Resume must not disturb the resumed state
+    Sim s;
+    s.sendFirst(100u);
+    speedOrchResumePure(s.rt.wheel);
+    speedOrchRollbackTxPure(s.rt, s.rt.wheel.txAttempt, false, 600u);
+    assert(s.rt.wheel.holdMs == 0u && s.rt.wheel.txFail == 1u);
+    s.sendFirst(700u); // stale attempt number: newer step stays armed
+    speedOrchRollbackTxPure(s.rt, s.rt.wheel.txAttempt - 1u, false, 1201u);
+    assert(s.rt.wheel.pending != 0);
+  }
+}
+
+static void testCanRecovery() {
+  { // CAN B: Party evidence survives, no lock, quiet 1200 ms and a new 0x286 required
+    Sim s;
+    s.sendFirst(100u);
+    speedOrchRuntimeInvalidatePure(s.rt, false, true, 650u);
+    assert(!s.rt.wheel.blocked && s.rt.wheel.pending == 0 && !s.rt.wheel.idleValid);
+    assert(s.rt.sig.diState.seen && s.rt.sig.das[SPEED_ORCH_DAS_PARTY_39B - 1u].slot.seen);
+    assert(!s.step(1849u));
+    assert(s.gate(SPEED_ORCH_GATE_RETRY_BACKOFF));
+    assert(!s.step(1850u));
+    assert(s.gate(SPEED_ORCH_GATE_RETRY_BACKOFF));
+    s.sendFirst(1850u);
+  }
+  { // CAN A: idle template and Chassis 0x399 survive
+    Sim s;
+    s.in.dasId = 0x399u;
+    s.in.dasChassis = true;
+    s.tick(100u);
+    speedOrchRuntimeInvalidatePure(s.rt, true, false, 200u);
+    assert(s.rt.wheel.idleValid && !s.rt.sig.diState.seen && !s.rt.sig.dasCtrl.seen);
+    assert(speedOrchActiveDasPure(s.rt.sig, 200u).source == SPEED_ORCH_DAS_CHASSIS_399);
+  }
+  { // A driver pause survives recovery
+    Sim s;
+    s.tick(100u);
+    s.scroll(150u, 1);
+    speedOrchRuntimeInvalidatePure(s.rt, true, true, 200u);
+    assert(s.paused(SPEED_ORCH_BLOCK_MANUAL_WHEEL));
+  }
+  { // First 0x286 with an autopark state: Summon only if cruise is off
+    Sim s;
+    s.in.autopark = 3u;
+    s.sendFirst(100u);
+    Sim p;
+    p.in.autopark = 3u;
+    p.in.cruise = 1u;
+    p.tick(100u);
+    assert(p.rt.sig.summonActive);
+    p.in.cruise = 2u;
+    p.tick(200u);
+    assert(p.gate(SPEED_ORCH_GATE_STOCK_PARKING));
+    p.in.autopark = 0u;
+    p.tick(300u);
+    assert(!p.gate(SPEED_ORCH_GATE_STOCK_PARKING));
+  }
+}
+
+static void testConfigUpdate() {
+  Sim s;
+  s.tick(100u);
+  s.scroll(150u, 1);
+  speedOrchWheelConfigUpdatedPure(s.rt.wheel, true);
+  assert(s.rt.wheel.blocked); // saving rules keeps the pause
+  speedOrchWheelConfigUpdatedPure(s.rt.wheel, false);
+  assert(!s.rt.wheel.blocked && s.gate(SPEED_ORCH_GATE_DISABLED));
+
+  Sim p; // disabling with a step in flight must not time out into a pause later
+  p.sendFirst(100u);
+  p.cfg.enabled = false;
+  speedOrchWheelConfigUpdatedPure(p.rt.wheel, false);
+  p.tick(1900u);
+  assert(!p.rt.wheel.blocked && p.rt.wheel.pending == 0 && p.gate(SPEED_ORCH_GATE_DISABLED));
+}
+
+static void testSafetyGates() {
+  struct Case { uint8_t gate; void (*set)(Inputs &); };
   const Case cases[] = {
-    {SPEED_ORCH_GATE_AEB},            // 0: AEB
-    {SPEED_ORCH_GATE_NOT_KPH},        // 1: MPH
-    {SPEED_ORCH_GATE_BRAKE_OR_STOP},  // 2: Brake
-    {SPEED_ORCH_GATE_PEDAL_PRESSED},  // 3: Accel pedal
-    {SPEED_ORCH_GATE_NO_CRUISE},      // 4: Cruise state != 2
-    {SPEED_ORCH_GATE_NO_FSD},         // 5: AP != ACTIVE_FSD
-    {SPEED_ORCH_GATE_NO_GEAR_D},      // 6: Gear P
-    {SPEED_ORCH_GATE_NO_LIMIT},       // 7: No speed limit
-    {SPEED_ORCH_GATE_BRAKE_OR_STOP},  // 8: Standstill
+    {SPEED_ORCH_GATE_AEB, [](Inputs &i) { i.aeb = 1u; }},
+    {SPEED_ORCH_GATE_AEB, [](Inputs &i) { i.aeb = 2u; }},
+    {SPEED_ORCH_GATE_NOT_KPH, [](Inputs &i) { i.kph = false; }},
+    {SPEED_ORCH_GATE_BRAKE_OR_STOP, [](Inputs &i) { i.brake = 2u; }},
+    {SPEED_ORCH_GATE_BRAKE_OR_STOP, [](Inputs &i) { i.standstill = true; }},
+    {SPEED_ORCH_GATE_PEDAL_PRESSED, [](Inputs &i) { i.accel = 5u; }},
+    {SPEED_ORCH_GATE_NO_CRUISE, [](Inputs &i) { i.cruise = 7u; }},
+    {SPEED_ORCH_GATE_NO_FSD, [](Inputs &i) { i.ap = 2u; }},
+    {SPEED_ORCH_GATE_NO_GEAR_D, [](Inputs &i) { i.gear = 1u; }},
+    {SPEED_ORCH_GATE_STOCK_PARKING, [](Inputs &i) { i.acc = 5u; }},
+    {SPEED_ORCH_GATE_NO_RULE, [](Inputs &i) { i.limit = 40u; }},
+    {SPEED_ORCH_GATE_NO_RULE, [](Inputs &i) { i.limit = 150u; }},
   };
-  for (int tc = 0; tc < 9; ++tc) {
-    SpeedOrchRuntimePure rt = {};
-    FrameGen gen;
-    uint8_t out[8] = {};
-    gen.feedAllHealthy(rt, 100u, 6u, 30u, 2u, 60u);
-    gen.feedIdle3c2(rt, 100u);
-    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-    switch (tc) {
-      case 0: gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, true, 4u, 0u, false, false, false, 1u); break;
-      case 1: gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, false); break;
-      case 2: gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, true, 4u, 0u, false, true); break;
-      case 3: gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, true, 4u, 2u); break;
-      case 4: gen.feedAllHealthy(rt, 600u, 6u, 30u, 7u, 60u); break;
-      case 5: gen.feedAllHealthy(rt, 600u, 2u, 30u, 2u, 60u); break;
-      case 6: gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, true, 1u); break;
-      case 7: gen.feedAllHealthy(rt, 600u, 6u, 0u, 2u, 60u); break;
-      case 8: gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, true, 4u, 0u, false, false, true); break;
-    }
-    assert(!speedOrchStepPure(rt, cfg, true, 600u, out));
-    assert(rt.wheel.gateReason == cases[tc].expected);
+  for (const Case &c : cases) {
+    Sim s;
+    assert(!s.tick(100u));
+    const Inputs healthy = s.in;
+    c.set(s.in);
+    assert(!s.tick(600u));
+    assert(s.gate(c.gate) && !s.rt.wheel.blocked);
+    s.in = healthy; // every gate recovers by itself
+    s.sendFirst(700u);
   }
-
-  // 0x257 moving fallback when 0x155 ESP_B is absent: stopped (raw 500) blocks, moving (raw 1250) fires
-  {
-    SpeedOrchRuntimePure rt = {};
-    speedOrchRuntimeResetPure(rt, false);
-    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_DISABLED);
-    FrameGen gen;
-    uint8_t out[8] = {};
-    auto feedNo155 = [&](uint32_t nowMs, uint16_t spdRaw) {
-      uint8_t d[8] = {};
-      gen.feed39b(rt, nowMs, 6u, 30u);
-      gen.feed286(rt, nowMs, 2u, 60u, true, true);
-      memset(d, 0, 8); d[1] = gen.c118++ & 0x0Fu; d[2] = 4u << 5; d[4] = 0u;
-      d[0] = calcChecksum(0x118u, d, 0u);
-      speedOrchObservePartyFramePure(rt, 0x118u, 8u, d, nowMs, true);
-      memset(d, 0, 8);
-      d[1] = (uint8_t)((gen.c257++ & 0x0Fu) | ((spdRaw & 0x0Fu) << 4));
-      d[2] = (uint8_t)((spdRaw >> 4) & 0xFFu);
-      d[4] = 0x04u; // odd UI speed bit 34 must NOT trigger PEDAL_PRESSED
-      d[0] = calcChecksum(0x257u, d, 0u);
-      speedOrchObservePartyFramePure(rt, 0x257u, 8u, d, nowMs, true);
-      memset(d, 0, 8); d[1] = gen.c145++ & 0x0Fu; d[3] = 1u << 5;
-      d[0] = calcChecksum(0x145u, d, 0u);
-      speedOrchObservePartyFramePure(rt, 0x145u, 8u, d, nowMs, true);
-      memset(d, 0, 8); d[6] = (gen.c2b9++ & 0x07u) << 5;
-      d[7] = calcChecksum(0x2B9u, d, 7u);
-      speedOrchObservePartyFramePure(rt, 0x2B9u, 8u, d, nowMs, true);
-      gen.feedIdle3c2(rt, nowMs);
-    };
-    feedNo155(100u, 500u); // 0 km/h -> BRAKE_OR_STOP
-    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_BRAKE_OR_STOP);
-    feedNo155(200u, 1250u); // 60 km/h -> starts stabilizing
-    assert(!speedOrchStepPure(rt, cfg, true, 200u, out));
-    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_STABILIZING);
-    feedNo155(700u, 1250u); // after 500 ms -> fires +5
-    assert(speedOrchStepPure(rt, cfg, true, 700u, out));
-    assert(out[1] == 0x59u);
+  { // Pedal noise below the deadband
+    Sim s;
+    s.in.accel = 4u;
+    s.sendFirst(100u);
   }
-
-  // Cruise speed change while not tracking a rule (target == 0) must NOT falsely lock DRIVER_OVERRIDE
-  {
-    SpeedOrchRuntimePure rt = {};
-    FrameGen gen;
-    uint8_t out[8] = {};
-    gen.feedAllHealthy(rt, 100u, 6u, 30u, 2u, 60u);
-    gen.feedIdle3c2(rt, 100u);
-    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-    assert(rt.wheel.target == 35u);
-    // Enter an unconfigured limit zone (80 km/h has no rule) -> target clears to 0
-    gen.feedAllHealthy(rt, 200u, 6u, 80u, 2u, 60u);
-    assert(!speedOrchStepPure(rt, cfg, true, 200u, out));
-    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_NO_RULE);
-    assert(rt.wheel.target == 0u);
-    // Car changes cruise speed in the unconfigured zone -> must NOT lock DRIVER_OVERRIDE
-    gen.feedAllHealthy(rt, 300u, 6u, 80u, 2u, 160u);
-    assert(!rt.wheel.blocked);
-    // Re-enter configured 30 km/h zone -> orchestrates cleanly
-    gen.feedAllHealthy(rt, 400u, 6u, 30u, 2u, 80u);
-    assert(!speedOrchStepPure(rt, cfg, true, 400u, out));
-    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_STABILIZING);
-    gen.feedAllHealthy(rt, 900u, 6u, 30u, 2u, 80u);
-    assert(speedOrchStepPure(rt, cfg, true, 900u, out));
-    assert(out[1] == 0x56u); // 40 -> 35 (-5)
+  { // Unknown limit from the start
+    Sim s;
+    s.in.limit = 0u;
+    s.tick(3000u);
+    assert(s.gate(SPEED_ORCH_GATE_NO_LIMIT));
   }
-
-  // MCP2515 drop tolerance: counter skip of +2 on fast streams does NOT invalidate freshness
-  SpeedOrchRuntimePure rt = {};
-  FrameGen gen;
-  uint8_t out[8] = {};
-  gen.feedAllHealthy(rt, 100u, 6u, 30u, 2u, 60u);
-  gen.feedIdle3c2(rt, 100u);
-  assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-  // Simulate dropped frames (counters jump by +3) and 400 ms gap (still <= 500 ms)
-  gen.c118 += 3; gen.c257 += 3; gen.c145 += 3; gen.c155 += 3; gen.c2b9 += 3;
-  gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u);
-  assert(speedOrchStepPure(rt, cfg, true, 600u, out));
-  assert(out[1] == 0x59u);
-
-  // Chassis 0x399 automatic fallback when 0x39B is absent or stale
-  rt = {};
-  gen = {};
-  gen.feedAllHealthy(rt, 100u, 6u, 30u, 2u, 60u, true, 4u, 0u, false, false, false, 0u, true);
-  gen.feedIdle3c2(rt, 100u);
-  assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-  gen.feedAllHealthy(rt, 600u, 6u, 30u, 2u, 60u, true, 4u, 0u, false, false, false, 0u, true);
-  assert(speedOrchStepPure(rt, cfg, true, 600u, out));
-  assert(out[1] == 0x59u);
+  { // 0x257 is the moving fallback when 0x155 is absent
+    Sim s;
+    s.in.with155 = false;
+    s.in.speedRaw = 500u;
+    assert(!s.tick(100u));
+    assert(s.gate(SPEED_ORCH_GATE_BRAKE_OR_STOP));
+    s.in.speedRaw = 1250u;
+    s.sendFirst(200u);
+  }
+  { // Set-speed changes in a zone without a rule are none of our business
+    Sim s;
+    s.in.limit = 40u;
+    s.tick(100u);
+    s.in.half = 160u;
+    s.tick(200u);
+    assert(s.rt.wheel.zoneCorrections == 0u && !s.rt.wheel.blocked);
+  }
+  { // Evaluate never arms a step
+    Sim s;
+    s.tick(100u);
+    s.tick(599u);
+    assert(speedOrchEvaluatePure(s.rt, s.cfg, true, 600u) == 5);
+    assert(s.rt.wheel.pending == 0 && s.rt.wheel.txAttempt == 0u);
+    assert(!speedOrchStepPure(s.rt, s.cfg, false, 600u, s.out));
+    assert(s.gate(SPEED_ORCH_GATE_BUS_NOT_READY));
+  }
 }
 
-static void testOpusReviewFixes() {
-  SpeedOrchConfigPure cfg;
-  speedOrchConfigInitPure(cfg);
-  cfg.enabled = true;
-  cfg.offsets[11] = 5;  // 60 -> 65
-  cfg.offsets[15] = 10; // 80 -> 90
-
-  // 1) Car's own set-speed change after limit transition (60 -> 80) must NOT latch DRIVER_OVERRIDE
-  {
-    SpeedOrchRuntimePure rt = {};
-    FrameGen gen;
-    uint8_t out[8] = {};
-    gen.feedAllHealthy(rt, 100u, 6u, 60u, 2u, 130u); // at target 65
-    gen.feedIdle3c2(rt, 100u);
-    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-    // Fused limit changes 60 -> 80 (target becomes 90)
-    gen.feedAllHealthy(rt, 600u, 6u, 80u, 2u, 130u);
-    gen.feedIdle3c2(rt, 600u);
-    assert(!speedOrchStepPure(rt, cfg, true, 600u, out));
-    assert(rt.wheel.target == 90u);
-    // 300 ms later, car's FSD itself updates cruise set speed 65 -> 80 on 0x286
-    gen.feedAllHealthy(rt, 900u, 6u, 80u, 2u, 160u);
-    gen.feedIdle3c2(rt, 900u);
-    assert(!rt.wheel.blocked);
-    // Stabilization was reset to 900 ms, so at 1300 ms still stabilizing, at 1400 ms fires +5 toward 90
-    gen.feedAllHealthy(rt, 1300u, 6u, 80u, 2u, 160u);
-    assert(!speedOrchStepPure(rt, cfg, true, 1300u, out));
-    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_STABILIZING);
-    gen.feedAllHealthy(rt, 1400u, 6u, 80u, 2u, 160u);
-    gen.feedIdle3c2(rt, 1400u);
-    assert(speedOrchStepPure(rt, cfg, true, 1400u, out));
-    assert(out[1] == 0x59u);
+static void testDasFallback() {
+  struct Src { uint16_t id; bool chassis; uint8_t source; };
+  const Src all[] = {{0x39Bu, false, SPEED_ORCH_DAS_PARTY_39B},
+                     {0x399u, true, SPEED_ORCH_DAS_CHASSIS_399},
+                     {0x399u, false, SPEED_ORCH_DAS_PARTY_399}};
+  for (const Src &src : all) {
+    Sim s;
+    s.in.dasId = src.id;
+    s.in.dasChassis = src.chassis;
+    s.sendFirst(100u);
+    const SpeedOrchDasViewPure v = speedOrchActiveDasPure(s.rt.sig, 600u);
+    assert(v.source == src.source && v.apState == 6u && v.limitKph == 60u);
   }
+  Sim s; // 0x39B wins while fresh, then falls back
+  s.das(100u, 6u, 12u);
+  s.in.dasId = 0x399u;
+  s.das(1000u, 3u, 16u);
+  assert(speedOrchActiveDasPure(s.rt.sig, 2100u).source == SPEED_ORCH_DAS_PARTY_39B);
+  assert(speedOrchActiveDasPure(s.rt.sig, 2101u).source == SPEED_ORCH_DAS_PARTY_399);
+  assert(speedOrchActiveDasPure(s.rt.sig, 3001u).source == SPEED_ORCH_DAS_NONE);
+}
 
-  // 2) Right-wheel press engaging FSD (trailing press frame after cruise==2 before idle) must NOT pause
-  {
-    SpeedOrchRuntimePure rt = {};
-    FrameGen gen;
-    uint8_t out[8] = {};
-    gen.feedAllHealthy(rt, 100u, 6u, 60u, 1u, 120u); // cruise off
-    gen.feedPress3c2(rt, 120u, true);                // driver presses wheel to engage
-    gen.feedAllHealthy(rt, 150u, 6u, 60u, 2u, 120u); // cruise engages
-    gen.feedPress3c2(rt, 180u, true);                // trailing pressed frame before release
-    assert(!rt.wheel.blocked);
-    gen.feedIdle3c2(rt, 220u);                       // wheel released -> idle seen in cruise
-    assert(rt.wheel.seenIdleInCruise);
-    assert(!speedOrchStepPure(rt, cfg, true, 220u, out));
-    gen.feedAllHealthy(rt, 720u, 6u, 60u, 2u, 120u);
-    gen.feedIdle3c2(rt, 720u);
-    assert(speedOrchStepPure(rt, cfg, true, 720u, out));
-    assert(out[1] == 0x59u);
-    // Once idle has been seen in cruise, a subsequent wheel press DOES pause
-    gen.feedPress3c2(rt, 800u, true);
-    assert(rt.wheel.blocked);
-    assert(rt.wheel.blockReason == SPEED_ORCH_BLOCK_MANUAL_WHEEL);
-  }
-
-  // 3) Wheel input while disabled must NOT latch a pause before enabling
-  {
-    SpeedOrchRuntimePure rt = {};
-    FrameGen gen;
-    uint8_t out[8] = {};
-    gen.feedAllHealthy(rt, 100u, 6u, 60u, 2u, 120u, true, 4u, 0u, false, false, false, 0u, false, false);
-    gen.feedIdle3c2(rt, 100u);
-    gen.feedScroll3c2(rt, 150u, 1, false);
-    assert(!rt.wheel.blocked);
-    gen.feedIdle3c2(rt, 200u);
-    // Now user enables speed orchestration -> should work immediately without BLOCKED
-    assert(!speedOrchStepPure(rt, cfg, true, 200u, out));
-    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_STABILIZING);
-    gen.feedAllHealthy(rt, 700u, 6u, 60u, 2u, 120u);
-    gen.feedIdle3c2(rt, 700u);
-    assert(speedOrchStepPure(rt, cfg, true, 700u, out));
-    assert(out[1] == 0x59u);
-  }
-
-  // 4) Party 0x399/8 fallback (e.g. Model YL) works when 0x39B and Chassis 0x399 are absent
-  {
-    SpeedOrchRuntimePure rt = {};
-    FrameGen gen;
-    uint8_t out[8] = {};
-    auto feedWithParty399 = [&](uint32_t t) {
-      gen.feedAllHealthy(rt, t, 6u, 60u, 2u, 120u, true, 4u, 0u, false, false, false, 0u, true);
-      rt.sig.das399 = SpeedOrchRxSlotPure{}; // remove chassis 0x399
-      gen.feedParty399(rt, t, 6u, 60u);
-      gen.feedIdle3c2(rt, t);
-    };
-    feedWithParty399(100u);
-    uint8_t ap = 0, lim = 0, src = 0;
-    assert(speedOrchActiveDasSourcePure(rt.sig, 100u, ap, lim, src));
-    assert(src == SPEED_ORCH_DAS_PARTY_399 && ap == 6u && lim == 60u);
-    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-    feedWithParty399(600u);
-    assert(speedOrchStepPure(rt, cfg, true, 600u, out));
-    assert(out[1] == 0x59u);
-  }
-
-  // 5) Pause taken while fused limit is 0 adopts first known limit, then resumes on next change
-  {
-    SpeedOrchRuntimePure rt = {};
-    FrameGen gen;
-    uint8_t out[8] = {};
-    gen.feedAllHealthy(rt, 100u, 6u, 0u, 2u, 120u);
-    gen.feedIdle3c2(rt, 100u);
-    gen.feedScroll3c2(rt, 150u, 1, true);
-    assert(rt.wheel.blocked && rt.wheel.pausedLimitKph == 0u);
-    // First known limit (60) is adopted as paused zone -> stays paused
-    gen.feedAllHealthy(rt, 200u, 6u, 60u, 2u, 120u);
-    gen.feedIdle3c2(rt, 200u);
-    assert(!speedOrchStepPure(rt, cfg, true, 200u, out));
-    assert(rt.wheel.blocked && rt.wheel.pausedLimitKph == 60u);
-    // Next limit change (60 -> 80) auto-resumes!
-    gen.feedAllHealthy(rt, 300u, 6u, 80u, 2u, 120u);
-    gen.feedIdle3c2(rt, 300u);
-    assert(!speedOrchStepPure(rt, cfg, true, 300u, out));
-    assert(!rt.wheel.blocked && rt.wheel.target == 90u);
-  }
-
-  // 6) Transient TWAI queue full (rollbackTxBusy) retries after 500 ms and hard-locks only on 3rd streak
-  {
-    SpeedOrchRuntimePure rt = {};
-    FrameGen gen;
-    uint8_t out[8] = {};
-    gen.feedAllHealthy(rt, 100u, 6u, 60u, 2u, 120u);
-    gen.feedIdle3c2(rt, 100u);
-    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
-    // Attempt 1 & 2 busy -> not blocked, retries after 500 ms
-    const uint32_t retryTimes[2] = {600u, 1100u};
-    for (uint32_t t : retryTimes) {
-      gen.feedAllHealthy(rt, t, 6u, 60u, 2u, 120u);
-      gen.feedIdle3c2(rt, t);
-      assert(speedOrchStepPure(rt, cfg, true, t, out));
-      speedOrchRollbackTxBusyPure(rt, t);
-      assert(!rt.wheel.blocked && rt.wheel.pending == 0);
+// A bad frame must change nothing at all: not the values, not the freshness, not the gates.
+static void testBadFramesAreDropped() {
+  const uint16_t ids[] = {0x39Bu, 0x399u, 0x286u, 0x118u, 0x257u, 0x145u, 0x155u, 0x2B9u};
+  for (int pending = 0; pending <= 1; ++pending) {
+    Sim s;
+    s.tick(100u);
+    if (pending) assert(s.tick(600u));
+    const uint32_t t = 650u;
+    uint8_t before[sizeof(s.rt)];
+    memcpy(before, &s.rt, sizeof(before));
+#define DROPPED(call) do { assert(!(call)); assert(memcmp(before, &s.rt, sizeof(before)) == 0); } while (0)
+    for (uint16_t id : ids) {
+      uint8_t d[8] = {0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu, 0xFFu};
+      DROPPED(observe(s.rt, s.cfg, false, id, d, t));
+      uint8_t z[8] = {};
+      DROPPED(observe(s.rt, s.cfg, false, id, z, t)); // checksum
+      DROPPED(observe(s.rt, s.cfg, false, id, z, t, 3u));
+      DROPPED(observe(s.rt, s.cfg, false, id, nullptr, t));
     }
-    // Attempt 3 busy -> hard-locks TX_FAILED
-    gen.feedAllHealthy(rt, 1600u, 6u, 60u, 2u, 120u);
-    gen.feedIdle3c2(rt, 1600u);
-    assert(speedOrchStepPure(rt, cfg, true, 1600u, out));
-    speedOrchRollbackTxBusyPure(rt, 1600u);
-    assert(rt.wheel.blocked && rt.wheel.blockReason == SPEED_ORCH_BLOCK_TX_FAILED);
+    DROPPED(s.das(t, 15u, 12u));
+    DROPPED(s.f286(t, 2u, 511u));
+    DROPPED(s.f286(t, 2u, 301u));
+    DROPPED(s.f286(t, 2u, 0u));
+    DROPPED(s.f118(t, 0u, 0u));
+    DROPPED(s.f118(t, 7u, 0u));
+    DROPPED(s.f118(t, 4u, 255u));
+    DROPPED(s.f257(t, 0x0FFFu));
+    DROPPED(s.f145(t, 0u));
+    DROPPED(s.f145(t, 3u));
+    DROPPED(s.f155(t, 0u, true));
+    DROPPED(s.f2b9(t, 0u, 3u));
+    const uint8_t badSwitch[] = {0x40u, 0x7Fu, 0x54u, 0x57u, 0x51u, 0x5Du, 0x45u, 0x75u};
+    for (uint8_t sw : badSwitch) {
+      DROPPED(s.wheel(t, sw));
+      DROPPED(s.wheel(t, sw, 1));
+    }
+    const uint8_t mux0[8] = {0x28u, 0x59u, 0, 0, 0, 0, 0, 0x80u};
+    DROPPED(observe(s.rt, s.cfg, true, 0x3C2u, mux0, t));
+    const uint8_t tilt[8] = {0x29u, 0x59u, 0, 0, 0, 0, 0, 0x80u};
+    DROPPED(observe(s.rt, s.cfg, false, 0x3C2u, tilt, t)); // wrong bus
+    DROPPED(observe(s.rt, s.cfg, true, 0x3C2u, tilt, t, 7u));
+#undef DROPPED
+  }
+  { // Another switch active: keep the still-fresh idle template, never copy the frame
+    Sim s;
+    s.tick(100u);
+    assert(s.wheel(200u, 0x55u, 0, 0x80u, 0x02u));
+    assert(s.rt.wheel.idleValid && s.rt.wheel.idleMs == 100u && !s.rt.wheel.blocked);
+  }
+  { // A persistent fault does not refresh old values: brake evidence ages out in 500 ms
+    Sim s;
+    s.tick(100u);
+    for (uint32_t t = 200u; t <= 700u; t += 100u) {
+      s.das(t, 6u, 12u); s.speed(t, 120u); s.f118(t, 4u, 0u); s.f155(t, 1u, false);
+      s.f2b9(t, 0u, 0u); s.idle(t);
+      s.f145(t, 3u);
+      const bool sent = s.step(t);
+      assert(sent == (t == 600u));
+    }
+    assert(s.gate(SPEED_ORCH_GATE_BRAKE_OR_STOP));
+  }
+  { // Unknown limit (0 / 31): AP state still updates, the old limit survives at most 2 s
+    const uint8_t unknown[] = {0u, 31u};
+    for (uint8_t raw : unknown) {
+      Sim s;
+      s.das(100u, 6u, 12u);
+      s.das(1000u, 6u, raw);
+      s.das(2000u, 6u, raw);
+      assert(speedOrchActiveDasPure(s.rt.sig, 2100u).limitKph == 60u);
+      assert(speedOrchActiveDasPure(s.rt.sig, 2101u).limitKph == 0u);
+      s.das(2200u, 2u, raw);
+      assert(speedOrchActiveDasPure(s.rt.sig, 2200u).apState == 2u);
+    }
   }
 }
 
 int main() {
   testConfigValidation();
-  testTiltAndScrollConvergenceBothDirections();
-  testDevSpUpDownResumeAndLimitChangeResume();
-  testRecoveryWithPendingAndTxRollbackAndDisabledOverride();
-  testPracticalSafetyGatesAndMcpDropTolerance();
-  testOpusReviewFixes();
+  testConvergenceBothDirections();
+  testWheelPauseAndResume();
+  testCarMovesItsOwnSetSpeed();
+  testFeedbackTimeoutBacksOff();
+  testCruiseExitAndOverrideWhilePending();
+  testTxFailure();
+  testCanRecovery();
+  testConfigUpdate();
+  testSafetyGates();
+  testDasFallback();
+  testBadFramesAreDropped();
   puts("test_speed_orchestration_pure: OK");
   return 0;
 }

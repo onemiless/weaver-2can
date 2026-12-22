@@ -398,19 +398,6 @@ static uint32_t canTxCancellationGenerationSnapshot(
       : 0u;
 }
 
-static void canTxCancellationGenerationAdvance(
-    volatile uint32_t *generation) {
-  if (!generation) return;
-  if (!canTxBarrierMutex) {
-    __atomic_add_fetch(generation, 1u, __ATOMIC_ACQ_REL);
-    return;
-  }
-  if (xSemaphoreTake(canTxBarrierMutex, portMAX_DELAY) == pdTRUE) {
-    __atomic_add_fetch(generation, 1u, __ATOMIC_ACQ_REL);
-    xSemaphoreGive(canTxBarrierMutex);
-  }
-}
-
 static esp_err_t canTxTwaiTransmitWithMaskTaggedGuarded(
     const twai_message_t *msg, uint32_t expectedEpoch,
     uint8_t requiredFreshMask, uint8_t traceSource,
@@ -438,11 +425,10 @@ static esp_err_t canTxTwaiTransmitWithMaskTaggedGuarded(
 static esp_err_t canTxTwaiTransmitWithMaskValidated(
     twai_message_t *msg, uint32_t expectedEpoch,
     uint8_t requiredFreshMask, uint8_t traceSource,
-    const volatile uint32_t *generation, uint32_t expectedGeneration,
     bool (*prepareUnderBarrier)(twai_message_t *msg, void *arg), void *arg,
     bool *driverAttemptedOut = nullptr) {
   if (driverAttemptedOut) *driverAttemptedOut = false;
-  if (!msg || !generation || !prepareUnderBarrier) return ESP_ERR_INVALID_ARG;
+  if (!msg || !prepareUnderBarrier) return ESP_ERR_INVALID_ARG;
   if (canTxAdministrativeHold) return ESP_ERR_INVALID_STATE;
   if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) {
     return ESP_ERR_TIMEOUT;
@@ -450,7 +436,6 @@ static esp_err_t canTxTwaiTransmitWithMaskValidated(
   esp_err_t err = ESP_ERR_INVALID_STATE;
   bool attempted = false;
   if (!canTxAdministrativeHold && twaiReady &&
-      canTxCancellationGenerationSnapshot(generation) == expectedGeneration &&
       canTxBarrierAllowsMaskedPure(
           canTxBarrierState, expectedEpoch, requiredFreshMask) &&
       prepareUnderBarrier(msg, arg)) {

@@ -274,12 +274,11 @@ void loop() {
     spdMatch = speedOrchRuntime.wheel.feedbackMatched;
     portEXIT_CRITICAL(&speedOrchMux);
 
-    char line[320];
+    char line[256];
     const int n = snprintf(line, sizeof(line),
         "[CAN] A=%s online=%u rx=%lu B=%s online=%u rx=%lu\n"
         "[A:0x370] rx=%lu ok=%lu bad=%lu dlcErr=%lu ageMs=%lld\n"
-        "[H] en=%u busReady=%u tx=%lu/%lu last=%s/%s\n"
-        "[SPD] en=%u tgt=%u gate=%s blk=%s tx=%lu/%lu match=%lu\n",
+        "[H] en=%u busReady=%u tx=%lu/%lu last=%s/%s\n",
         activeProfileCanAName(), (unsigned)traffic.mcpOnline,
         (unsigned long)__atomic_load_n(&canARxCount, __ATOMIC_RELAXED),
         activeProfileCanBName(), (unsigned)traffic.twaiOnline,
@@ -288,12 +287,18 @@ void loop() {
         (unsigned long)bad, (unsigned long)badDlc,
         valid ? (long long)((uint32_t)millis() - lastValid) : -1LL,
         (unsigned)enabled, (unsigned)canBusModeHReadyPure(canAControlRole, canBDetectedRole),
-        (unsigned long)ok, (unsigned long)fail, nagSkipReasonName(skip), nagTxBlockReasonName(block),
+        (unsigned long)ok, (unsigned long)fail, nagSkipReasonName(skip), nagTxBlockReasonName(block));
+    if (n > 0 && n < (int)sizeof(line) && Serial.availableForWrite() >= n)
+      Serial.write((const uint8_t *)line, n);
+
+    vTaskDelay(pdMS_TO_TICKS(20)); // let USB drain so both lines fit its TX buffer
+    const int spdN = snprintf(line, sizeof(line),
+        "[SPD] en=%u tgt=%u gate=%s blk=%s tx=%lu/%lu match=%lu\n",
         (unsigned)spdEn, (unsigned)spdTgt, speedOrchGateReasonNamePure(spdGate),
         speedOrchBlockReasonNamePure(spdBlk), (unsigned long)spdOk, (unsigned long)spdFail,
         (unsigned long)spdMatch);
-    if (n > 0 && n < (int)sizeof(line) && Serial.availableForWrite() >= n)
-      Serial.write((const uint8_t *)line, n);
+    if (spdN > 0 && spdN < (int)sizeof(line) && Serial.availableForWrite() >= spdN)
+      Serial.write((const uint8_t *)line, spdN);
   }
 #endif
 #if T2CAN_SERIAL_DIAGNOSTICS

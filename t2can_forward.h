@@ -27,8 +27,6 @@ static esp_err_t canTxTwaiTransmitWithMaskTagged(
     uint8_t requiredFreshMask, uint8_t traceSource);
 static uint32_t canTxCancellationGenerationSnapshot(
     const volatile uint32_t *generation);
-static void canTxCancellationGenerationAdvance(
-    volatile uint32_t *generation);
 static esp_err_t canTxTwaiTransmitWithMaskTaggedGuarded(
     const twai_message_t *msg, uint32_t expectedEpoch,
     uint8_t requiredFreshMask, uint8_t traceSource,
@@ -119,10 +117,9 @@ static void countryOverrideCfgLoad();
 static void speedOrchCfgLoad();
 static uint8_t speedOrchApplySettings(bool enabled, const int8_t offsets[SPEED_ORCH_RULE_COUNT]);
 static void speedOrchResume();
-static void speedOrchObservePartyCanA(uint16_t id, uint8_t dlc, const uint8_t *data);
-static void speedOrchObserveChassisCanB(uint16_t id, uint8_t dlc, const uint8_t *data);
+static void speedOrchObserveCan(bool chassisB, uint16_t id, uint8_t dlc, const uint8_t *data);
 static void speedOrchServiceTwai();
-static void speedOrchInvalidateCanState();
+static void speedOrchInvalidateCanState(bool partyA, bool chassisB);
 static String getSpeedOrchStatsJson();
 static void httpSpeedOrchStats();
 static void httpSpeedOrchUpdate();

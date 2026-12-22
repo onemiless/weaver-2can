@@ -2769,11 +2769,6 @@ static void httpSpeedOrchUpdate() {
         server.send(400, "application/json", "{\"error\":\"invalid-offsets\"}");
         return;
       }
-      const uint8_t limitKph = (uint8_t)((i + 1u) * 5u);
-      if (!speedOrchOffsetValidPure(limitKph, (int8_t)v)) {
-        server.send(400, "application/json", "{\"error\":\"invalid-offset-range\"}");
-        return;
-      }
       offsets[i] = (int8_t)v;
       p = end + 1;
     }

@@ -121,7 +121,6 @@ static volatile uint32_t isaSuppressionModified = 0;
 static volatile uint32_t isaSuppressionTxOk = 0;
 static volatile uint32_t isaSuppressionTxFail = 0;
 static portMUX_TYPE speedOrchMux = portMUX_INITIALIZER_UNLOCKED;
-static volatile uint32_t speedOrchGeneration = 1u;
 static SemaphoreHandle_t canTxBarrierMutex = nullptr;
 static CanTxBarrierState canTxBarrierState = {1, 0};
 

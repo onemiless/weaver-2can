@@ -106,7 +106,7 @@ static void invalidateCanTxStateForCanARecovery() {
   canADetectReset();
   nagExactEchoReset();
   nagHumanRuntimeReset(true);
-  speedOrchInvalidateCanState();
+  speedOrchInvalidateCanState(true, false);
 }
 
 static void invalidateCanTxStateForCanBRecovery() {
@@ -117,7 +117,7 @@ static void invalidateCanTxStateForCanBRecovery() {
     nagExactEchoReset();
     nagHumanRuntimeReset(true);
   }
-  speedOrchInvalidateCanState();
+  speedOrchInvalidateCanState(false, true);
 }
 
 static void invalidateCanTxStateForFullRecovery() {
@@ -127,7 +127,7 @@ static void invalidateCanTxStateForFullRecovery() {
   canBDetectReset();
   nagExactEchoReset();
   nagHumanRuntimeReset(true);
-  speedOrchInvalidateCanState();
+  speedOrchInvalidateCanState(true, true);
 }
 
 static void recordTwaiBusOffSnapshot(const twai_status_info_t &st, uint32_t now) {
@@ -351,7 +351,7 @@ static void canTaskMcp(void* arg) {
         countryOverrideObserve238CanA(rxf, countryRxEpoch);
       canADetectObserve(partyId, rxf.can_dlc, rxf.data);
       if (canADetectedRole == CAN_BUS_DETECT_PARTY)
-        speedOrchObservePartyCanA(partyId, rxf.can_dlc, rxf.data);
+        speedOrchObserveCan(false, partyId, rxf.can_dlc, rxf.data);
       if (partyId == 0x3FD && rxf.can_dlc == 8)
         visionControlObserveBody(rxf, countryRxEpoch, prefetchedRxMs[bi]);
       if (activeCanAIsParty()) {
@@ -509,17 +509,16 @@ static void canTaskTwai(void* arg) {
           if (activeCanBIsChassis() && f.data_length_code >= 8) handle390(f.data);
           break;
         case 921:
-          if (canBDetectedRole == CAN_BUS_DETECT_CHASSIS && f.data_length_code == 8)
-            speedOrchObserveChassisCanB(0x399u, f.data_length_code, f.data);
+          if (canBDetectedRole == CAN_BUS_DETECT_CHASSIS)
+            speedOrchObserveCan(true, 0x399u, f.data_length_code, f.data);
           if (activeCanBIsChassis() && f.data_length_code >= 6) {
             (void)isaProcessTwai399(f);
             handle921(f.data, f.data_length_code);
           }
           break;
         case 0x3C2:
-          if (canBDetectedRole == CAN_BUS_DETECT_CHASSIS && f.data_length_code == 8) {
-            speedOrchObserveChassisCanB(0x3C2u, f.data_length_code, f.data);
-          }
+          if (canBDetectedRole == CAN_BUS_DETECT_CHASSIS)
+            speedOrchObserveCan(true, 0x3C2u, f.data_length_code, f.data);
           break;
         // Public-DBC reference: UI_driverAssistMapData road context.
         case 0x238:
