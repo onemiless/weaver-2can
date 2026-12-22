@@ -13,12 +13,9 @@
 // - Requests +5 / -5 km/h via right-wheel tilt (0x59 / 0x56) when |delta| >= 5 km/h,
 //   and +1 / -1 km/h via single right-wheel scroll tick for < 5 km/h final trim.
 // - Closed loop on 0x286: any set-speed change ends the pending step, and the next step is
-//   recomputed from the real set speed after 500 ms. There are no hard locks:
-//   * TX failure, missing feedback and CAN recovery only back off, and a retry always needs
-//     a 0x286 received after the back-off began.
-//   * Driver wheel input, 3 consecutive steps without feedback, or more than 3 unexplained
-//     speed corrections pause the current speed-limit zone only. The pause ends on a new
-//     fused limit, cruise exit (cruise_state 0/1/5), UP<->DOWN gesture, Resume or disable.
+//   recomputed from the real set speed after 500 ms. Pausing is currently disabled for testing:
+//   * TX failure, missing feedback and CAN recovery back off and retry after a fresh 0x286.
+//   * Wheel input waits for switch idle to return; set-speed corrections re-stabilize.
 
 static constexpr uint8_t SPEED_ORCH_RULE_COUNT = 29u; // 5..145 km/h in steps of 5
 static constexpr int8_t SPEED_ORCH_OFFSET_UNSET = 127;
@@ -449,15 +446,11 @@ static inline void speedOrchArmGuardPure(SpeedOrchWheelStatePure &w, uint32_t no
   w.guardDir = dir;
 }
 
-// Set speed moved against us without wheel input: re-stabilize, but stop fighting the car
-// after a few attempts in one limit zone.
+// Pause disabled for testing: set speed moved against us without wheel input -> re-stabilize.
 static inline void speedOrchCountCorrectionPure(SpeedOrchRuntimePure &rt, uint32_t nowMs,
                                                 int8_t moveDir) {
-  if (++rt.wheel.zoneCorrections > SPEED_ORCH_ZONE_MAX_CORRECTIONS) {
-    speedOrchPauseZonePure(rt, SPEED_ORCH_BLOCK_DRIVER_OVERRIDE, nowMs);
-  } else {
-    speedOrchArmGuardPure(rt.wheel, nowMs, moveDir);
-  }
+  if (rt.wheel.zoneCorrections < 255u) ++rt.wheel.zoneCorrections;
+  speedOrchArmGuardPure(rt.wheel, nowMs, moveDir);
 }
 
 static inline void speedOrchCruiseSpeedChangedPure(SpeedOrchRuntimePure &rt, uint32_t nowMs) {
@@ -487,6 +480,7 @@ static inline void speedOrchCruiseSpeedChangedPure(SpeedOrchRuntimePure &rt, uin
 static inline void speedOrchObserveWheelPure(SpeedOrchRuntimePure &rt,
                                              const SpeedOrchConfigPure &cfg,
                                              const SpeedOrchFramePure &f, uint32_t nowMs) {
+  (void)cfg;
   auto &s = rt.sig;
   auto &w = rt.wheel;
   ++w.rx3c2Count;
@@ -502,25 +496,8 @@ static inline void speedOrchObserveWheelPure(SpeedOrchRuntimePure &rt,
     }
     return;
   }
+  // Pause disabled for testing: wait for switch idle to return instead of pausing.
   w.idleValid = false;
-  if (f.wheelInput == SPEED_ORCH_WHEEL_PRESS || w.resumeWaitIdle) return;
-  // Only input that competes with an active rule pauses it.
-  const SpeedOrchDasViewPure das = speedOrchActiveDasPure(s, nowMs);
-  if (!cfg.enabled || s.cruiseState != 2u || !w.seenIdleInCruise ||
-      das.apState != SPEED_ORCH_AP_ACTIVE_FSD ||
-      speedOrchTargetKphPure(cfg, das.limitKph) == 0u) {
-    return;
-  }
-  if (w.blocked && w.wheelDir != 0 && f.wheelDir == -w.wheelDir &&
-      (uint32_t)(nowMs - w.wheelMs) <= SPEED_ORCH_RESUME_GESTURE_MS) {
-    // dev-sp UP->DOWN or DOWN->UP gesture; ignore its trailing frames until idle returns.
-    speedOrchResumePure(w);
-    w.resumeWaitIdle = true;
-    return;
-  }
-  w.wheelDir = f.wheelDir; // 0 for tilt, which never starts a gesture
-  w.wheelMs = nowMs;
-  speedOrchPauseZonePure(rt, SPEED_ORCH_BLOCK_MANUAL_WHEEL, nowMs);
 }
 
 // Apply a frame accepted by speedOrchDecodePure().
@@ -610,13 +587,9 @@ static inline int8_t speedOrchEvaluatePure(SpeedOrchRuntimePure &rt, const Speed
   auto &w = rt.wheel;
 
   if (w.pending != 0 && (uint32_t)(nowMs - w.sinceMs) >= SPEED_ORCH_FEEDBACK_TIMEOUT_MS) {
-    // Without any 0x286 since the step we were blind; that is no evidence the car ignored it.
-    if (w.diSeq != w.refDiSeq) ++w.zoneFailures;
-    if (w.zoneFailures >= SPEED_ORCH_ZONE_MAX_FAILURES) {
-      speedOrchPauseZonePure(rt, SPEED_ORCH_BLOCK_FEEDBACK_TIMEOUT, nowMs);
-    } else {
-      speedOrchHoldPure(w, nowMs, SPEED_ORCH_RETRY_MS);
-    }
+    // Pause disabled for testing: always back off and retry instead of pausing the zone.
+    if (w.diSeq != w.refDiSeq && w.zoneFailures < 255u) ++w.zoneFailures;
+    speedOrchHoldPure(w, nowMs, SPEED_ORCH_RETRY_MS);
   }
 
   const SpeedOrchDasViewPure das = speedOrchActiveDasPure(s, nowMs);

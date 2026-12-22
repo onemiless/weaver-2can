@@ -129,10 +129,11 @@ static bool isaSuppressionControlActive() {
 
 static bool dmsControlActive() {
   bool apValid, apActive;
-  nagApGateSnapshot(apValid, apActive);
+  uint32_t apActiveSinceMs;
+  nagApGateSnapshot(apValid, apActive, apActiveSinceMs);
   return driverMonitoringDisablePolicyActivePure(
       driverMonitoringControlSnapshot(), activeProfileDmsNagSupported(),
-      apValid, apActive);
+      apValid, apActive, apActiveSinceMs, (uint32_t)millis());
 }
 
 static inline bool dmsApplyFinal(uint8_t *data) {
@@ -161,6 +162,7 @@ static inline uint8_t readDASAutoLaneChangeState(const uint8_t *data) {
 
 
 static volatile bool gateAPActive  = false;
+static volatile uint32_t gateAPActiveSinceMs = 0;
 static volatile bool gateNOAActive = false;   // raw DAS_autopilotState == ACTIVE_NAV (5)
 static volatile uint8_t dasAutopilotState4 = 0xFF; // low nibble of Party-CAN 0x399 byte0
 static volatile uint8_t dasBlindSpotRearLeft = 3;
@@ -587,6 +589,14 @@ static void nagApGateSnapshot(bool &validOut, bool &activeOut) {
     portEXIT_CRITICAL(&stateMux);
 }
 
+static void nagApGateSnapshot(bool &validOut, bool &activeOut, uint32_t &activeSinceMsOut) {
+    portENTER_CRITICAL(&stateMux);
+    validOut = dasAutopilotStateValid;
+    activeOut = gateAPActive;
+    activeSinceMsOut = gateAPActiveSinceMs;
+    portEXIT_CRITICAL(&stateMux);
+}
+
 // NAG transport gate: inject only while the active topology has a valid
 // latched DAS state saying AP is active.
 // Standard Party+Chassis sources it from Chassis CAN B. No AP age timeout is used.
@@ -676,6 +686,11 @@ static void handle921(const uint8_t *data, uint8_t dlc) {
     portENTER_CRITICAL(&stateMux);
     wasAp = gateAPActive;
     gateAPActive = ap;
+    if (ap) {
+      if (!wasAp) gateAPActiveSinceMs = now;
+    } else {
+      gateAPActiveSinceMs = 0;
+    }
     gateNOAActive = noa;
     dasAutopilotState4 = dasState4;
     dasBlindSpotRearLeft = das399BlindSpotRearLeftPure(data);

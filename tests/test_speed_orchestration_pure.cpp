@@ -187,49 +187,36 @@ static void testConvergenceBothDirections() {
 }
 
 static void testWheelPauseAndResume() {
-  { // UP -> DOWN within 1.5 s resumes; its trailing frames and own 0x286 tick are ignored
+  { // Pause disabled: scroll or tilt never pauses, only waits for switch idle to return
     Sim s;
     assert(!s.tick(100u));
     s.scroll(200u, 1);
-    assert(s.paused(SPEED_ORCH_BLOCK_MANUAL_WHEEL) && s.rt.wheel.zoneLimitKph == 60u);
-    s.scroll(600u, -1);
-    assert(!s.rt.wheel.blocked && s.rt.wheel.resumeWaitIdle);
-    s.scroll(650u, -1);
-    assert(!s.rt.wheel.blocked);
-    s.idle(700u);
-    assert(!s.rt.wheel.resumeWaitIdle);
+    assert(!s.rt.wheel.blocked && !s.step(201u));
+    assert(s.gate(SPEED_ORCH_GATE_NO_SWITCH_IDLE));
+    s.idle(300u);
     s.in.half = 122u;
-    s.sendFirst(750u);
+    s.sendFirst(350u);
   }
-  { // DOWN -> UP at exactly 1500 ms resumes; same direction or later does not
+  { // Repeated scrolls and tilts never pause
     Sim s;
     s.tick(100u);
     s.scroll(200u, -1);
-    s.scroll(1700u, 1);
+    s.scroll(500u, -1);
     assert(!s.rt.wheel.blocked);
-    Sim p;
-    p.tick(100u);
-    p.scroll(200u, 1);
-    p.scroll(500u, 1);
-    assert(p.rt.wheel.blocked);
-    p.scroll(2001u, -1);
-    assert(p.rt.wheel.blocked);
-    // Same limit keeps the pause, a new limit ends it
-    assert(!p.tick(2200u));
-    assert(p.gate(SPEED_ORCH_GATE_BLOCKED));
-    p.in.limit = 80u;
-    p.sendFirst(2300u);
-    assert(p.rt.wheel.target == 90u && p.out[1] == 0x59u);
+    assert(s.wheel(600u, 0x59u));
+    assert(!s.rt.wheel.blocked && !s.step(601u));
+    assert(s.gate(SPEED_ORCH_GATE_NO_SWITCH_IDLE));
+    s.idle(650u);
+    s.sendFirst(700u);
   }
-  { // Tilt pauses; press never does, but the step waits for the wheel to return to idle
+  { // Press waits for switch idle to return and never pauses
     Sim s;
     s.tick(100u);
     assert(s.wheel(150u, 0x65u));
     assert(!s.rt.wheel.blocked && !s.step(151u));
     assert(s.gate(SPEED_ORCH_GATE_NO_SWITCH_IDLE));
     s.idle(200u);
-    assert(s.wheel(250u, 0x59u));
-    assert(s.paused(SPEED_ORCH_BLOCK_MANUAL_WHEEL));
+    s.sendFirst(250u);
   }
   { // Press that engages FSD, with a trailing pressed frame, never pauses
     Sim s;
@@ -241,45 +228,6 @@ static void testWheelPauseAndResume() {
     assert(!s.rt.wheel.blocked);
     s.in.cruise = 2u;
     s.sendFirst(220u);
-  }
-  { // Scroll under TACC (AP 3) must not leave FSD paused later
-    Sim s;
-    s.in.ap = 3u;
-    s.tick(100u);
-    s.scroll(150u, 1);
-    assert(!s.rt.wheel.blocked);
-    s.in.ap = 6u;
-    s.sendFirst(400u);
-  }
-  { // Neither does a scroll with no rule, unknown limit, or while disabled
-    Sim s;
-    s.in.limit = 40u;
-    s.tick(100u);
-    s.scroll(150u, 1);
-    assert(!s.rt.wheel.blocked);
-    Sim u;
-    u.in.limit = 0u;
-    u.tick(100u);
-    u.scroll(150u, 1);
-    assert(!u.rt.wheel.blocked);
-    Sim d;
-    d.cfg.enabled = false;
-    d.tick(100u);
-    d.scroll(150u, 1);
-    assert(!d.rt.wheel.blocked);
-    d.cfg.enabled = true;
-    d.sendFirst(200u);
-  }
-  { // Limit briefly unknown and back to the same value keeps the pause
-    Sim s;
-    s.tick(100u);
-    s.scroll(150u, 1);
-    s.in.limit = 0u;
-    s.tick(1000u);
-    s.tick(2200u);
-    s.in.limit = 60u;
-    s.tick(2300u);
-    assert(s.rt.wheel.blocked);
   }
 }
 
@@ -324,51 +272,53 @@ static void testCarMovesItsOwnSetSpeed() {
     assert(!s.rt.wheel.blocked && s.rt.wheel.zoneCorrections == 0u);
     assert(s.tick(1200u));
   }
-  { // Unexplained changes: 3 corrections, then pause this zone only
+  { // Pause disabled: unexplained changes re-stabilize and never pause
     Sim s;
     s.in.half = 130u;
     s.tick(100u);
     uint32_t t = 1500u;
-    for (unsigned i = 1; i <= 4u; ++i, t += 1500u) {
+    for (unsigned i = 1; i <= 5u; ++i, t += 1500u) {
       s.tick(t);
-      s.speed(t + 10u, (uint16_t)(130u - 20u * i));
-      assert(s.rt.wheel.blocked == (i == 4u));
+      s.speed(t + 10u, (uint16_t)(130u - 10u * i));
+      assert(!s.rt.wheel.blocked);
       s.rt.wheel.pending = 0; // keep our own steps out of this scenario
     }
-    assert(s.paused(SPEED_ORCH_BLOCK_DRIVER_OVERRIDE));
+    assert(s.rt.wheel.zoneCorrections == 5u);
     s.in.limit = 80u;
     s.tick(t);
     assert(!s.rt.wheel.blocked && s.rt.wheel.zoneCorrections == 0u);
   }
-  { // Car keeps reverting our accepted step: bounded, not an endless tug of war
+  { // Pause disabled: car reverting our step keeps retrying without pausing
     Sim s;
     uint32_t t = 100u;
     unsigned sent = 0;
-    for (; t < 60000u && !s.rt.wheel.blocked; t += 100u) {
+    for (; t < 6000u; t += 100u) {
       if (s.tick(t)) {
         ++sent;
         s.speed(t + 10u, 130u);
         s.speed(t + 60u, 120u);
       }
+      assert(!s.rt.wheel.blocked);
     }
-    assert(s.paused(SPEED_ORCH_BLOCK_DRIVER_OVERRIDE) && sent == 4u);
+    assert(sent > 4u);
   }
-  { // A scroll tick the car turns into 5 km/h overshoots both ways: also bounded
+  { // Pause disabled: overshoot keeps retrying without pausing
     Sim s;
     s.in.half = 126u; // 63, target 65
     unsigned sent = 0;
-    for (uint32_t t = 100u; t < 60000u && !s.rt.wheel.blocked; t += 100u) {
+    for (uint32_t t = 100u; t < 6000u; t += 100u) {
       if (s.tick(t)) {
         ++sent;
         s.speed(t + 10u, (uint16_t)(s.in.half + (s.rt.wheel.pending > 0 ? 10 : -10)));
       }
+      assert(!s.rt.wheel.blocked);
     }
-    assert(s.paused(SPEED_ORCH_BLOCK_DRIVER_OVERRIDE) && sent == 4u);
+    assert(sent > 4u);
   }
 }
 
 static void testFeedbackTimeoutBacksOff() {
-  { // Three tries per zone, each retry needs a 0x286 newer than the back-off
+  { // Pause disabled: repeated timeouts always back off and retry after a fresh 0x286
     Sim s;
     s.sendFirst(100u);
     s.tick(1799u);
@@ -379,13 +329,17 @@ static void testFeedbackTimeoutBacksOff() {
     assert(s.gate(SPEED_ORCH_GATE_RETRY_BACKOFF));
     s.sendFirst(3800u);
     s.tick(5500u);
-    assert(!s.rt.wheel.blocked);
+    assert(!s.rt.wheel.blocked && s.gate(SPEED_ORCH_GATE_RETRY_BACKOFF));
     s.sendFirst(7500u);
     assert(s.rt.wheel.txAttempt == 3u);
     assert(!s.tick(9200u));
-    assert(s.paused(SPEED_ORCH_BLOCK_FEEDBACK_TIMEOUT));
+    assert(!s.rt.wheel.blocked && s.gate(SPEED_ORCH_GATE_RETRY_BACKOFF));
+    s.sendFirst(11200u);
+    assert(s.rt.wheel.txAttempt == 4u);
+    assert(!s.tick(12900u));
+    assert(!s.rt.wheel.blocked && s.gate(SPEED_ORCH_GATE_RETRY_BACKOFF));
     s.in.limit = 80u;
-    s.sendFirst(9300u);
+    s.sendFirst(14900u);
     assert(s.rt.wheel.zoneFailures == 0u);
   }
   { // Late feedback during back-off is accepted as the new baseline
@@ -436,14 +390,6 @@ static void testCruiseExitAndOverrideWhilePending() {
     s.sendFirst(100u);
     assert(s.f286(700u, cruise, 0u));
     assert(!s.rt.wheel.blocked && s.rt.wheel.pending == 0);
-    Sim p; // exit ends a pause
-    p.tick(100u);
-    p.scroll(150u, 1);
-    assert(p.rt.wheel.blocked);
-    p.f286(200u, 4u, 120u);
-    assert(p.rt.wheel.blocked); // override is not an exit
-    p.f286(300u, cruise, 120u);
-    assert(!p.rt.wheel.blocked);
   }
 }
 
@@ -497,12 +443,12 @@ static void testCanRecovery() {
     assert(s.rt.wheel.idleValid && !s.rt.sig.diState.seen && !s.rt.sig.dasCtrl.seen);
     assert(speedOrchActiveDasPure(s.rt.sig, 200u).source == SPEED_ORCH_DAS_CHASSIS_399);
   }
-  { // A driver pause survives recovery
+  { // Wheel scroll before recovery leaves no pause
     Sim s;
     s.tick(100u);
     s.scroll(150u, 1);
     speedOrchRuntimeInvalidatePure(s.rt, true, true, 200u);
-    assert(s.paused(SPEED_ORCH_BLOCK_MANUAL_WHEEL));
+    assert(!s.rt.wheel.blocked);
   }
   { // First 0x286 with an autopark state: Summon only if cruise is off
     Sim s;
@@ -527,11 +473,11 @@ static void testConfigUpdate() {
   s.tick(100u);
   s.scroll(150u, 1);
   speedOrchWheelConfigUpdatedPure(s.rt.wheel, true);
-  assert(s.rt.wheel.blocked); // saving rules keeps the pause
+  assert(!s.rt.wheel.blocked);
   speedOrchWheelConfigUpdatedPure(s.rt.wheel, false);
   assert(!s.rt.wheel.blocked && s.gate(SPEED_ORCH_GATE_DISABLED));
 
-  Sim p; // disabling with a step in flight must not time out into a pause later
+  Sim p; // disabling with a step in flight clears pending cleanly
   p.sendFirst(100u);
   p.cfg.enabled = false;
   speedOrchWheelConfigUpdatedPure(p.rt.wheel, false);

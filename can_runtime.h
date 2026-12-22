@@ -43,6 +43,7 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
   }
   if (inv.invalidateDas) {
     gateAPActive = false;
+    gateAPActiveSinceMs = 0;
     gateNOAActive = false;
     dasAutopilotStateValid = false;
     dasAutopilotState4 = 0xFF;

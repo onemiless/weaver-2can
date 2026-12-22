@@ -102,6 +102,7 @@ static inline uint32_t readBitsLE(const uint8_t *data, int startBit, int len);
 static inline void writeBitsLE(uint8_t *data, int startBit, int len, uint32_t value);
 static bool nagApInjectionGateOpen();
 static void nagApGateSnapshot(bool &validOut, bool &activeOut);
+static void nagApGateSnapshot(bool &validOut, bool &activeOut, uint32_t &activeSinceMsOut);
 static void handle280(const uint8_t *data);
 static void handle390(const uint8_t *data);
 static void handle921(const uint8_t *data, uint8_t dlc);

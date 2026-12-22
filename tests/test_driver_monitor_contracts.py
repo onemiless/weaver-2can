@@ -121,7 +121,7 @@ class DriverMonitorContracts(unittest.TestCase):
         active = vl[vl.index('static bool dmsControlActive()'):vl.index('static inline bool dmsApplyFinal')]
         assert 'driverMonitoringControlSnapshot()' in active
         assert 'driverMonitoringDisablePolicyActivePure(' in active
-        assert 'nagApGateSnapshot(apValid, apActive)' in active
+        assert 'nagApGateSnapshot(apValid, apActive, apActiveSinceMs)' in active
         assert 'nagCfg.' not in active
         assert 'labMenuEnabled' not in active
         assert 'r79' not in active.lower()
@@ -202,7 +202,7 @@ class DriverMonitorContracts(unittest.TestCase):
                 self.assertNotIn("labMenuEnabled", active)
                 self.assertNotIn("nagCfg.", active)
                 self.assertIn("driverMonitoringControlSnapshot()", active)
-                self.assertIn("nagApGateSnapshot(apValid, apActive)", active)
+                self.assertIn("nagApGateSnapshot(apValid, apActive, apActiveSinceMs)", active)
                 self.assertIn("apValid, apActive", active)
 
             def test_every_mux1_creation_path_gets_final_overlay(self):

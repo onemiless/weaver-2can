@@ -18,8 +18,10 @@ int driverMonitoringControlMux=0;
 void portENTER_CRITICAL(int*){}void portEXIT_CRITICAL(int*){}
 bool driverMonitoringDisableEnabled=true;
 bool profileSupported=true,apValid=true,apActive=false;
+uint32_t apSinceMs=0,fakeNow=0;
+uint32_t millis(){return fakeNow;}
 bool activeProfileDmsNagSupported(){return profileSupported;}
-void nagApGateSnapshot(bool& valid,bool& active){valid=apValid;active=apActive;}
+void nagApGateSnapshot(bool& valid,bool& active,uint32_t& sinceMs){valid=apValid;active=apActive;sinceMs=apSinceMs;}
 '''
 for name in ('driverMonitoringControlSnapshot','dmsControlActive'):
     code+=function(name)
@@ -27,7 +29,12 @@ code+=r'''
 int main(){
  // A parked/inactive AP state cannot activate the DMS overlay.
  assert(!dmsControlActive());
- apActive=true;assert(dmsControlActive());
+ apActive=true;apSinceMs=1000;fakeNow=1000;assert(!dmsControlActive());
+ fakeNow=15999;assert(!dmsControlActive());
+ fakeNow=16000;assert(dmsControlActive());
+ // Wraparound across UINT32_MAX preserves the 15 s delay.
+ apSinceMs=UINT32_MAX-5000u;fakeNow=9998u;assert(!dmsControlActive());
+ fakeNow=9999u;assert(dmsControlActive());
  apValid=false;assert(!dmsControlActive());apValid=true;
  driverMonitoringDisableEnabled=false;assert(!dmsControlActive());driverMonitoringDisableEnabled=true;
  profileSupported=false;assert(!dmsControlActive());profileSupported=true;
