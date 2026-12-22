@@ -10,8 +10,9 @@
 //   CAN B 0x3C2 MUX 1 switch status.
 // - Malformed frames (DLC, checksum, SNA/fault/reserved values) are dropped before they touch
 //   any state or freshness stamp; the last good value then simply ages out.
-// - Requests +5 / -5 km/h via right-wheel tilt (0x59 / 0x56) when |delta| >= 5 km/h,
-//   and +1 / -1 km/h via single right-wheel scroll tick for < 5 km/h final trim.
+// - Requests +1 / -1 km/h via single right-wheel scroll tick (VCLEFT_swcRightScrollTicks,
+//   byte 3 bits [5:0]: 0x01 / 0x3F). Right-wheel tilt (byte 1 bits [3:0]) adjusts follow
+//   distance / FSD profile on Model 3/Y rather than set speed and must never be emitted.
 // - Closed loop on 0x286: any set-speed change ends the pending step, and the next step is
 //   recomputed from the real set speed after 500 ms. Pausing is currently disabled for testing:
 //   * TX failure, missing feedback and CAN recovery back off and retry after a fresh 0x286.
@@ -210,7 +211,7 @@ struct SpeedOrchWheelStatePure {
   uint8_t target;
   uint16_t observedHalf;
   uint32_t sinceMs;
-  int8_t pending; // signed km/h (+5, -5, +1, -1) awaiting 0x286 readback
+  int8_t pending; // signed km/h (+1, -1) awaiting 0x286 readback
   uint32_t diSeq; // accepted 0x286 frames; survives CAN recovery
   uint32_t refDiSeq; // diSeq when the pending step or back-off began
 
@@ -683,8 +684,7 @@ static inline int8_t speedOrchEvaluatePure(SpeedOrchRuntimePure &rt, const Speed
     return 0;
   }
   w.gateReason = SPEED_ORCH_GATE_READY;
-  const int8_t magnitude = (delta >= 10 || delta <= -10) ? 5 : 1;
-  return delta > 0 ? magnitude : (int8_t)-magnitude;
+  return delta > 0 ? (int8_t)1 : (int8_t)-1;
 }
 
 // Re-evaluate and, when ready, fill outData[8] and arm the pending step BEFORE
@@ -701,12 +701,10 @@ static inline bool speedOrchStepPure(SpeedOrchRuntimePure &rt, const SpeedOrchCo
   w.lastSentStep = step;
   ++w.txAttempt;
 
-  // Clone the live stock 0x3C2 mux1 idle frame verbatim (preserving QF, voice/recline,
-  // and seat/buckle bytes) and modify only the right-wheel tilt or scroll field.
+  // Clone the live stock 0x3C2 mux1 idle frame verbatim (preserving switches, QF,
+  // voice/recline, and seat/buckle bytes) and modify only VCLEFT_swcRightScrollTicks.
   memcpy(outData, w.idleFrame, sizeof(w.idleFrame));
-  if (step == 5) outData[1] = (uint8_t)((outData[1] & 0xF0u) | 0x09u);
-  else if (step == -5) outData[1] = (uint8_t)((outData[1] & 0xF0u) | 0x06u);
-  else outData[3] = (uint8_t)((outData[3] & 0xC0u) | ((uint8_t)step & 0x3Fu));
+  outData[3] = (uint8_t)((outData[3] & 0xC0u) | ((uint8_t)step & 0x3Fu));
   return true;
 }
 

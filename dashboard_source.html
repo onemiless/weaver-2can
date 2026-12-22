@@ -748,7 +748,7 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 </section></div></section>
 
 </div>
-<section class="panel" id="panelSpeedOrch"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">功能</div></div><div class="panelHero">速度编排</div><div class="panelSub">按 0x39B 融合限速逐档配置偏移（5–145 km/h，±30 km/h，步进 5）；仅在公制 FSD 激活巡航时通过 0x3C2 右滚轮±5/±1 闭环调速。默认关闭。</div>
+<section class="panel" id="panelSpeedOrch"><div class="panelin"><div class="paneltop"><button aria-label="Back" class="backbtn"><svg aria-hidden="true" class="backIcon" viewbox="0 0 24 24"><path d="M15 18l-6-6 6-6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"></path></svg></button><div class="paneltitle">功能</div></div><div class="panelHero">速度编排</div><div class="panelSub">按 0x39B 融合限速逐档配置偏移（5–145 km/h，±30 km/h，步进 5）；仅在公制 AP/FSD 激活巡航时通过 0x3C2 右滚轮 ±1 滚动闭环调速。默认关闭。</div>
 <section class="card">
 <div class="labControlRow"><div><div class="labControlTitle">启用速度编排</div><div class="labControlSub">需 Party CAN A + Chassis CAN B 就绪 · 人工调速后可上下/下上拨滚轮或限速变化自动恢复</div></div><label class="toggle"><input id="speedOrchToggle" type="checkbox"/><span class="track"></span></label></div>
 <div class="labValueGrid"><div class="labValue"><div class="labValueK">状态 / 门控</div><div class="labValueV" id="speedOrchGate">—</div></div><div class="labValue"><div class="labValueK">融合限速 → 目标</div><div class="labValueV" id="speedOrchTarget">—</div></div><div class="labValue"><div class="labValueK">当前巡航设定</div><div class="labValueV" id="speedOrchCruise">—</div></div><div class="labValue"><div class="labValueK">TX 成功 / 失败 / 闭环确认</div><div class="labValueV" id="speedOrchTx">0 / 0 / 0</div></div></div>
@@ -1231,7 +1231,7 @@ function renderSpeedOrch(s){
   if($('speedOrchCruise'))$('speedOrchCruise').textContent=s.diFresh?((s.cruiseHalf/2).toFixed(1)+(s.speedUnitsKph?' km/h':' mph')+' · st='+s.cruiseState):'—';
   if($('speedOrchTx'))$('speedOrchTx').textContent=(s.txOk||0)+' / '+(s.txFail||0)+' / '+(s.feedbackMatched||0);
   if($('speedOrchRoute'))$('speedOrchRoute').textContent=(s.canA||'?')+' + '+(s.canB||'?')+(s.busReady?' (就绪)':' (未就绪)')+' · '+(s.txRoute||'0x3C2');
-  if($('speedOrchDas'))$('speedOrchDas').textContent=(s.dasSource||'NONE')+' · '+(s.fsdActive?'ACTIVE_FSD(6)':'ap='+s.apState);
+  if($('speedOrchDas'))$('speedOrchDas').textContent=(s.dasSource||'NONE')+' · '+(s.apState===6?'ACTIVE_FSD(6)':(s.fsdActive?'AP_ACTIVE('+s.apState+')':'ap='+s.apState));
   if($('speedOrchSwitch'))$('speedOrchSwitch').textContent=(s.switchIdleFresh?'IDLE 就绪':'未就绪')+' · RX '+(s.rx3c2||0);
   if($('speedOrchSafety'))$('speedOrchSafety').textContent=(s.diFresh?'286✓':'286✗')+' '+(s.gearFresh&&s.gear===4?'D✓':'D✗')+' '+(s.diSpeedFresh?'257✓':'257✗')+' '+(s.espStatusFresh?'145✓':'145✗')+' '+(s.espBFresh?'155✓':'155✗')+' '+(s.dasCtrlFresh?'2B9✓':'2B9✗');
   if($('speedOrchStep'))$('speedOrchStep').textContent=(s.pendingStep||0)+' / '+(s.lastStep||0)+' / '+(s.blockReason||'NONE')+(s.driverPaused&&s.pausedLimitKph?' @'+s.pausedLimitKph:'');

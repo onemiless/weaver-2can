@@ -149,7 +149,7 @@ static void testConvergenceBothDirections() {
     Sim s;
     s.cfg.offsets[15] = 0; // 80 -> 80
     s.in.limit = 80u;
-    int kph = 80 - 14 * dir; // two +/-5 tilts + four +/-1 scrolls
+    int kph = 80 - 6 * dir; // |delta| >= 5 km/h still uses +/-1 right-wheel scroll, never tilt
     s.in.half = (uint16_t)(kph * 2);
     assert(!s.tick(100u));
     assert(!s.tick(599u));
@@ -158,13 +158,12 @@ static void testConvergenceBothDirections() {
       assert(!s.rt.wheel.pending);
       s.in.half = (uint16_t)(kph * 2);
       assert(s.tick(t));
-      const bool tilt = n <= 2u;
-      const uint8_t want[8] = {0x29u, (uint8_t)(tilt ? (dir > 0 ? 0x59u : 0x56u) : 0x55u), 0u,
-                               (uint8_t)(tilt ? 0u : (dir > 0 ? 1u : 63u)), 0u, 0u, 0u, 0x80u};
+      const uint8_t want[8] = {0x29u, 0x55u, 0u, (uint8_t)(dir > 0 ? 1u : 63u), 0u, 0u, 0u, 0x80u};
       assert(memcmp(s.out, want, 8u) == 0);
+      assert(s.rt.wheel.pending == dir && s.rt.wheel.lastSentStep == dir);
       assert(!s.step(t + 20u)); // pending blocks a duplicate
       assert(s.gate(SPEED_ORCH_GATE_PENDING_FEEDBACK));
-      kph += dir * (tilt ? 5 : 1);
+      kph += dir;
       assert(s.speed(t + 5u, (uint16_t)(kph * 2)));
       assert(s.rt.wheel.pending == 0);
       if (n < 6u) {
@@ -185,7 +184,7 @@ static void testConvergenceBothDirections() {
   const uint8_t liveIdle[8] = {0x29u, 0x55u, 0u, 0u, 0u, 0u, 0x31u, 0x95u};
   assert(observe(s.rt, s.cfg, true, 0x3C2u, liveIdle, 600u));
   assert(s.step(600u));
-  const uint8_t wantClone[8] = {0x29u, 0x59u, 0u, 0u, 0u, 0u, 0x31u, 0x95u};
+  const uint8_t wantClone[8] = {0x29u, 0x55u, 0u, 0x01u, 0u, 0u, 0x31u, 0x95u};
   assert(memcmp(s.out, wantClone, 8u) == 0);
 
   // QF=1 with byte 7 = 0x55 / 0x00 is also accepted and cloned verbatim for scroll trim
@@ -277,7 +276,7 @@ static void testCarMovesItsOwnSetSpeed() {
     s.speed(1300u, 160u);
     assert(!s.rt.wheel.blocked && s.rt.wheel.pending == 0 && s.rt.wheel.zoneCorrections == 0u);
     assert(!s.tick(1700u));
-    assert(s.tick(1800u) && s.out[1] == 0x59u); // recomputed from the real 80
+    assert(s.tick(1800u) && s.out[1] == 0x55u && s.out[3] == 0x01u); // recomputed from the real 80
   }
   { // Same, before our step: stabilization restarts
     Sim s;
@@ -579,7 +578,7 @@ static void testSafetyGates() {
     Sim s;
     s.tick(100u);
     s.tick(599u);
-    assert(speedOrchEvaluatePure(s.rt, s.cfg, true, 600u) == 5);
+    assert(speedOrchEvaluatePure(s.rt, s.cfg, true, 600u) == 1);
     assert(s.rt.wheel.pending == 0 && s.rt.wheel.txAttempt == 0u);
     assert(!speedOrchStepPure(s.rt, s.cfg, false, 600u, s.out));
     assert(s.gate(SPEED_ORCH_GATE_BUS_NOT_READY));
