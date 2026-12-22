@@ -1646,7 +1646,7 @@ static String getSpeedOrchStatsJson() {
   jw.boolean("dasFresh", dasFresh);
   jw.string("dasSource", dasSourceName);
   jw.u32("apState", das.apState);
-  jw.boolean("fsdActive", das.apState == SPEED_ORCH_AP_ACTIVE_FSD);
+  jw.boolean("fsdActive", speedOrchApActivePure(das.apState));
   jw.u32("fusedLimitKph", das.limitKph);
   jw.u32("targetKph", targetKph);
   jw.boolean("diFresh", diFresh);

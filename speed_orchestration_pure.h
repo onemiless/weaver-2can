@@ -40,8 +40,13 @@ static constexpr uint8_t SPEED_ORCH_ZONE_MAX_FAILURES = 3u;     // consecutive, 
 static constexpr uint8_t SPEED_ORCH_ZONE_MAX_CORRECTIONS = 3u;  // per limit zone
 
 static constexpr uint8_t SPEED_ORCH_PEDAL_PRESSED_RAW = 5u;     // 0x118 pedal deadband
-static constexpr uint8_t SPEED_ORCH_AP_ACTIVE_FSD = 6u;
+static constexpr uint8_t SPEED_ORCH_AP_ACTIVE_MIN = 3u;         // ACTIVE_1 (Autosteer)
+static constexpr uint8_t SPEED_ORCH_AP_ACTIVE_FSD = 6u;         // ACTIVE_FSD
 static constexpr uint8_t SPEED_ORCH_GEAR_D = 4u;
+
+static inline bool speedOrchApActivePure(uint8_t apState) {
+  return apState >= SPEED_ORCH_AP_ACTIVE_MIN && apState <= SPEED_ORCH_AP_ACTIVE_FSD;
+}
 
 enum SpeedOrchBlockReasonPure : uint8_t {
   SPEED_ORCH_BLOCK_NONE = 0,
@@ -194,7 +199,7 @@ struct SpeedOrchSignalsPure {
 
 struct SpeedOrchWheelStatePure {
   bool idleValid;
-  uint8_t idleTail; // byte 7 of the live idle frame; bytes 0..6 are constant
+  uint8_t idleFrame[8]; // latest live idle 0x3C2 mux1 frame, cloned verbatim on TX
   uint32_t idleMs;
   uint32_t rx3c2Count;
   int8_t wheelDir;  // last physical scroll direction (+1 up / -1 down) for UP<->DOWN resume
@@ -354,7 +359,7 @@ struct SpeedOrchFramePure {
   uint8_t aebEvent;
   uint8_t wheelInput;
   int8_t wheelDir;
-  uint8_t idleTail;
+  uint8_t idleFrame[8];
 };
 
 // Stateless, so callers run it outside the lock. Returns false for unrelated or bad frames,
@@ -417,10 +422,17 @@ static inline bool speedOrchDecodePure(bool chassisB, uint16_t id, uint8_t dlc,
       return f.aebEvent != 3u;
     default: { // 0x3C2
       if ((data[0] & 0x03u) != 1u) return false;
-      // Three 2-bit switches (tilt, tilt, press): 1 = off, 2 = on, 0 = SNA, 3 = fault.
+      // Three 2-bit right-wheel switches (tiltL, tiltR, press): 1 = off, 2 = on, 0 = SNA, 3 = fault.
       const uint8_t sw = (uint8_t)(data[1] & 0x3Fu);
       if (((sw ^ (sw >> 1)) & 0x15u) != 0x15u) return false;
       const uint8_t tick = (uint8_t)(data[3] & 0x3Fu);
+      // 2026.26.6.5 VEH DBC m1: preserve byte 6 bit 4 (swcRightPressedQF), idle voice/recline
+      // fields, byte 0 non-switch bits, and byte 7 seat/buckle/occupancy states verbatim.
+      const bool nonRightIdle =
+          (data[0] & 0x7Bu) == 0x29u && data[1] == 0x55u && data[2] == 0u && data[3] == 0u &&
+          data[4] == 0u && data[5] == 0u &&
+          (data[6] & 0x03u) <= 1u && (data[6] & 0x0Cu) == 0u &&
+          ((data[6] >> 5) & 0x07u) <= 1u;
       if (tick != 0u) {
         f.wheelInput = SPEED_ORCH_WHEEL_SCROLL;
         f.wheelDir = (tick & 0x20u) ? -1 : 1;
@@ -428,11 +440,9 @@ static inline bool speedOrchDecodePure(bool chassisB, uint16_t id, uint8_t dlc,
         f.wheelInput = SPEED_ORCH_WHEEL_TILT;
       } else if (sw != 0x15u) {
         f.wheelInput = SPEED_ORCH_WHEEL_PRESS;
-      } else if (data[0] == 0x29u && data[1] == 0x55u && data[2] == 0u && data[3] == 0u &&
-                 data[4] == 0u && data[5] == 0u && data[6] == 0u &&
-                 (data[7] == 0x80u || data[7] == 0x40u)) {
+      } else if (nonRightIdle) {
         f.wheelInput = SPEED_ORCH_WHEEL_IDLE;
-        f.idleTail = data[7];
+        memcpy(f.idleFrame, data, sizeof(f.idleFrame));
       } else {
         f.wheelInput = SPEED_ORCH_WHEEL_OTHER_SWITCH;
       }
@@ -487,7 +497,7 @@ static inline void speedOrchObserveWheelPure(SpeedOrchRuntimePure &rt,
   if (f.wheelInput <= SPEED_ORCH_WHEEL_OTHER_SWITCH) {
     w.resumeWaitIdle = false;
     if (f.wheelInput == SPEED_ORCH_WHEEL_OTHER_SWITCH) return;
-    w.idleTail = f.idleTail;
+    memcpy(w.idleFrame, f.idleFrame, sizeof(w.idleFrame));
     w.idleValid = true;
     w.idleMs = nowMs;
     if (s.cruiseState == 2u &&
@@ -618,7 +628,7 @@ static inline int8_t speedOrchEvaluatePure(SpeedOrchRuntimePure &rt, const Speed
     SPEED_ORCH_GATE(SPEED_ORCH_GATE_NO_SWITCH_IDLE);
   }
   if (das.source == SPEED_ORCH_DAS_NONE) SPEED_ORCH_GATE(SPEED_ORCH_GATE_NO_DAS);
-  if (das.apState != SPEED_ORCH_AP_ACTIVE_FSD) SPEED_ORCH_GATE(SPEED_ORCH_GATE_NO_FSD);
+  if (!speedOrchApActivePure(das.apState)) SPEED_ORCH_GATE(SPEED_ORCH_GATE_NO_FSD);
   if (das.limitKph == 0u) SPEED_ORCH_GATE(SPEED_ORCH_GATE_NO_LIMIT);
   const uint8_t targetKph = speedOrchTargetKphPure(cfg, das.limitKph);
   if (targetKph == 0u) SPEED_ORCH_GATE(SPEED_ORCH_GATE_NO_RULE);
@@ -691,13 +701,12 @@ static inline bool speedOrchStepPure(SpeedOrchRuntimePure &rt, const SpeedOrchCo
   w.lastSentStep = step;
   ++w.txAttempt;
 
-  // fsd-hybrid m3.3.4 encoding: +/-5 = right-switch tilt (0x59 / 0x56),
-  // +/-1 = one scroll tick in byte 3 (6-bit signed).
-  const uint8_t idle[8] = {0x29u, 0x55u, 0u, 0u, 0u, 0u, 0u, w.idleTail};
-  memcpy(outData, idle, sizeof(idle));
-  if (step == 5) outData[1] = 0x59u;
-  else if (step == -5) outData[1] = 0x56u;
-  else outData[3] = (uint8_t)((uint8_t)step & 0x3Fu);
+  // Clone the live stock 0x3C2 mux1 idle frame verbatim (preserving QF, voice/recline,
+  // and seat/buckle bytes) and modify only the right-wheel tilt or scroll field.
+  memcpy(outData, w.idleFrame, sizeof(w.idleFrame));
+  if (step == 5) outData[1] = (uint8_t)((outData[1] & 0xF0u) | 0x09u);
+  else if (step == -5) outData[1] = (uint8_t)((outData[1] & 0xF0u) | 0x06u);
+  else outData[3] = (uint8_t)((outData[3] & 0xC0u) | ((uint8_t)step & 0x3Fu));
   return true;
 }
 

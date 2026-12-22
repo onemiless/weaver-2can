@@ -179,11 +179,47 @@ static void testConvergenceBothDirections() {
     assert(!s.rt.wheel.blocked && s.rt.wheel.feedbackMatched == 6u);
   }
 
-  Sim s; // the live idle tail is echoed
+  Sim s; // the live idle frame (QF=1, voice=OFF, recline=INACTIVE, arbitrary seat/buckle byte 7) is cloned verbatim
   assert(!s.tick(100u));
   s.tick(599u);
-  s.idle(600u, 0x40u);
-  assert(s.step(600u) && s.out[7] == 0x40u);
+  const uint8_t liveIdle[8] = {0x29u, 0x55u, 0u, 0u, 0u, 0u, 0x31u, 0x95u};
+  assert(observe(s.rt, s.cfg, true, 0x3C2u, liveIdle, 600u));
+  assert(s.step(600u));
+  const uint8_t wantClone[8] = {0x29u, 0x59u, 0u, 0u, 0u, 0u, 0x31u, 0x95u};
+  assert(memcmp(s.out, wantClone, 8u) == 0);
+
+  // QF=1 with byte 7 = 0x55 / 0x00 is also accepted and cloned verbatim for scroll trim
+  Sim q;
+  q.in.half = 128u; // 64 -> 65 (+1 scroll)
+  assert(!q.tick(100u));
+  q.tick(599u);
+  const uint8_t qfIdle[8] = {0x29u, 0x55u, 0u, 0u, 0u, 0u, 0x10u, 0x55u};
+  assert(observe(q.rt, q.cfg, true, 0x3C2u, qfIdle, 600u));
+  assert(q.step(600u));
+  const uint8_t wantScrollClone[8] = {0x29u, 0x55u, 0u, 0x01u, 0u, 0u, 0x10u, 0x55u};
+  assert(memcmp(q.out, wantScrollClone, 8u) == 0);
+
+  // Active voice/camera/recline/double-press bits are NOT treated as idle
+  Sim v;
+  v.tick(100u);
+  const uint8_t nonIdle[][8] = {
+    {0x29u, 0x55u, 0u, 0u, 0u, 0u, 0x12u, 0x80u}, // voice button ON
+    {0x29u, 0x55u, 0u, 0u, 0u, 0u, 0x14u, 0x80u}, // camera button SOFT_PRESS
+    {0x29u, 0x55u, 0u, 0u, 0u, 0u, 0x50u, 0x80u}, // 2Row seat recline active (2<<5)
+    {0x29u, 0x55u, 0u, 0u, 0u, 0x04u, 0x10u, 0x80u}, // right double press
+    {0x29u, 0x55u, 0u, 0u, 0x01u, 0u, 0x10u, 0x80u}, // window switch active
+  };
+  for (const auto &raw : nonIdle) {
+    assert(observe(v.rt, v.cfg, true, 0x3C2u, raw, 200u));
+    assert(v.rt.wheel.idleMs == 100u); // previous idle frame untouched
+  }
+
+  // AP active states 3, 4, 5, 6 are all eligible (not only 6)
+  for (uint8_t ap = 3u; ap <= 6u; ++ap) {
+    Sim a;
+    a.in.ap = ap;
+    a.sendFirst(100u);
+  }
 }
 
 static void testWheelPauseAndResume() {
