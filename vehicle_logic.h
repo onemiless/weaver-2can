@@ -1524,6 +1524,7 @@ static void speedOrchObservePartyCanA(uint16_t id, uint8_t dlc, const uint8_t *d
   if (!data || dlc != 8u) return;
   switch (id) {
     case 0x39Bu:
+    case 0x399u:
     case 0x286u:
     case 0x118u:
     case 0x257u:
@@ -1545,7 +1546,7 @@ static void speedOrchObserveChassisCanB(uint16_t id, uint8_t dlc, const uint8_t 
   if (id != 0x3C2u && id != 0x399u) return;
   portENTER_CRITICAL(&speedOrchMux);
   const uint32_t nowMs = (uint32_t)millis();
-  speedOrchObserveChassisFramePure(speedOrchRuntime, id, dlc, data, nowMs);
+  speedOrchObserveChassisFramePure(speedOrchRuntime, id, dlc, data, nowMs, speedOrchCfg.enabled);
   portEXIT_CRITICAL(&speedOrchMux);
 }
 
@@ -1625,7 +1626,11 @@ static void speedOrchServiceTwai() {
   if (ok) {
     speedOrchRecordTxOkPure(speedOrchRuntime);
   } else if (canTxCancellationGenerationSnapshot(&speedOrchGeneration) == generation) {
-    speedOrchRollbackTxFailPure(speedOrchRuntime);
+    if (err == ESP_ERR_TIMEOUT) {
+      speedOrchRollbackTxBusyPure(speedOrchRuntime, (uint32_t)millis());
+    } else {
+      speedOrchRollbackTxFailPure(speedOrchRuntime);
+    }
   }
   portEXIT_CRITICAL(&speedOrchMux);
 }
@@ -1642,8 +1647,12 @@ static String getSpeedOrchStatsJson() {
 
   uint8_t apState = 0xFFu;
   uint8_t fusedLimit = 0u;
-  bool dasFrom39b = false;
-  const bool dasFresh = speedOrchActiveDasPure(rt.sig, nowMs, apState, fusedLimit, dasFrom39b);
+  uint8_t dasSource = SPEED_ORCH_DAS_NONE;
+  const bool dasFresh = speedOrchActiveDasSourcePure(rt.sig, nowMs, apState, fusedLimit, dasSource);
+  const char *dasSourceName =
+      dasSource == SPEED_ORCH_DAS_PARTY_39B ? "Party 0x39B" :
+      dasSource == SPEED_ORCH_DAS_CHASSIS_399 ? "Chassis 0x399" :
+      dasSource == SPEED_ORCH_DAS_PARTY_399 ? "Party 0x399" : "NONE";
   const bool diFresh = speedOrchSlotFreshPure(rt.sig.diState, nowMs, SPEED_ORCH_DI_STATE_FRESH_MS);
   const bool idleFresh = rt.wheel.idleValid && (uint32_t)(nowMs - rt.wheel.idleMs) <= SPEED_ORCH_IDLE_FRESH_MS;
   const bool gearFresh = speedOrchSlotFreshPure(rt.sig.diSys, nowMs, SPEED_ORCH_FAST_FRESH_MS);
@@ -1672,7 +1681,7 @@ static String getSpeedOrchStatsJson() {
   jw.string("blockReason", speedOrchBlockReasonNamePure(rt.wheel.blockReason));
   jw.string("gateReason", speedOrchGateReasonNamePure(rt.wheel.gateReason));
   jw.boolean("dasFresh", dasFresh);
-  jw.string("dasSource", dasFresh ? (dasFrom39b ? "Party 0x39B" : "Chassis 0x399") : "NONE");
+  jw.string("dasSource", dasSourceName);
   jw.u32("apState", dasFresh ? apState : 255u);
   jw.boolean("fsdActive", dasFresh && apState == SPEED_ORCH_AP_ACTIVE_FSD);
   jw.u32("fusedLimitKph", fusedLimit);
@@ -1698,6 +1707,7 @@ static String getSpeedOrchStatsJson() {
   jw.u32("feedbackMatched", rt.wheel.feedbackMatched);
   jw.u32("rx39bOk", rt.sig.das39b.rxOk);
   jw.u32("rx399Ok", rt.sig.das399.rxOk);
+  jw.u32("rx399PartyOk", rt.sig.das399Party.rxOk);
   jw.u32("rx286Ok", rt.sig.diState.rxOk);
   jw.u32("rx118Ok", rt.sig.diSys.rxOk);
   jw.u32("rx257Ok", rt.sig.diSpeed.rxOk);

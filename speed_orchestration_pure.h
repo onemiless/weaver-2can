@@ -179,19 +179,22 @@ static inline bool speedOrchSlotFreshPure(const SpeedOrchRxSlotPure &slot, uint3
 }
 
 struct SpeedOrchSignalsPure {
-  SpeedOrchRxSlotPure das39b;    // Party CAN A 0x39B (primary)
-  SpeedOrchRxSlotPure das399;    // Chassis CAN B 0x399 (fallback when 0x39B is not fresh)
-  SpeedOrchRxSlotPure diState;   // Party CAN A 0x286
-  SpeedOrchRxSlotPure diSys;     // Party CAN A 0x118
-  SpeedOrchRxSlotPure diSpeed;   // Party CAN A 0x257
-  SpeedOrchRxSlotPure espStatus; // Party CAN A 0x145
-  SpeedOrchRxSlotPure espB;      // Party CAN A 0x155
-  SpeedOrchRxSlotPure dasCtrl;   // Party CAN A 0x2B9
+  SpeedOrchRxSlotPure das39b;      // Party CAN A 0x39B (primary)
+  SpeedOrchRxSlotPure das399;      // Chassis CAN B 0x399 (fallback 1)
+  SpeedOrchRxSlotPure das399Party; // Party CAN A 0x399/8 (fallback 2, e.g. YL)
+  SpeedOrchRxSlotPure diState;     // Party CAN A 0x286
+  SpeedOrchRxSlotPure diSys;       // Party CAN A 0x118
+  SpeedOrchRxSlotPure diSpeed;     // Party CAN A 0x257
+  SpeedOrchRxSlotPure espStatus;   // Party CAN A 0x145
+  SpeedOrchRxSlotPure espB;        // Party CAN A 0x155
+  SpeedOrchRxSlotPure dasCtrl;     // Party CAN A 0x2B9
 
   uint8_t das39bApState;
   uint8_t das39bFusedLimitKph;
   uint8_t das399ApState;
   uint8_t das399FusedLimitKph;
+  uint8_t das399PartyApState;
+  uint8_t das399PartyFusedLimitKph;
 
   uint8_t cruiseState;
   uint8_t autoparkState;
@@ -233,8 +236,10 @@ struct SpeedOrchWheelStatePure {
   int8_t wheelDir;        // last physical scroll direction (+1 up / -1 down) for UP<->DOWN resume
   uint32_t wheelMs;
   bool resumeWaitIdle;
+  bool seenIdleInCruise;
   bool resumeGuardActive;
   uint32_t resumeGuardStartMs;
+  uint8_t txBusyStreak;
   uint8_t gateReason;
   int8_t lastSentStep;
   uint32_t lastSentMs;
@@ -291,6 +296,7 @@ static inline void speedOrchResumePure(SpeedOrchWheelStatePure &w, uint32_t nowM
   w.observedHalf = 0u;
   w.sinceMs = 0u;
   w.wheelDir = 0;
+  w.txBusyStreak = 0u;
   if (!keepWaitIdle) w.resumeWaitIdle = false;
   w.resumeGuardActive = armGuard;
   w.resumeGuardStartMs = nowMs;
@@ -322,6 +328,8 @@ static inline void speedOrchRuntimeInvalidatePure(SpeedOrchRuntimePure &rt) {
   rt.wheel.target = 0u;
   rt.wheel.sinceMs = 0u;
   rt.wheel.idleValid = false;
+  rt.wheel.seenIdleInCruise = false;
+  rt.wheel.txBusyStreak = 0u;
 }
 
 static inline bool speedOrchIsAutoparkAccStatePure(uint8_t accState) {
@@ -337,25 +345,47 @@ static inline bool speedOrchStockParkingPure(const SpeedOrchSignalsPure &s) {
   return s.summonActive || s.autoparkActive;
 }
 
-static inline bool speedOrchActiveDasPure(const SpeedOrchSignalsPure &s, uint32_t nowMs,
-                                          uint8_t &apStateOut, uint8_t &limitKphOut,
-                                          bool &from39bOut) {
+enum SpeedOrchDasSourcePure : uint8_t {
+  SPEED_ORCH_DAS_NONE = 0,
+  SPEED_ORCH_DAS_PARTY_39B = 1,
+  SPEED_ORCH_DAS_CHASSIS_399 = 2,
+  SPEED_ORCH_DAS_PARTY_399 = 3
+};
+
+static inline bool speedOrchActiveDasSourcePure(const SpeedOrchSignalsPure &s, uint32_t nowMs,
+                                                uint8_t &apStateOut, uint8_t &limitKphOut,
+                                                uint8_t &sourceOut) {
   if (speedOrchSlotFreshPure(s.das39b, nowMs, SPEED_ORCH_DAS_FRESH_MS)) {
     apStateOut = s.das39bApState;
     limitKphOut = s.das39bFusedLimitKph;
-    from39bOut = true;
+    sourceOut = SPEED_ORCH_DAS_PARTY_39B;
     return true;
   }
   if (speedOrchSlotFreshPure(s.das399, nowMs, SPEED_ORCH_DAS_FRESH_MS)) {
     apStateOut = s.das399ApState;
     limitKphOut = s.das399FusedLimitKph;
-    from39bOut = false;
+    sourceOut = SPEED_ORCH_DAS_CHASSIS_399;
+    return true;
+  }
+  if (speedOrchSlotFreshPure(s.das399Party, nowMs, SPEED_ORCH_DAS_FRESH_MS)) {
+    apStateOut = s.das399PartyApState;
+    limitKphOut = s.das399PartyFusedLimitKph;
+    sourceOut = SPEED_ORCH_DAS_PARTY_399;
     return true;
   }
   apStateOut = 0xFFu;
   limitKphOut = 0u;
-  from39bOut = false;
+  sourceOut = SPEED_ORCH_DAS_NONE;
   return false;
+}
+
+static inline bool speedOrchActiveDasPure(const SpeedOrchSignalsPure &s, uint32_t nowMs,
+                                          uint8_t &apStateOut, uint8_t &limitKphOut,
+                                          bool &from39bOut) {
+  uint8_t src = SPEED_ORCH_DAS_NONE;
+  const bool ok = speedOrchActiveDasSourcePure(s, nowMs, apStateOut, limitKphOut, src);
+  from39bOut = (src == SPEED_ORCH_DAS_PARTY_39B);
+  return ok;
 }
 
 static inline uint8_t speedOrchCurrentLimitKphPure(const SpeedOrchSignalsPure &s, uint32_t nowMs) {
@@ -395,6 +425,18 @@ static inline void speedOrchObservePartyFramePure(SpeedOrchRuntimePure &rt, uint
       }
       break;
     }
+    case 0x399u: {
+      // 8-byte checksum-validated Party 0x399 fallback (e.g., Model YL; 3-byte 3/Y frames rejected by dlc != 8).
+      const uint8_t cnt = (uint8_t)(data[6] >> 4);
+      if (speedOrchSlotAcceptPure(s.das399Party, id, data, dlc, 7u, cnt, 15u, true, nowMs)) {
+        s.das399PartyApState = (uint8_t)(data[0] & 0x0Fu);
+        const uint8_t rawLimit = (uint8_t)(data[1] & 0x1Fu);
+        s.das399PartyFusedLimitKph = (rawLimit == 0u || rawLimit >= 30u)
+                                         ? 0u
+                                         : (uint8_t)(rawLimit * 5u);
+      }
+      break;
+    }
     case 0x286u: {
       const uint8_t cnt = (uint8_t)(data[1] & 0x0Fu);
       if (speedOrchSlotAcceptPure(s.diState, id, data, dlc, 0u, cnt, 15u, true, nowMs)) {
@@ -415,6 +457,9 @@ static inline void speedOrchObservePartyFramePure(SpeedOrchRuntimePure &rt, uint
         s.cruiseEnabledPrev = speedOrchIsCruiseEnabledStatePure(cruise) && !speedOrchStockParkingPure(s);
         ++s.diSeq;
 
+        if (cruise != 2u) {
+          w.seenIdleInCruise = false;
+        }
         // Confirmed exit from cruise releases any pause or fault lock (preserve live idle template).
         if (cruise == 1u) {
           speedOrchResumePure(w, nowMs, true, false);
@@ -442,6 +487,7 @@ static inline void speedOrchObservePartyFramePure(SpeedOrchRuntimePure &rt, uint
                    s.digitalSpeedHalf != w.observedHalf) {
           if (speedOrchResumeGuardActivePure(w, nowMs)) {
             w.observedHalf = s.digitalSpeedHalf;
+            w.sinceMs = nowMs;
           } else {
             w.resumeGuardActive = false;
             // Unexpected cruise speed change while actively tracking: pause this limit zone.
@@ -509,7 +555,7 @@ static inline void speedOrchObservePartyFramePure(SpeedOrchRuntimePure &rt, uint
 // Handles 0x3C2 MUX 1 (idle template & physical override) and 0x399 fallback.
 static inline void speedOrchObserveChassisFramePure(SpeedOrchRuntimePure &rt, uint16_t id,
                                                     uint8_t dlc, const uint8_t *data,
-                                                    uint32_t nowMs) {
+                                                    uint32_t nowMs, bool enabled = true) {
   if (!data || dlc != 8u) return;
   auto &s = rt.sig;
   auto &w = rt.wheel;
@@ -518,6 +564,8 @@ static inline void speedOrchObserveChassisFramePure(SpeedOrchRuntimePure &rt, ui
     ++w.rx3c2Count;
     const uint8_t rawTick = (uint8_t)(data[3] & 0x3Fu);
     const uint8_t swBits = (uint8_t)(data[1] & 0x3Fu);
+    const bool cruiseActive = speedOrchSlotFreshPure(s.diState, nowMs, SPEED_ORCH_DI_STATE_FRESH_MS) &&
+                              s.cruiseState == 2u;
     if (rawTick == 0u && swBits == 0x15u) {
       w.resumeWaitIdle = false;
       if (data[0] != 0x29u || data[1] != 0x55u || data[2] != 0u ||
@@ -529,9 +577,11 @@ static inline void speedOrchObserveChassisFramePure(SpeedOrchRuntimePure &rt, ui
         memcpy(w.idle, data, 8u);
         w.idleValid = true;
         w.idleMs = nowMs;
+        if (cruiseActive) w.seenIdleInCruise = true;
       }
     } else if (rawTick != 0u) {
       w.idleValid = false;
+      if (!enabled || s.cruiseState != 2u || !w.seenIdleInCruise) return;
       if (w.resumeWaitIdle) return; // trailing frames of the UP<->DOWN resume gesture
       const int8_t dir = (rawTick & 0x20u) ? -1 : 1;
       if (w.wheelDir != 0 && dir != w.wheelDir &&
@@ -549,8 +599,10 @@ static inline void speedOrchObserveChassisFramePure(SpeedOrchRuntimePure &rt, ui
         speedOrchSetDriverPausePure(rt, SPEED_ORCH_BLOCK_MANUAL_WHEEL, nowMs);
       }
     } else {
-      // Right wheel tilt or press (swBits != 0x15): pause current limit zone.
+      // Right wheel tilt or press (swBits != 0x15): pause current limit zone only after
+      // idle has been observed in cruise (so engaging FSD via wheel press does not self-pause).
       w.idleValid = false;
+      if (!enabled || s.cruiseState != 2u || !w.seenIdleInCruise) return;
       w.wheelDir = 0;
       w.resumeGuardActive = false;
       speedOrchSetDriverPausePure(rt, SPEED_ORCH_BLOCK_MANUAL_WHEEL, nowMs);
@@ -596,10 +648,14 @@ static inline bool speedOrchStepPure(SpeedOrchRuntimePure &rt, const SpeedOrchCo
 
   // Smart resume: a driver pause (manual wheel / override) applies only to the speed-limit
   // zone where the driver intervened and clears automatically when the fused limit changes.
+  // If paused while fusedLimit was 0, adopt the first known limit so the next change resumes.
   if (w.blocked && speedOrchIsDriverPausePure(w.blockReason) &&
-      dasFresh && fusedLimit != 0u && w.pausedLimitKph != 0u &&
-      fusedLimit != w.pausedLimitKph) {
-    speedOrchResumePure(w, nowMs, false, false);
+      dasFresh && fusedLimit != 0u) {
+    if (w.pausedLimitKph == 0u) {
+      w.pausedLimitKph = fusedLimit;
+    } else if (fusedLimit != w.pausedLimitKph) {
+      speedOrchResumePure(w, nowMs, true, false);
+    }
   }
 
 #define SPEED_ORCH_GATE(reason) do { w.target = 0u; w.gateReason = (reason); return false; } while (0)
@@ -650,6 +706,10 @@ static inline bool speedOrchStepPure(SpeedOrchRuntimePure &rt, const SpeedOrchCo
     w.target = targetKph;
     w.observedHalf = speed;
     w.sinceMs = nowMs;
+    // Absorb the car's own set-speed transition following a limit/target change without
+    // latching DRIVER_OVERRIDE; physical 0x3C2 input still clears the guard immediately.
+    w.resumeGuardActive = true;
+    w.resumeGuardStartMs = nowMs;
     w.gateReason = SPEED_ORCH_GATE_STABILIZING;
     return false;
   }
@@ -689,13 +749,29 @@ static inline bool speedOrchStepPure(SpeedOrchRuntimePure &rt, const SpeedOrchCo
 
 static inline void speedOrchRecordTxOkPure(SpeedOrchRuntimePure &rt) {
   ++rt.wheel.txOk;
+  rt.wheel.txBusyStreak = 0u;
 }
 
-// Called only when twai_transmit() itself fails after speedOrchStepPure() returned true.
+// Transient TWAI queue full (ESP_ERR_TIMEOUT): frame was not queued. Clear pending and
+// retry after the normal step interval; hard-lock TX_FAILED after 3 consecutive timeouts.
+static inline void speedOrchRollbackTxBusyPure(SpeedOrchRuntimePure &rt, uint32_t nowMs) {
+  auto &w = rt.wheel;
+  ++w.txFail;
+  w.pending = 0;
+  w.sinceMs = nowMs;
+  if (++w.txBusyStreak >= 3u) {
+    w.blocked = true;
+    w.blockReason = SPEED_ORCH_BLOCK_TX_FAILED;
+    w.pausedLimitKph = 0u;
+  }
+}
+
+// Called when twai_transmit() fails with a real error after speedOrchStepPure() returned true.
 static inline void speedOrchRollbackTxFailPure(SpeedOrchRuntimePure &rt) {
   auto &w = rt.wheel;
   ++w.txFail;
   w.pending = 0;
+  w.txBusyStreak = 0u;
   w.blocked = true;
   w.blockReason = SPEED_ORCH_BLOCK_TX_FAILED;
   w.pausedLimitKph = 0u;

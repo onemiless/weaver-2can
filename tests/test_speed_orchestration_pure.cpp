@@ -101,9 +101,24 @@ struct FrameGen {
     speedOrchObserveChassisFramePure(rt, 0x3C2u, 8u, idle, nowMs);
   }
 
-  void feedScroll3c2(SpeedOrchRuntimePure &rt, uint32_t nowMs, int8_t tick) {
+  void feedScroll3c2(SpeedOrchRuntimePure &rt, uint32_t nowMs, int8_t tick, bool enabled = true) {
     uint8_t f[8] = {0x29u, 0x55u, 0u, (uint8_t)((uint8_t)tick & 0x3Fu), 0u, 0u, 0u, 0x80u};
-    speedOrchObserveChassisFramePure(rt, 0x3C2u, 8u, f, nowMs);
+    speedOrchObserveChassisFramePure(rt, 0x3C2u, 8u, f, nowMs, enabled);
+  }
+
+  void feedPress3c2(SpeedOrchRuntimePure &rt, uint32_t nowMs, bool enabled = true) {
+    // Right scroll wheel press (swBits != 0x15, rawTick == 0)
+    uint8_t f[8] = {0x29u, 0x65u, 0u, 0u, 0u, 0u, 0u, 0x80u};
+    speedOrchObserveChassisFramePure(rt, 0x3C2u, 8u, f, nowMs, enabled);
+  }
+
+  void feedParty399(SpeedOrchRuntimePure &rt, uint32_t nowMs, uint8_t apState, uint8_t limitKph) {
+    uint8_t d[8] = {};
+    d[0] = (uint8_t)(apState & 0x0Fu);
+    d[1] = (uint8_t)((limitKph / 5u) & 0x1Fu);
+    d[6] = (uint8_t)((c399++ & 0x0Fu) << 4);
+    d[7] = calcChecksum(0x399u, d, 7u);
+    speedOrchObservePartyFramePure(rt, 0x399u, 8u, d, nowMs);
   }
 };
 
@@ -455,12 +470,157 @@ static void testPracticalSafetyGatesAndMcpDropTolerance() {
   assert(out[1] == 0x59u);
 }
 
+static void testOpusReviewFixes() {
+  SpeedOrchConfigPure cfg;
+  speedOrchConfigInitPure(cfg);
+  cfg.enabled = true;
+  cfg.offsets[11] = 5;  // 60 -> 65
+  cfg.offsets[15] = 10; // 80 -> 90
+
+  // 1) Car's own set-speed change after limit transition (60 -> 80) must NOT latch DRIVER_OVERRIDE
+  {
+    SpeedOrchRuntimePure rt = {};
+    FrameGen gen;
+    uint8_t out[8] = {};
+    gen.feedAllHealthy(rt, 100u, 6u, 60u, 2u, 130u); // at target 65
+    gen.feedIdle3c2(rt, 100u);
+    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
+    // Fused limit changes 60 -> 80 (target becomes 90)
+    gen.feedAllHealthy(rt, 600u, 6u, 80u, 2u, 130u);
+    gen.feedIdle3c2(rt, 600u);
+    assert(!speedOrchStepPure(rt, cfg, true, 600u, out));
+    assert(rt.wheel.target == 90u);
+    // 300 ms later, car's FSD itself updates cruise set speed 65 -> 80 on 0x286
+    gen.feedAllHealthy(rt, 900u, 6u, 80u, 2u, 160u);
+    gen.feedIdle3c2(rt, 900u);
+    assert(!rt.wheel.blocked);
+    // Stabilization was reset to 900 ms, so at 1300 ms still stabilizing, at 1400 ms fires +5 toward 90
+    gen.feedAllHealthy(rt, 1300u, 6u, 80u, 2u, 160u);
+    assert(!speedOrchStepPure(rt, cfg, true, 1300u, out));
+    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_STABILIZING);
+    gen.feedAllHealthy(rt, 1400u, 6u, 80u, 2u, 160u);
+    gen.feedIdle3c2(rt, 1400u);
+    assert(speedOrchStepPure(rt, cfg, true, 1400u, out));
+    assert(out[1] == 0x59u);
+  }
+
+  // 2) Right-wheel press engaging FSD (trailing press frame after cruise==2 before idle) must NOT pause
+  {
+    SpeedOrchRuntimePure rt = {};
+    FrameGen gen;
+    uint8_t out[8] = {};
+    gen.feedAllHealthy(rt, 100u, 6u, 60u, 1u, 120u); // cruise off
+    gen.feedPress3c2(rt, 120u, true);                // driver presses wheel to engage
+    gen.feedAllHealthy(rt, 150u, 6u, 60u, 2u, 120u); // cruise engages
+    gen.feedPress3c2(rt, 180u, true);                // trailing pressed frame before release
+    assert(!rt.wheel.blocked);
+    gen.feedIdle3c2(rt, 220u);                       // wheel released -> idle seen in cruise
+    assert(rt.wheel.seenIdleInCruise);
+    assert(!speedOrchStepPure(rt, cfg, true, 220u, out));
+    gen.feedAllHealthy(rt, 720u, 6u, 60u, 2u, 120u);
+    gen.feedIdle3c2(rt, 720u);
+    assert(speedOrchStepPure(rt, cfg, true, 720u, out));
+    assert(out[1] == 0x59u);
+    // Once idle has been seen in cruise, a subsequent wheel press DOES pause
+    gen.feedPress3c2(rt, 800u, true);
+    assert(rt.wheel.blocked);
+    assert(rt.wheel.blockReason == SPEED_ORCH_BLOCK_MANUAL_WHEEL);
+  }
+
+  // 3) Wheel input while disabled must NOT latch a pause before enabling
+  {
+    SpeedOrchRuntimePure rt = {};
+    FrameGen gen;
+    uint8_t out[8] = {};
+    gen.feedAllHealthy(rt, 100u, 6u, 60u, 2u, 120u, true, 4u, 0u, false, false, false, 0u, false, false);
+    gen.feedIdle3c2(rt, 100u);
+    gen.feedScroll3c2(rt, 150u, 1, false);
+    assert(!rt.wheel.blocked);
+    gen.feedIdle3c2(rt, 200u);
+    // Now user enables speed orchestration -> should work immediately without BLOCKED
+    assert(!speedOrchStepPure(rt, cfg, true, 200u, out));
+    assert(rt.wheel.gateReason == SPEED_ORCH_GATE_STABILIZING);
+    gen.feedAllHealthy(rt, 700u, 6u, 60u, 2u, 120u);
+    gen.feedIdle3c2(rt, 700u);
+    assert(speedOrchStepPure(rt, cfg, true, 700u, out));
+    assert(out[1] == 0x59u);
+  }
+
+  // 4) Party 0x399/8 fallback (e.g. Model YL) works when 0x39B and Chassis 0x399 are absent
+  {
+    SpeedOrchRuntimePure rt = {};
+    FrameGen gen;
+    uint8_t out[8] = {};
+    auto feedWithParty399 = [&](uint32_t t) {
+      gen.feedAllHealthy(rt, t, 6u, 60u, 2u, 120u, true, 4u, 0u, false, false, false, 0u, true);
+      rt.sig.das399 = SpeedOrchRxSlotPure{}; // remove chassis 0x399
+      gen.feedParty399(rt, t, 6u, 60u);
+      gen.feedIdle3c2(rt, t);
+    };
+    feedWithParty399(100u);
+    uint8_t ap = 0, lim = 0, src = 0;
+    assert(speedOrchActiveDasSourcePure(rt.sig, 100u, ap, lim, src));
+    assert(src == SPEED_ORCH_DAS_PARTY_399 && ap == 6u && lim == 60u);
+    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
+    feedWithParty399(600u);
+    assert(speedOrchStepPure(rt, cfg, true, 600u, out));
+    assert(out[1] == 0x59u);
+  }
+
+  // 5) Pause taken while fused limit is 0 adopts first known limit, then resumes on next change
+  {
+    SpeedOrchRuntimePure rt = {};
+    FrameGen gen;
+    uint8_t out[8] = {};
+    gen.feedAllHealthy(rt, 100u, 6u, 0u, 2u, 120u);
+    gen.feedIdle3c2(rt, 100u);
+    gen.feedScroll3c2(rt, 150u, 1, true);
+    assert(rt.wheel.blocked && rt.wheel.pausedLimitKph == 0u);
+    // First known limit (60) is adopted as paused zone -> stays paused
+    gen.feedAllHealthy(rt, 200u, 6u, 60u, 2u, 120u);
+    gen.feedIdle3c2(rt, 200u);
+    assert(!speedOrchStepPure(rt, cfg, true, 200u, out));
+    assert(rt.wheel.blocked && rt.wheel.pausedLimitKph == 60u);
+    // Next limit change (60 -> 80) auto-resumes!
+    gen.feedAllHealthy(rt, 300u, 6u, 80u, 2u, 120u);
+    gen.feedIdle3c2(rt, 300u);
+    assert(!speedOrchStepPure(rt, cfg, true, 300u, out));
+    assert(!rt.wheel.blocked && rt.wheel.target == 90u);
+  }
+
+  // 6) Transient TWAI queue full (rollbackTxBusy) retries after 500 ms and hard-locks only on 3rd streak
+  {
+    SpeedOrchRuntimePure rt = {};
+    FrameGen gen;
+    uint8_t out[8] = {};
+    gen.feedAllHealthy(rt, 100u, 6u, 60u, 2u, 120u);
+    gen.feedIdle3c2(rt, 100u);
+    assert(!speedOrchStepPure(rt, cfg, true, 100u, out));
+    // Attempt 1 & 2 busy -> not blocked, retries after 500 ms
+    const uint32_t retryTimes[2] = {600u, 1100u};
+    for (uint32_t t : retryTimes) {
+      gen.feedAllHealthy(rt, t, 6u, 60u, 2u, 120u);
+      gen.feedIdle3c2(rt, t);
+      assert(speedOrchStepPure(rt, cfg, true, t, out));
+      speedOrchRollbackTxBusyPure(rt, t);
+      assert(!rt.wheel.blocked && rt.wheel.pending == 0);
+    }
+    // Attempt 3 busy -> hard-locks TX_FAILED
+    gen.feedAllHealthy(rt, 1600u, 6u, 60u, 2u, 120u);
+    gen.feedIdle3c2(rt, 1600u);
+    assert(speedOrchStepPure(rt, cfg, true, 1600u, out));
+    speedOrchRollbackTxBusyPure(rt, 1600u);
+    assert(rt.wheel.blocked && rt.wheel.blockReason == SPEED_ORCH_BLOCK_TX_FAILED);
+  }
+}
+
 int main() {
   testConfigValidation();
   testTiltAndScrollConvergenceBothDirections();
   testDevSpUpDownResumeAndLimitChangeResume();
   testRecoveryWithPendingAndTxRollbackAndDisabledOverride();
   testPracticalSafetyGatesAndMcpDropTolerance();
+  testOpusReviewFixes();
   puts("test_speed_orchestration_pure: OK");
   return 0;
 }
