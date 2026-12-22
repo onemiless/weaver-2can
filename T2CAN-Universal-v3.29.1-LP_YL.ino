@@ -42,7 +42,7 @@
 #include "text_format_arduino.h"
 #include "json_writer_arduino.h"
 
-#define FW_VERSION "v3.30.2-BLE331Z-C3-M2"
+#define FW_VERSION "v3.30.2-BLE331Z-C3-M2-S51"
 
 #include "t2can_core_state.h"
 #include "t2can_forward.h"
