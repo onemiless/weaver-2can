@@ -162,6 +162,7 @@ static void recordTwaiBusOffSnapshot(const twai_status_info_t &st, uint32_t now)
 static void canTwaiResetErrorAlertWindow() {
   portENTER_CRITICAL(&canRecoveryMux);
   canTwaiErrorAlertWindow = {};
+  mux1BackoffUntilUs = 0;
   portEXIT_CRITICAL(&canRecoveryMux);
 }
 
@@ -171,7 +172,7 @@ static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
   portENTER_CRITICAL(&canRecoveryMux);
   canTwaiErrorAlertWindow.seenMask |= errorMask;
   if (errorMask & (TWAI_ALERT_ERR_PASS | TWAI_ALERT_BUS_ERROR))
-    canTwaiErrorAlertWindow.mux1BackoffUntilUs = esp_timer_get_time() + MUX1_BACKOFF_US;
+    mux1BackoffUntilUs = esp_timer_get_time() + MUX1_BACKOFF_US;
   if (errorMask & TWAI_ALERT_TX_FAILED)
     canTwaiErrorAlertWindow.lastTxFailedMs = now;
   if (errorMask & TWAI_ALERT_ERR_PASS)

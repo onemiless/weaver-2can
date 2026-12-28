@@ -50,7 +50,7 @@ static bool autopilotControlTransportReady() {
 }
 static bool autopilotControlAdmissionOpen() {
   portENTER_CRITICAL(&canRecoveryMux);
-  const int64_t backoffUntilUs = canTwaiErrorAlertWindow.mux1BackoffUntilUs;
+  const int64_t backoffUntilUs = mux1BackoffUntilUs;
   portEXIT_CRITICAL(&canRecoveryMux);
   return esp_timer_get_time() >= backoffUntilUs && twaiNonSummonAdmissionOpen();
 }

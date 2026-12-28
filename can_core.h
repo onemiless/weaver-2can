@@ -625,7 +625,6 @@ struct CanTwaiErrorAlertWindow {
   uint32_t lastTxFailedMs;
   uint32_t lastErrPassMs;
   uint32_t lastBusErrorMs;
-  int64_t mux1BackoffUntilUs;
 };
 
 struct CanTwaiBusOffAlertEvidence {
@@ -711,6 +710,8 @@ static volatile uint32_t canBMaxRxGapMs = 0;
 static CanTwaiRecoverySnapshot canTwaiLastBusOffSnapshot = {};
 static CanTwaiErrorAlertWindow canTwaiErrorAlertWindow = {};
 static CanTwaiBusOffAlertEvidence canTwaiBusOffAlertEvidence = {};
+// Live TX state under canRecoveryMux survives diagnostic resets.
+static int64_t mux1BackoffUntilUs = 0;
 
 static bool mcpSpiStarted = false;
 static bool recoveryEverBothActive = false;

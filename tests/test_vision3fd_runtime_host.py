@@ -73,7 +73,7 @@ uint32_t visionControlTxOk=0,visionControlTxFail=0;
 uint32_t visionControlGeneration=1;
 '''
 code+=core[core.index('struct CanTwaiErrorAlertWindow'):core.index('static portMUX_TYPE canRecoveryMux')]
-code+='CanTwaiErrorAlertWindow canTwaiErrorAlertWindow{}; CanTwaiBusOffAlertEvidence canTwaiBusOffAlertEvidence{};\n'
+code+=core[core.index('static CanTwaiErrorAlertWindow canTwaiErrorAlertWindow'):core.index('static bool mcpSpiStarted')]
 code+=runtime[runtime.index('static void canTwaiResetErrorAlertWindow'):runtime.index('static void canBTraceFreezeBusOff')]
 for name in ('visionControlSupported','visionControlBusSupported','visionControlBusSnapshot','visionControlRequestDisabled','visionControlGateOpen','visionControlApplyFinal','visionControlRecordTx','visionControlCacheStock'):
  if re.search(r'^static\s+[^;{}]*?\b'+name+r'\(',logic,re.M): code+=function(name)
@@ -122,14 +122,17 @@ int main(){
   dmsOn=true;assert(dmsTransmit(dmsStock));assert(!sends&&!traces&&!held);
   dmsOn=false;fakeNow+=999;visionControlObserveStock(stock,1,false);assert(!sends);
   canTwaiObserveErrorAlerts(alert,false,millis());
-  fakeNow+=999;dmsOn=true;assert(dmsTransmit(dmsStock));assert(!sends);
+  fakeNow+=500;
+  canTwaiErrorAlertWindow = {}; // resetRuntimeStats clears diagnostics mid-backoff.
+  fakeNow+=499;dmsOn=true;assert(dmsTransmit(dmsStock));assert(!sends);
   canTwaiObserveErrorAlerts(TWAI_ALERT_TX_FAILED,false,millis());
   ++fakeNow;assert(dmsTransmit(dmsStock));assert(sends==1&&dmsTxOk==1);
   dmsOn=false;visionControlObserveStock(stock,1,false);assert(sends==2);
   canTwaiObserveErrorAlerts(alert,false,millis());
   visionControlBus=1;visionControlObserveBody(body,1);assert(sendsA==1);
-  canTwaiResetErrorAlertWindow();
-  visionControlBus=0;visionControlObserveStock(stock,1,false);assert(sends==3);
+  visionControlBus=0;visionControlObserveStock(stock,1,false);assert(sends==2);
+  canTwaiResetErrorAlertWindow(); // TWAI restart/reinit ends the pause immediately.
+  visionControlObserveStock(stock,1,false);assert(sends==3);
  }
  // All profile/topology combinations, both selectable routes, and every AP state.
  for(uint8_t profile=1;profile<=5;++profile)for(uint8_t topology=1;topology<=3;++topology)
