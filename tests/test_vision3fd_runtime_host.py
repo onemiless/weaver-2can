@@ -25,7 +25,7 @@ bool dmsOn=false;
 #include "runtime_gate_pure.h"
 using esp_err_t=int;
 [[maybe_unused]] constexpr int ESP_FAIL=7;
-constexpr int ESP_OK=0,ESP_ERR_INVALID_ARG=1,ESP_ERR_INVALID_STATE=2,pdTRUE=1;
+constexpr int ESP_OK=0,ESP_ERR_INVALID_ARG=1,ESP_ERR_INVALID_STATE=2,ESP_ERR_TIMEOUT=3,pdTRUE=1;
 #define pdMS_TO_TICKS(x) (x)
 constexpr uint32_t TWAI_MSG_FLAG_SS=4, TWAI_ALERT_TX_FAILED=1, TWAI_ALERT_ERR_PASS=2, TWAI_ALERT_BUS_ERROR=4;
 int canRecoveryMux=0;
@@ -156,15 +156,16 @@ int main(){
  can_frame body;
  // Only passive/bus errors pause both CAN-B clone paths. A later error restarts the full window.
  for(auto alert:{TWAI_ALERT_ERR_PASS,TWAI_ALERT_BUS_ERROR}){
+  const unsigned pauseMs=alert==TWAI_ALERT_BUS_ERROR?250:1000;
   reset(UINT32_MAX-500);
   visionControlCacheStock(0,stock.data,1,millis());
   canTwaiObserveErrorAlerts(alert,false,millis());
   dmsOn=true;assert(dmsTransmit(dmsStock));assert(!sends&&!canBTxTraceSeq&&!held);
-  dmsOn=false;fakeNow+=999;visionControlObserveStock(stock,1,false);assert(!sends);
+  dmsOn=false;fakeNow+=pauseMs-1;visionControlObserveStock(stock,1,false);assert(!sends);
   canTwaiObserveErrorAlerts(alert,false,millis());
-  fakeNow+=500;
+  fakeNow+=100;
   canTwaiErrorAlertWindow = {}; // resetRuntimeStats clears diagnostics mid-backoff.
-  fakeNow+=499;dmsOn=true;assert(dmsTransmit(dmsStock));assert(!sends);
+  fakeNow+=pauseMs-101;dmsOn=true;assert(dmsTransmit(dmsStock));assert(!sends);
   canTwaiObserveErrorAlerts(TWAI_ALERT_TX_FAILED,false,millis());
   ++fakeNow;assert(dmsTransmit(dmsStock));assert(sends==1&&dmsTxOk==1);
   dmsOn=false;visionControlObserveStock(stock,1,false);assert(sends==2);
@@ -172,27 +173,32 @@ int main(){
   visionControlBus=1;visionControlObserveBody(body,1);assert(sendsA==1);
   visionControlBus=0;visionControlObserveStock(stock,1,false);assert(sends==2);
   canTwaiResetErrorAlertWindow(); // Restart cannot shorten the live pause.
-  fakeNow+=999;visionControlObserveStock(stock,1,false);assert(sends==2);
+  fakeNow+=pauseMs-1;visionControlObserveStock(stock,1,false);assert(sends==2);
   ++fakeNow;
   visionControlObserveStock(stock,1,false);assert(sends==3);
  }
- // Clean arbitration loss resends the newest clone, single-shot, at most three times.
+ // A stray bus error cannot shorten an active error-passive pause.
+ reset();alert(TWAI_ALERT_ERR_PASS);fakeNow+=100;alert(TWAI_ALERT_BUS_ERROR);
+ fakeNow+=899;assert(!autopilotControlAdmissionOpen());
+ ++fakeNow;assert(autopilotControlAdmissionOpen());
+ // Resend the newest clone, single-shot, at most six times even with pending RX.
  for(bool dms:{false,true}){
   auto arm=[&](uint32_t now=100,bool queued=false){reset(now);
-   status.msgs_to_tx=queued;status.tx_failed_count=status.arb_lost_count=UINT32_MAX;
+   status.msgs_to_tx=queued;status.tx_failed_count=UINT32_MAX-9;status.arb_lost_count=UINT32_MAX;
    dmsOn=dms;visionControlCacheStock(0,dmsStock.data,1,millis());
    if(dms)assert(dmsTransmit(dmsStock));else visionControlObserveStock(dmsStock,1,false);
    assert(sends==1);};
-  arm();const auto first=sent;
-  for(int i=0;i<5;++i){lose();mux1RetryService();assert(sends==1+(i<3?i:3)); // Not in the failing tick.
-   ++fakeNow;lose();mux1RetryService();assert(sends==1+(i<3?i:3)); // A repeated alert neither sends nor restarts the wait.
-   ++fakeNow;mux1RetryService();mux1RetryService();assert(sends==1+(i<3?i+1:3)&&canBTxTraceSeq==unsigned(sends)&&!held);
+  arm();const auto first=sent;status.msgs_to_rx=12;
+  for(int i=1;i<=6;++i){lose();mux1RetryService();assert(sends==i); // Not in the failing tick.
+   subMsUs=999;lose();mux1RetryService();assert(sends==i); // A repeated alert neither sends nor restarts the wait.
+   ++fakeNow;subMsUs=0;mux1RetryService();mux1RetryService();assert(sends==i+1&&canBTxTraceSeq==unsigned(sends)&&!held);
    assert(!memcmp(sent.data,first.data,8)&&sent.flags==TWAI_MSG_FLAG_SS);}
-  assert(visionControlTxOk==4&&!visionControlTxFail&&dmsTxOk==(dms?4u:0u)&&!dmsTxFail);
-  // Crossing two millisecond ticks can take less than 2000 us, including millis() rollover.
-  arm(UINT32_MAX);subMsUs=999;lose();fakeNow+=2;subMsUs=998;mux1RetryService();assert(sends==1);
+  lose();++fakeNow;mux1RetryService();assert(sends==7&&!mux1Retry.left);
+  assert(visionControlTxOk==7&&!visionControlTxFail&&dmsTxOk==(dms?7u:0u)&&!dmsTxFail);
+  // Crossing one millisecond tick can take less than 1000 us, including millis() rollover.
+  arm(UINT32_MAX);subMsUs=999;lose();++fakeNow;subMsUs=998;mux1RetryService();assert(sends==1);
   ++subMsUs;mux1RetryService();assert(sends==2);
-  arm(UINT32_MAX-10);lose();fakeNow+=51;mux1RetryService();assert(sends==1&&!mux1Retry.left);
+  arm(UINT32_MAX-10);lose();fakeNow+=81;mux1RetryService();assert(sends==1&&!mux1Retry.left);
   // An old alert cannot claim a later enqueue, even if both stock frames arrived in one drain.
   arm();status.msgs_to_tx=0;++status.tx_failed_count;++status.arb_lost_count;
   auto next=dmsStock;next.data[1]=0x57;visionControlCacheStock(0,next.data,1,millis());
@@ -203,27 +209,37 @@ int main(){
   for(auto id:{0x3C2,0x238,0x7FF}){
    arm();status.msgs_to_tx=0;auto other=stock;other.identifier=id;
    canBTraceRecordTx(&other,ESP_OK);++status.msgs_to_tx;lose();fakeNow+=2;mux1RetryService();
-   assert(sends==1&&!mux1Retry.left);
+   assert(sends==2&&sent.identifier==0x3FD);
   }
-  arm(100,true);lose();fakeNow+=2;mux1RetryService();assert(sends==1&&!mux1Retry.left);
+  // Initial enqueue can share the queue. Busy TX and barrier defer without spending budget.
+  arm(100,true);lose();++fakeNow;mux1RetryService();assert(sends==1&&mux1Retry.due&&mux1Retry.left==6&&!held);
+  status.msgs_to_tx=0;busy=true;mux1RetryService();assert(sends==1&&mux1Retry.due&&mux1Retry.left==6&&!held);
+  busy=false;mux1RetryService();assert(sends==2&&mux1Retry.left==5&&!held);
+  // A nonblocking enqueue can also time out after the queue check.
+  arm();lose();++fakeNow;result=ESP_ERR_TIMEOUT;mux1RetryService();assert(sends==2&&mux1Retry.left==5);
+  result=ESP_OK;mux1RetryService();assert(sends==2);++fakeNow;mux1RetryService();assert(sends==3);
   arm();status.msgs_to_tx=0;++status.tx_failed_count;alert(TWAI_ALERT_TX_FAILED);
-  fakeNow+=2;mux1RetryService();assert(sends==1&&!mux1Retry.left); // No arbitration loss.
+  ++fakeNow;mux1RetryService();assert(sends==2); // No arbitration loss.
+  arm();status.msgs_to_tx=0;status.tx_failed_count+=2;mux1RetryService();assert(mux1Retry.due);
+  ++fakeNow;mux1RetryService();assert(sends==2); // Polled failures without an alert.
+  arm();status.state=0;lose();++fakeNow;mux1RetryService();assert(sends==1&&!mux1Retry.left);
   arm();statusResult=ESP_FAIL;lose();fakeNow+=2;mux1RetryService();assert(sends==1&&!mux1Retry.left);
   arm();lose();canTwaiResetErrorAlertWindow();fakeNow+=2;mux1RetryService();assert(sends==1&&!mux1Retry.left);
-  arm();lose();fakeNow+=2;status.msgs_to_rx=1;mux1RetryService();assert(sends==1&&!held);
-  // No TX_FAILED means the clone (or its retry) reached the wire: nothing more is sent.
+  // An idle queue with no new failure ends the retry.
   arm();status.msgs_to_tx=0;mux1RetryService();assert(!mux1Retry.left);
-  for(int i=0;i<60;++i){++fakeNow;mux1RetryService();}assert(sends==1);
+  for(int i=0;i<81;++i){++fakeNow;mux1RetryService();}assert(sends==1);
   arm();lose();fakeNow+=2;mux1RetryService();assert(sends==2);
-  for(int i=0;i<60;++i){++fakeNow;mux1RetryService();}assert(sends==2);
+  status.msgs_to_tx=0;mux1RetryService();assert(!mux1Retry.left);
+  for(int i=0;i<81;++i){++fakeNow;mux1RetryService();}assert(sends==2);
   // Bus error, error-passive and bus-off cancel, with or before/after TX_FAILED.
-  for(uint32_t fault:{TWAI_ALERT_BUS_ERROR,TWAI_ALERT_ERR_PASS,TWAI_ALERT_BUS_OFF})for(int order=0;order<3;++order){
+  for(uint32_t fault:{TWAI_ALERT_BUS_ERROR,TWAI_ALERT_ERR_PASS,TWAI_ALERT_BUS_OFF,
+                      TWAI_ALERT_BUS_ERROR|TWAI_ALERT_ERR_PASS})for(int order=0;order<3;++order){
    arm();if(order==1)lose();
    alert(fault|(order==0?TWAI_ALERT_TX_FAILED:0u));
    if(order==2)lose();
    assert(!mux1Retry.left);fakeNow+=2;mux1RetryService();assert(sends==1);
    assert(!autopilotControlAdmissionOpen());canTwaiResetErrorAlertWindow();
-   fakeNow+=997;assert(!autopilotControlAdmissionOpen());
+   fakeNow+=(fault==TWAI_ALERT_BUS_ERROR?250:1000)-3;assert(!autopilotControlAdmissionOpen());
    ++fakeNow;assert(autopilotControlAdmissionOpen());mux1RetryService();assert(sends==1);
    arm();for(int i=0;i<2;++i){lose();fakeNow+=2;mux1RetryService();}
    lose();fakeNow+=2;faultDuringStatus=fault;mux1RetryService();
@@ -234,24 +250,24 @@ int main(){
    arm();lose();fakeNow+=2;
    if(reason==0)mux1CancelPendingLocked();if(reason==1)recover();if(reason==2)canTxAdministrativeHold=true;
    if(reason==3)twaiReady=false;if(reason==4)admission=false;if(reason==5)releaseAp();
-   if(reason==6)busy=true;if(reason==7)takeHook=apOffOn;if(reason==8)takeHook=recover;
+   if(reason==6)status.state=0;if(reason==7)takeHook=apOffOn;if(reason==8)takeHook=recover;
    mux1RetryService();assert(sends==1&&!held&&!mux1Retry.left);
-   canTxAdministrativeHold=busy=false;twaiReady=admission=true;dasAutopilotState4=3;
+   canTxAdministrativeHold=false;status.state=TWAI_STATE_RUNNING;twaiReady=admission=true;dasAutopilotState4=3;
    lose();fakeNow+=2;mux1RetryService();assert(sends==1);
   }
   arm();result=ESP_FAIL;lose();fakeNow+=2;mux1RetryService();assert(sends==2);
   assert(visionControlTxOk==1&&visionControlTxFail==1&&dmsTxOk==unsigned(dms)&&dmsTxFail==unsigned(dms));
   result=0;lose();fakeNow+=2;mux1RetryService();assert(sends==2);
-  // Age limit: 50 ms still sends, 51 ms does not.
-  arm();fakeNow+=48;lose();fakeNow+=2;mux1RetryService();assert(sends==2);
-  arm();lose();fakeNow+=50;takeHook=crossExpiry;mux1RetryService();assert(sends==1&&!held&&!mux1Retry.left);
-  arm();fakeNow+=49;lose();fakeNow+=2;mux1RetryService();assert(sends==1&&!mux1Retry.left);
+  // Age limit: 80 ms still sends, 81 ms does not.
+  arm();fakeNow+=79;lose();++fakeNow;mux1RetryService();assert(sends==2);
+  arm();lose();fakeNow+=80;takeHook=crossExpiry;mux1RetryService();assert(sends==1&&!held&&!mux1Retry.left);
+  arm();fakeNow+=80;lose();++fakeNow;mux1RetryService();assert(sends==1&&!mux1Retry.left);
   // A newer stock frame replaces the pending retry with its own data and a full budget.
   arm();lose();fakeNow+=2;mux1RetryService();lose();
   auto newer=dmsStock;newer.data[1]=0x5A;visionControlCacheStock(0,newer.data,1,millis());
   if(dms)assert(dmsTransmit(newer));else visionControlObserveStock(newer,1,false);
   assert(sends==3);fakeNow+=2;mux1RetryService();assert(sends==3);
-  for(int i=0;i<4;++i){lose();fakeNow+=2;mux1RetryService();}assert(sends==6&&sent.data[1]==0x5A);
+  for(int i=0;i<7;++i){lose();++fakeNow;mux1RetryService();}assert(sends==9&&sent.data[1]==0x5A);
   // A newer stock frame that produces no clone still drops the old retry.
   arm();lose();dmsOn=false;visionControlRequestDisabledState=false;
   visionControlObserveStock(newer,1,false);dmsOn=dms;visionControlRequestDisabledState=true;

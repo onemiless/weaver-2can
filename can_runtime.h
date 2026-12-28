@@ -169,12 +169,14 @@ static void canTwaiResetErrorAlertWindow() {
 
 static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
                                       uint32_t now) {
-  static constexpr int64_t MUX1_BACKOFF_US = 1000000;
+  const bool longBackoff = busOff || (errorMask & TWAI_ALERT_ERR_PASS);
+  const bool pause = longBackoff || (errorMask & TWAI_ALERT_BUS_ERROR);
   portENTER_CRITICAL(&canRecoveryMux);
   canTwaiErrorAlertWindow.seenMask |= errorMask;
-  const bool pause = busOff || (errorMask & (TWAI_ALERT_ERR_PASS | TWAI_ALERT_BUS_ERROR));
-  if (pause)
-    mux1BackoffUntilUs = esp_timer_get_time() + MUX1_BACKOFF_US;
+  if (pause) {
+    const int64_t untilUs = esp_timer_get_time() + (longBackoff ? 1000000 : 250000);
+    if (untilUs > mux1BackoffUntilUs) mux1BackoffUntilUs = untilUs;
+  }
   if (errorMask & TWAI_ALERT_TX_FAILED)
     canTwaiErrorAlertWindow.lastTxFailedMs = now;
   if (errorMask & TWAI_ALERT_ERR_PASS)
@@ -203,7 +205,7 @@ static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
   if (pause) {
     mux1Retry.left = 0;
   } else if (errorMask & TWAI_ALERT_TX_FAILED) {
-    mux1RetryCheckCompletion(true);
+    mux1RetryCheckCompletion();
   }
 }
 

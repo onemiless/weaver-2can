@@ -59,9 +59,9 @@ static esp_err_t autopilotControlTransmitLocked(const twai_message_t *msg, uint1
   return twai_transmit(msg, pdMS_TO_TICKS(waitMs));
 }
 
-static constexpr uint8_t MUX1_RETRY_MAX = 3;
-static constexpr int64_t MUX1_RETRY_SPACING_US = 2000;
-static constexpr uint32_t MUX1_RETRY_MAX_AGE_MS = 50;
+static constexpr uint8_t MUX1_RETRY_MAX = 6;
+static constexpr int64_t MUX1_RETRY_SPACING_US = 1000;
+static constexpr uint32_t MUX1_RETRY_MAX_AGE_MS = 80;
 static void canTwaiHandleAlerts();
 
 static void dmsRecordTx(esp_err_t err) {
@@ -70,23 +70,17 @@ static void dmsRecordTx(esp_err_t err) {
   portEXIT_CRITICAL(&dmsMux);
 }
 
-// TX_FAILED is controller-wide. Every CAN-B send advances the trace sequence.
-// Match only a lone failure since enqueue, with one arbitration loss.
-static void mux1RetryCheckCompletion(bool failedAlert) {
+// Alerts and polling share the controller-wide failure count since enqueue.
+static void mux1RetryCheckCompletion() {
   if (!mux1Retry.left || mux1Retry.due) return;
   twai_status_info_t st = {};
-  if (mux1Retry.traceSeq != __atomic_load_n(&canBTxTraceSeq, __ATOMIC_RELAXED) ||
-      twai_get_status_info(&st) != ESP_OK || st.state != TWAI_STATE_RUNNING) {
+  if (twai_get_status_info(&st) != ESP_OK || st.state != TWAI_STATE_RUNNING) {
     mux1Retry.left = 0;
-  } else if (st.tx_failed_count == mux1Retry.txFailedCount) {
-    // Ignore pre-enqueue alerts while pending. Idle without a failure means success.
-    if (!st.msgs_to_tx) mux1Retry.left = 0;
-  } else if (st.msgs_to_tx || st.tx_failed_count != mux1Retry.txFailedCount + 1u ||
-             st.arb_lost_count != mux1Retry.arbLostCount + 1u) {
-    mux1Retry.left = 0;
-  } else if (failedAlert) {
+  } else if (st.tx_failed_count > mux1Retry.txFailedCount) {
     mux1Retry.due = true;
     mux1Retry.failedUs = esp_timer_get_time();
+  } else if (!st.msgs_to_tx && st.tx_failed_count == mux1Retry.txFailedCount) {
+    mux1Retry.left = 0;
   }
 }
 
@@ -105,8 +99,8 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
   const uint32_t displayGeneration = retry ? mux1Retry.generation :
       __atomic_load_n(&mux1DisplayGeneration, __ATOMIC_ACQUIRE);
   if (!retry) mux1Retry.left = 0; // A newer stock frame replaces any pending retry.
-  if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE)
-    return ESP_ERR_INVALID_STATE;
+  if (!canTxBarrierMutex) return ESP_ERR_INVALID_STATE;
+  if (xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) return ESP_ERR_TIMEOUT;
   twai_message_t out = *msg;
   esp_err_t err = ESP_ERR_INVALID_STATE;
   if (!canTxAdministrativeHold && autopilotControlTransportReady() &&
@@ -120,29 +114,31 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
     const bool dmsChanged = dmsApplyFinal(out.data);
     if ((!retry || displayGenerationValid) && (!requireDms || dmsChanged) &&
         (!requireVisionChange || (displayGenerationValid && visionChanged))) {
-      // Only a lone enqueue can be matched to the controller's failure counters.
       twai_status_info_t st = {};
-      const bool idle = twai_get_status_info(&st) == ESP_OK &&
-          st.state == TWAI_STATE_RUNNING && st.msgs_to_tx == 0;
+      const bool running = twai_get_status_info(&st) == ESP_OK && st.state == TWAI_STATE_RUNNING;
       if (retry) {
         // A fault arriving during the final checks cancels even the last retry.
         canTwaiHandleAlerts();
-        if (!mux1Retry.left || !idle || st.msgs_to_rx ||
+        if (!mux1Retry.left || !running ||
             (uint32_t)((uint32_t)millis() - receivedMs) > MUX1_RETRY_MAX_AGE_MS) {
           xSemaphoreGive(canTxBarrierMutex);
           return ESP_ERR_INVALID_STATE;
         }
+        if (st.msgs_to_tx) {
+          xSemaphoreGive(canTxBarrierMutex);
+          return ESP_ERR_TIMEOUT;
+        }
         --mux1Retry.left;
       }
-      // Drop a colliding clone instead of retrying against the stock sender.
-      // mux1RetryService() resends it only after a clean arbitration loss.
+      // Only mux1RetryService() may retry a colliding clone.
       out.flags = TWAI_MSG_FLAG_SS;
       err = autopilotControlTransmitLocked(&out, 0);
       canBTraceRecordTx(&out, err);
 
       visionControlRecordTx(visionChanged, VISION_CONTROL_CHASSIS_PURE, err == ESP_OK);
       if (retry && dmsChanged) dmsRecordTx(err);
-      if (idle && err == ESP_OK)
+      if (retry && err == ESP_ERR_TIMEOUT) mux1Retry.failedUs = esp_timer_get_time();
+      if (running && err == ESP_OK)
         mux1Retry = {*msg, expectedEpoch, displayGeneration, receivedMs,
                      __atomic_load_n(&canBTxTraceSeq, __ATOMIC_RELAXED),
                      st.tx_failed_count, st.arb_lost_count, 0,
@@ -154,8 +150,7 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
 }
 
 // canTaskTwai only. The clone is rebuilt from the stock frame, so every TX gate
-// and overlay policy is evaluated again. Success needs no alert: without
-// another TX_FAILED the retry never becomes due and ages out.
+// and overlay policy is evaluated again.
 static void mux1RetryService() {
   if (!mux1Retry.left) return;
   const uint32_t now = (uint32_t)millis();
@@ -164,14 +159,14 @@ static void mux1RetryService() {
     return;
   }
   if (!mux1Retry.due) {
-    mux1RetryCheckCompletion(false);
+    mux1RetryCheckCompletion();
     return;
   }
   if (esp_timer_get_time() - mux1Retry.failedUs < MUX1_RETRY_SPACING_US) return;
-  if (mux1DisplayTransmit(&mux1Retry.stock, mux1Retry.epoch, CAN_TX_FRESH_VH,
-                          mux1Retry.requireVisionChange, mux1Retry.receivedMs,
-                          mux1Retry.requireDms, true) != ESP_OK)
-    mux1Retry.left = 0;
+  const esp_err_t err = mux1DisplayTransmit(&mux1Retry.stock, mux1Retry.epoch, CAN_TX_FRESH_VH,
+                                           mux1Retry.requireVisionChange, mux1Retry.receivedMs,
+                                           mux1Retry.requireDms, true);
+  if (err != ESP_OK && err != ESP_ERR_TIMEOUT) mux1Retry.left = 0;
 }
 
 // canTxBarrierMutex is held by the caller.
