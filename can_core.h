@@ -712,6 +712,20 @@ static CanTwaiErrorAlertWindow canTwaiErrorAlertWindow = {};
 static CanTwaiBusOffAlertEvidence canTwaiBusOffAlertEvidence = {};
 // Live TX state under canRecoveryMux survives diagnostic resets.
 static int64_t mux1BackoffUntilUs = 0;
+// Owned by canTaskTwai. Other tasks cancel it through the TX epoch and
+// mux1DisplayGeneration, which every retry rechecks.
+struct Mux1Retry {
+  twai_message_t stock;
+  uint32_t epoch;
+  uint32_t generation;
+  uint32_t receivedMs;
+  uint32_t failedMs;
+  uint8_t left;
+  bool due;
+  bool requireVisionChange;
+  bool requireDms;
+};
+static Mux1Retry mux1Retry = {};
 
 static bool mcpSpiStarted = false;
 static bool recoveryEverBothActive = false;

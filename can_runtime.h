@@ -197,6 +197,15 @@ static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
             : 999999UL;
   }
   portEXIT_CRITICAL(&canRecoveryMux);
+
+  // Only single-shot mux1 clones raise TX_FAILED without a bus error: the
+  // controller retries every other frame itself after losing arbitration.
+  if (busOff || (errorMask & (TWAI_ALERT_ERR_PASS | TWAI_ALERT_BUS_ERROR))) {
+    mux1Retry.left = 0;
+  } else if ((errorMask & TWAI_ALERT_TX_FAILED) && !mux1Retry.due) {
+    mux1Retry.due = true;
+    mux1Retry.failedMs = now;
+  }
 }
 
 static void canBTraceFreezeBusOff(uint32_t now) {
@@ -580,6 +589,9 @@ static void canTaskTwai(void* arg) {
     // Read alerts again after RX/tick work. BUS_OFF snapshot behavior is
     // preserved; d3 additionally consumes TX_IDLE/TX_SUCCESS for diagnostics.
     canTwaiHandleAlerts();
+    // After the RX drain and alert read, so a newer stock frame or a bus error
+    // always wins over a pending retry.
+    mux1RetryService();
 
     // TWAI status / recovery. Recovery ends in STOPPED, so explicitly
     // restart the driver instead of leaving CAN B silent after BUS_OFF.

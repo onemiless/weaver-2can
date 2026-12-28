@@ -59,6 +59,10 @@ static esp_err_t autopilotControlTransmitLocked(const twai_message_t *msg, uint1
   return twai_transmit(msg, pdMS_TO_TICKS(waitMs));
 }
 
+static constexpr uint8_t MUX1_RETRY_MAX = 3;
+static constexpr uint32_t MUX1_RETRY_SPACING_MS = 2;
+static constexpr uint32_t MUX1_RETRY_MAX_AGE_MS = 50;
+
 // Profile autopilot-control clones on CAN B.
 // The display-only/DMS stock clones use the ordinary epoch/freshness and
 // non-Summon admission rules.
@@ -67,10 +71,13 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
                                      uint8_t requiredFreshMask,
                                      bool requireVisionChange,
                                      uint32_t receivedMs = (uint32_t)millis(),
-                                     bool requireDms = false) {
+                                     bool requireDms = false,
+                                     bool retry = false) {
   if (!msg || msg->extd || msg->rtr || msg->identifier != activeAutopilotControlId() ||
       msg->data_length_code != 8u || readMuxID(msg->data) != 1u) return ESP_ERR_INVALID_ARG;
-  const uint32_t displayGeneration = __atomic_load_n(&mux1DisplayGeneration, __ATOMIC_ACQUIRE);
+  const uint32_t displayGeneration = retry ? mux1Retry.generation :
+      __atomic_load_n(&mux1DisplayGeneration, __ATOMIC_ACQUIRE);
+  if (!retry) mux1Retry.left = 0; // A newer stock frame replaces any pending retry.
   if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE)
     return ESP_ERR_INVALID_STATE;
   twai_message_t out = *msg;
@@ -84,17 +91,40 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
     const bool stockFresh = (uint32_t)((uint32_t)millis() - receivedMs) <= VISION_CONTROL_FRESH_MS_PURE;
     const bool visionChanged = stockFresh && visionControlApplyFinal(out.data, VISION_CONTROL_CHASSIS_PURE);
     const bool dmsChanged = dmsApplyFinal(out.data);
-    if ((!requireDms || dmsChanged) && (!requireVisionChange || (displayGenerationValid && visionChanged))) {
+    if ((!retry || displayGenerationValid) && (!requireDms || dmsChanged) && (!requireVisionChange || (displayGenerationValid && visionChanged))) {
       // Drop a colliding clone instead of retrying against the stock sender.
+      // mux1RetryService() resends it only after a clean arbitration loss.
       out.flags = TWAI_MSG_FLAG_SS;
       err = autopilotControlTransmitLocked(&out, 0);
       canBTraceRecordTx(&out, err);
 
       visionControlRecordTx(visionChanged, VISION_CONTROL_CHASSIS_PURE, err == ESP_OK);
+      if (!retry && err == ESP_OK)
+        mux1Retry = {*msg, expectedEpoch, displayGeneration, receivedMs, 0u,
+                     MUX1_RETRY_MAX, false, requireVisionChange, requireDms};
     }
   }
   xSemaphoreGive(canTxBarrierMutex);
   return err;
+}
+
+// canTaskTwai only. The clone is rebuilt from the stock frame, so every TX gate
+// and overlay policy is evaluated again. Success needs no alert: without
+// another TX_FAILED the retry never becomes due and ages out.
+static void mux1RetryService() {
+  if (!mux1Retry.left || !mux1Retry.due) return;
+  const uint32_t now = (uint32_t)millis();
+  if ((uint32_t)(now - mux1Retry.receivedMs) > MUX1_RETRY_MAX_AGE_MS) {
+    mux1Retry.left = 0;
+    return;
+  }
+  if ((uint32_t)(now - mux1Retry.failedMs) < MUX1_RETRY_SPACING_MS) return;
+  mux1Retry.due = false;
+  --mux1Retry.left;
+  if (mux1DisplayTransmit(&mux1Retry.stock, mux1Retry.epoch, CAN_TX_FRESH_VH,
+                          mux1Retry.requireVisionChange, mux1Retry.receivedMs,
+                          mux1Retry.requireDms, true) != ESP_OK)
+    mux1Retry.left = 0;
 }
 
 // canTxBarrierMutex is held by the caller.
