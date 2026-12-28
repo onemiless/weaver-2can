@@ -719,7 +719,10 @@ struct Mux1Retry {
   uint32_t epoch;
   uint32_t generation;
   uint32_t receivedMs;
-  uint32_t failedMs;
+  uint32_t traceSeq;
+  uint32_t txFailedCount;
+  uint32_t arbLostCount;
+  int64_t failedUs;
   uint8_t left;
   bool due;
   bool requireVisionChange;

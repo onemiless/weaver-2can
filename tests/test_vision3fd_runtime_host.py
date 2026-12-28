@@ -36,12 +36,16 @@ int xSemaphoreTake(int,int){if(takeHook){auto h=takeHook;takeHook=nullptr;h();}i
 void xSemaphoreGive(int){assert(held);held=false;}
 void portENTER_CRITICAL(int*){}void portEXIT_CRITICAL(int*){}
 uint64_t fakeNow=100;
+int subMsUs=0;
 uint32_t lastDASStatusMillis=100;
-int64_t esp_timer_get_time(){return fakeNow*1000;}
+int64_t esp_timer_get_time(){return fakeNow*1000+subMsUs;}
 uint32_t millis(){return fakeNow;}
 bool dasAutopilotStateValid=true;uint8_t dasAutopilotState4=3;
-// Mirrors production: DMS needs setting + profile + valid latched AP state (no AP age timeout).
-bool dmsControlActive(){return driverMonitoringDisablePolicyActivePure(dmsOn,true,dasAutopilotStateValid,dasAutopilotState4>=3&&dasAutopilotState4<=6);}
+uint32_t apSinceMs=0;
+bool driverMonitoringControlSnapshot(){return dmsOn;}
+bool activeProfileDmsNagSupported(){return true;}
+void nagApGateSnapshot(bool& valid,bool& active,uint32_t& since){
+ valid=dasAutopilotStateValid;active=dasAutopilotState4>=3&&dasAutopilotState4<=6;since=apSinceMs;}
 bool labMenuEnabled=true,twaiReady=true,mcpReady=true,canTxAdministrativeHold=false;
 uint8_t activeVehicleProfile=3,activeVehicleTopologyValue=2; uint8_t activeVehicleTopology(){return activeVehicleTopologyValue;} bool activeCanBIsChassis(){return vehicleProfileCanBIsChassis(activeVehicleProfile,activeVehicleTopologyValue);}
 uint8_t readMuxID(const uint8_t*d){return d[0]&7;}
@@ -60,10 +64,11 @@ struct can_frame{uint32_t can_id=0x3FD;uint8_t can_dlc=8;uint8_t data[8]={1,0,0x
 can_frame sentA{},tracedA{};int sendsA=0,tracesA=0;bool mcpFail=false;
 struct MCP2515{enum ERROR{ERROR_OK,ERROR_FAIL};ERROR sendMessage(const can_frame*f){assert(held);sentA=*f;++sendsA;return mcpFail?ERROR_FAIL:ERROR_OK;}}Can_A;
 void canATraceRecordTx(const can_frame*f,McpTxResultReason,MCP2515::ERROR,uint8_t){tracedA=*f;++tracesA;}
-twai_message_t sent{},traced{};int sends=0,traces=0;esp_err_t result=0;
-esp_err_t twai_transmit(const twai_message_t*f,int wait){assert(held&&wait==0&&f->flags==TWAI_MSG_FLAG_SS);sent=*f;++sends;return result;}
+twai_message_t sent{};int sends=0;esp_err_t result=0;
+constexpr int TWAI_STATE_RUNNING=1;
+struct twai_status_info_t{int state=TWAI_STATE_RUNNING;uint32_t msgs_to_tx=0,msgs_to_rx=0,tx_failed_count=0,arb_lost_count=0;} status;
+esp_err_t twai_transmit(const twai_message_t*f,int wait){assert(held&&wait==0&&f->flags==TWAI_MSG_FLAG_SS);sent=*f;++sends;if(result==ESP_OK)++status.msgs_to_tx;return result;}
 esp_err_t can3fdTimingTransmit(const twai_message_t*f,int wait,uint8_t){return twai_transmit(f,wait);}
-void canBTraceRecordTx(const twai_message_t*f,esp_err_t){traced=*f;++traces;}
 #if __has_include("vision_speed_control_pure.h")
 #include "vision_speed_control_pure.h"
 #endif
@@ -72,23 +77,42 @@ VisionControlStockPure visionControlStock[2]{};
 uint32_t visionControlTxOk=0,visionControlTxFail=0;
 uint32_t visionControlGeneration=1;
 '''
-code+=logic[logic.index('static constexpr uint8_t MUX1_RETRY_MAX'):logic.index('// Profile autopilot-control clones on CAN B.')]
+code+=r'''
+#include <algorithm>
+using std::min;
+using portMUX_TYPE=int;
+#define portMUX_INITIALIZER_UNLOCKED 0
+'''
+code+=core[core.index('static constexpr uint8_t CAN_B_TX_TRACE_CAPACITY'):core.index('static void canBTraceReset()')]
 code+=core[core.index('struct CanTwaiErrorAlertWindow'):core.index('static portMUX_TYPE canRecoveryMux')]
 code+=core[core.index('static CanTwaiErrorAlertWindow canTwaiErrorAlertWindow'):core.index('static bool mcpSpiStarted')]
-code+=runtime[runtime.index('static void canTwaiResetErrorAlertWindow'):runtime.index('static void canBTraceFreezeBusOff')]
+code+=r'''
+constexpr uint32_t TWAI_ALERT_BUS_OFF=8;
+uint32_t pendingAlerts=0,faultDuringStatus=0;
+esp_err_t statusResult=ESP_OK;
+esp_err_t twai_get_status_info(twai_status_info_t*s){
+ *s=status;pendingAlerts|=faultDuringStatus;faultDuringStatus=0;return statusResult;}
+esp_err_t twai_read_alerts(uint32_t*a,int wait){assert(!wait);*a=pendingAlerts;pendingAlerts=0;return ESP_OK;}
+uint32_t canTwaiBusOffCount=0;
+void recordTwaiBusOffSnapshot(const twai_status_info_t&,uint32_t){}
+'''
+code+=logic[logic.index('static constexpr uint8_t MUX1_RETRY_MAX'):logic.index('// Profile autopilot-control clones on CAN B.')]
+code+=runtime[runtime.index('static void canTwaiResetErrorAlertWindow'):runtime.index('static void canATraceFreezeBusOff')]
+code+=runtime[runtime.index('static void canTwaiHandleAlerts()'):runtime.index('static void canTaskMcp(')]
 for name in ('visionControlSupported','visionControlBusSupported','visionControlBusSnapshot','visionControlRequestDisabled','visionControlGateOpen','visionControlApplyFinal','visionControlRecordTx','visionControlCacheStock'):
  if re.search(r'^static\s+[^;{}]*?\b'+name+r'\(',logic,re.M): code+=function(name)
-for name in ('getBit','dmsApplyFinal','autopilotControlTransportReady','autopilotControlAdmissionOpen',
+for name in ('getBit','dmsControlActive','dmsApplyFinal','autopilotControlTransportReady','autopilotControlAdmissionOpen',
              'autopilotControlTransmitLocked','mux1DisplayTransmit','dmsTransmit',
              'visionControlObserveStock','visionControlObserveBody'):
  code+=function(name)
 code+=function('mux1CancelPendingLocked')+function('mux1RetryService')
 code+=r'''
-void reset(){fakeNow=lastDASStatusMillis=100;canTxBarrierState={1,3};
- canTwaiResetErrorAlertWindow();mux1Retry={};
+void reset(uint32_t now=100){fakeNow=lastDASStatusMillis=now;canTxBarrierState={1,3};
+ apSinceMs=millis()-DMS_AP_ENGAGE_DELAY_MS_PURE;
+ canTwaiResetErrorAlertWindow();mux1BackoffUntilUs=0;subMsUs=0;status={};statusResult=ESP_OK;pendingAlerts=faultDuringStatus=0;
  activeVehicleProfile=3;activeVehicleTopologyValue=2;dasAutopilotStateValid=true;dasAutopilotState4=3;
  labMenuEnabled=twaiReady=mcpReady=admission=true;canTxAdministrativeHold=busy=mcpFail=false;takeHook=nullptr;
- generation=1;dmsOn=false;dmsTxOk=dmsTxFail=0;dmsLastTxValid=false;sends=sendsA=traces=tracesA=0;result=0;
+ generation=1;dmsOn=false;dmsTxOk=dmsTxFail=0;dmsLastTxValid=false;sends=sendsA=tracesA=0;canBTxTraceSeq=0;result=0;
  visionControlRequestDisabledState=true;visionControlBus=0;visionControlTxOk=visionControlTxFail=0;
  visionControlStock[0]={};visionControlStock[1]={};}
 void releaseAp(){dasAutopilotState4=2;}
@@ -98,7 +122,12 @@ void settingOff(){visionControlRequestDisabledState=false;++generation;}
 void labOff(){labMenuEnabled=false;}
 void selectBody(){visionControlBus=1;++generation;}
 void apOffOn(){mux1CancelPendingLocked();}
-void lose(){canTwaiObserveErrorAlerts(TWAI_ALERT_TX_FAILED,false,millis());}
+void alert(uint32_t mask){pendingAlerts|=mask;canTwaiHandleAlerts();}
+void lose(){
+ if(status.msgs_to_tx){--status.msgs_to_tx;++status.tx_failed_count;++status.arb_lost_count;}
+ alert(TWAI_ALERT_TX_FAILED);
+}
+void crossExpiry(){++fakeNow;}
 int main(){
  twai_message_t stock;stock.data[6]=0xA2;
  // The DMS mux1 clone composes bit43 clearing with the independent Vision policy.
@@ -107,6 +136,13 @@ int main(){
  assert(dmsTransmit(dmsStock));
  assert(sends==1&&sent.data[6]==0xA0&&sent.data[5]==0x80&&visionControlTxOk==1&&dmsTxOk==1&&dmsLastTxValid);
  assert(dmsStock.data[6]==0xA2&&dmsStock.data[5]==0x88);
+ // A Vision retry can cross the DMS engagement threshold. Re-evaluate and account for both overlays.
+ reset();dmsOn=true;apSinceMs=millis()-14999u;visionControlCacheStock(0,dmsStock.data,1,millis());
+ assert(!dmsTransmit(dmsStock));visionControlObserveStock(dmsStock,1,false);
+ assert(sends==1&&sent.data[5]==0x88&&!dmsTxOk);
+ lose();fakeNow+=2;mux1RetryService();
+ assert(sends==2&&sent.data[5]==0x80&&sent.data[6]==0xA0&&visionControlTxOk==2&&dmsTxOk==1);
+ lose();fakeNow+=2;mux1RetryService();assert(sends==3&&dmsTxOk==2&&sent.data[5]==0x80);
  // DMS inactive, bit43 already clear, or a non-mux1 page: frame not claimed, nothing sent.
  reset();visionControlRequestDisabledState=false;assert(!dmsTransmit(dmsStock));assert(!sends);
  reset();dmsOn=true;assert(!dmsTransmit(stock));assert(!sends);
@@ -120,10 +156,10 @@ int main(){
  can_frame body;
  // Only passive/bus errors pause both CAN-B clone paths. A later error restarts the full window.
  for(auto alert:{TWAI_ALERT_ERR_PASS,TWAI_ALERT_BUS_ERROR}){
-  reset();fakeNow=lastDASStatusMillis=UINT32_MAX-500;
+  reset(UINT32_MAX-500);
   visionControlCacheStock(0,stock.data,1,millis());
   canTwaiObserveErrorAlerts(alert,false,millis());
-  dmsOn=true;assert(dmsTransmit(dmsStock));assert(!sends&&!traces&&!held);
+  dmsOn=true;assert(dmsTransmit(dmsStock));assert(!sends&&!canBTxTraceSeq&&!held);
   dmsOn=false;fakeNow+=999;visionControlObserveStock(stock,1,false);assert(!sends);
   canTwaiObserveErrorAlerts(alert,false,millis());
   fakeNow+=500;
@@ -135,31 +171,63 @@ int main(){
   canTwaiObserveErrorAlerts(alert,false,millis());
   visionControlBus=1;visionControlObserveBody(body,1);assert(sendsA==1);
   visionControlBus=0;visionControlObserveStock(stock,1,false);assert(sends==2);
-  canTwaiResetErrorAlertWindow(); // TWAI restart/reinit ends the pause immediately.
+  canTwaiResetErrorAlertWindow(); // Restart cannot shorten the live pause.
+  fakeNow+=999;visionControlObserveStock(stock,1,false);assert(sends==2);
+  ++fakeNow;
   visionControlObserveStock(stock,1,false);assert(sends==3);
  }
  // Clean arbitration loss resends the newest clone, single-shot, at most three times.
  for(bool dms:{false,true}){
-  auto arm=[&]{reset();dmsOn=dms;visionControlCacheStock(0,dmsStock.data,1,millis());
+  auto arm=[&](uint32_t now=100,bool queued=false){reset(now);
+   status.msgs_to_tx=queued;status.tx_failed_count=status.arb_lost_count=UINT32_MAX;
+   dmsOn=dms;visionControlCacheStock(0,dmsStock.data,1,millis());
    if(dms)assert(dmsTransmit(dmsStock));else visionControlObserveStock(dmsStock,1,false);
    assert(sends==1);};
   arm();const auto first=sent;
   for(int i=0;i<5;++i){lose();mux1RetryService();assert(sends==1+(i<3?i:3)); // Not in the failing tick.
    ++fakeNow;lose();mux1RetryService();assert(sends==1+(i<3?i:3)); // A repeated alert neither sends nor restarts the wait.
-   ++fakeNow;mux1RetryService();mux1RetryService();assert(sends==1+(i<3?i+1:3)&&traces==sends&&!held);
+   ++fakeNow;mux1RetryService();mux1RetryService();assert(sends==1+(i<3?i+1:3)&&canBTxTraceSeq==unsigned(sends)&&!held);
    assert(!memcmp(sent.data,first.data,8)&&sent.flags==TWAI_MSG_FLAG_SS);}
+  assert(visionControlTxOk==4&&!visionControlTxFail&&dmsTxOk==(dms?4u:0u)&&!dmsTxFail);
+  // Crossing two millisecond ticks can take less than 2000 us, including millis() rollover.
+  arm(UINT32_MAX);subMsUs=999;lose();fakeNow+=2;subMsUs=998;mux1RetryService();assert(sends==1);
+  ++subMsUs;mux1RetryService();assert(sends==2);
+  arm(UINT32_MAX-10);lose();fakeNow+=51;mux1RetryService();assert(sends==1&&!mux1Retry.left);
+  // An old alert cannot claim a later enqueue, even if both stock frames arrived in one drain.
+  arm();status.msgs_to_tx=0;++status.tx_failed_count;++status.arb_lost_count;
+  auto next=dmsStock;next.data[1]=0x57;visionControlCacheStock(0,next.data,1,millis());
+  if(dms)assert(dmsTransmit(next));else visionControlObserveStock(next,1,false);
+  alert(TWAI_ALERT_TX_FAILED);fakeNow+=2;mux1RetryService();assert(sends==2&&!mux1Retry.due);
+  lose();fakeNow+=2;mux1RetryService();assert(sends==3&&sent.data[1]==0x57);
+  // The clone succeeded and another CAN-B frame then failed before alerts were read.
+  for(auto id:{0x3C2,0x238,0x7FF}){
+   arm();status.msgs_to_tx=0;auto other=stock;other.identifier=id;
+   canBTraceRecordTx(&other,ESP_OK);++status.msgs_to_tx;lose();fakeNow+=2;mux1RetryService();
+   assert(sends==1&&!mux1Retry.left);
+  }
+  arm(100,true);lose();fakeNow+=2;mux1RetryService();assert(sends==1&&!mux1Retry.left);
+  arm();status.msgs_to_tx=0;++status.tx_failed_count;alert(TWAI_ALERT_TX_FAILED);
+  fakeNow+=2;mux1RetryService();assert(sends==1&&!mux1Retry.left); // No arbitration loss.
+  arm();statusResult=ESP_FAIL;lose();fakeNow+=2;mux1RetryService();assert(sends==1&&!mux1Retry.left);
+  arm();lose();canTwaiResetErrorAlertWindow();fakeNow+=2;mux1RetryService();assert(sends==1&&!mux1Retry.left);
+  arm();lose();fakeNow+=2;status.msgs_to_rx=1;mux1RetryService();assert(sends==1&&!held);
   // No TX_FAILED means the clone (or its retry) reached the wire: nothing more is sent.
-  arm();for(int i=0;i<60;++i){++fakeNow;mux1RetryService();}assert(sends==1);
+  arm();status.msgs_to_tx=0;mux1RetryService();assert(!mux1Retry.left);
+  for(int i=0;i<60;++i){++fakeNow;mux1RetryService();}assert(sends==1);
   arm();lose();fakeNow+=2;mux1RetryService();assert(sends==2);
   for(int i=0;i<60;++i){++fakeNow;mux1RetryService();}assert(sends==2);
   // Bus error, error-passive and bus-off cancel, with or before/after TX_FAILED.
-  for(uint32_t alert:{TWAI_ALERT_BUS_ERROR,TWAI_ALERT_ERR_PASS,0u})for(int order=0;order<3;++order){
+  for(uint32_t fault:{TWAI_ALERT_BUS_ERROR,TWAI_ALERT_ERR_PASS,TWAI_ALERT_BUS_OFF})for(int order=0;order<3;++order){
    arm();if(order==1)lose();
-   canTwaiObserveErrorAlerts(alert|(order==0?TWAI_ALERT_TX_FAILED:0u),alert==0u,millis());
+   alert(fault|(order==0?TWAI_ALERT_TX_FAILED:0u));
    if(order==2)lose();
    assert(!mux1Retry.left);fakeNow+=2;mux1RetryService();assert(sends==1);
-   if(alert){assert(!autopilotControlAdmissionOpen());fakeNow+=997;assert(!autopilotControlAdmissionOpen());
-    ++fakeNow;assert(autopilotControlAdmissionOpen());mux1RetryService();assert(sends==1);}
+   assert(!autopilotControlAdmissionOpen());canTwaiResetErrorAlertWindow();
+   fakeNow+=997;assert(!autopilotControlAdmissionOpen());
+   ++fakeNow;assert(autopilotControlAdmissionOpen());mux1RetryService();assert(sends==1);
+   arm();for(int i=0;i<2;++i){lose();fakeNow+=2;mux1RetryService();}
+   lose();fakeNow+=2;faultDuringStatus=fault;mux1RetryService();
+   assert(sends==3&&!held&&!mux1Retry.left&&!autopilotControlAdmissionOpen());
   }
   // Every cancellation or closed gate ends the retry for good, also when it lands during the mutex take.
   for(int reason=0;reason<9;++reason){
@@ -172,9 +240,11 @@ int main(){
    lose();fakeNow+=2;mux1RetryService();assert(sends==1);
   }
   arm();result=ESP_FAIL;lose();fakeNow+=2;mux1RetryService();assert(sends==2);
+  assert(visionControlTxOk==1&&visionControlTxFail==1&&dmsTxOk==unsigned(dms)&&dmsTxFail==unsigned(dms));
   result=0;lose();fakeNow+=2;mux1RetryService();assert(sends==2);
   // Age limit: 50 ms still sends, 51 ms does not.
   arm();fakeNow+=48;lose();fakeNow+=2;mux1RetryService();assert(sends==2);
+  arm();lose();fakeNow+=50;takeHook=crossExpiry;mux1RetryService();assert(sends==1&&!held&&!mux1Retry.left);
   arm();fakeNow+=49;lose();fakeNow+=2;mux1RetryService();assert(sends==1&&!mux1Retry.left);
   // A newer stock frame replaces the pending retry with its own data and a full budget.
   arm();lose();fakeNow+=2;mux1RetryService();lose();
@@ -255,6 +325,8 @@ int main(){
 # The retry runs only after the RX drain and the second alert read of the loop.
 task=runtime[runtime.index('static void canTaskTwai('):]
 assert task.count('mux1RetryService();')==1
+assert 'twai_receive(&f, mux1Retry.left && mux1Retry.due ? 0 : pdMS_TO_TICKS(2))' in task
+assert 'if (rxBudget < TWAI_RX_DRAIN_BUDGET) mux1RetryService();' in task
 assert task.index('rxResult = rxBudget') < task.rindex('canTwaiHandleAlerts();') < task.index('mux1RetryService();') < task.index('twai_get_status_info')
 with tempfile.TemporaryDirectory() as d:
  source=Path(d)/'vision3fd.cpp';exe=Path(d)/'vision3fd';source.write_text(code)

@@ -60,8 +60,35 @@ static esp_err_t autopilotControlTransmitLocked(const twai_message_t *msg, uint1
 }
 
 static constexpr uint8_t MUX1_RETRY_MAX = 3;
-static constexpr uint32_t MUX1_RETRY_SPACING_MS = 2;
+static constexpr int64_t MUX1_RETRY_SPACING_US = 2000;
 static constexpr uint32_t MUX1_RETRY_MAX_AGE_MS = 50;
+static void canTwaiHandleAlerts();
+
+static void dmsRecordTx(esp_err_t err) {
+  portENTER_CRITICAL(&dmsMux);
+  if (err == ESP_OK) { dmsTxOk++; dmsLastTxValid = true; } else dmsTxFail++;
+  portEXIT_CRITICAL(&dmsMux);
+}
+
+// TX_FAILED is controller-wide. Every CAN-B send advances the trace sequence.
+// Match only a lone failure since enqueue, with one arbitration loss.
+static void mux1RetryCheckCompletion(bool failedAlert) {
+  if (!mux1Retry.left || mux1Retry.due) return;
+  twai_status_info_t st = {};
+  if (mux1Retry.traceSeq != __atomic_load_n(&canBTxTraceSeq, __ATOMIC_RELAXED) ||
+      twai_get_status_info(&st) != ESP_OK || st.state != TWAI_STATE_RUNNING) {
+    mux1Retry.left = 0;
+  } else if (st.tx_failed_count == mux1Retry.txFailedCount) {
+    // Ignore pre-enqueue alerts while pending. Idle without a failure means success.
+    if (!st.msgs_to_tx) mux1Retry.left = 0;
+  } else if (st.msgs_to_tx || st.tx_failed_count != mux1Retry.txFailedCount + 1u ||
+             st.arb_lost_count != mux1Retry.arbLostCount + 1u) {
+    mux1Retry.left = 0;
+  } else if (failedAlert) {
+    mux1Retry.due = true;
+    mux1Retry.failedUs = esp_timer_get_time();
+  }
+}
 
 // Profile autopilot-control clones on CAN B.
 // The display-only/DMS stock clones use the ordinary epoch/freshness and
@@ -91,7 +118,22 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
     const bool stockFresh = (uint32_t)((uint32_t)millis() - receivedMs) <= VISION_CONTROL_FRESH_MS_PURE;
     const bool visionChanged = stockFresh && visionControlApplyFinal(out.data, VISION_CONTROL_CHASSIS_PURE);
     const bool dmsChanged = dmsApplyFinal(out.data);
-    if ((!retry || displayGenerationValid) && (!requireDms || dmsChanged) && (!requireVisionChange || (displayGenerationValid && visionChanged))) {
+    if ((!retry || displayGenerationValid) && (!requireDms || dmsChanged) &&
+        (!requireVisionChange || (displayGenerationValid && visionChanged))) {
+      // Only a lone enqueue can be matched to the controller's failure counters.
+      twai_status_info_t st = {};
+      const bool idle = twai_get_status_info(&st) == ESP_OK &&
+          st.state == TWAI_STATE_RUNNING && st.msgs_to_tx == 0;
+      if (retry) {
+        // A fault arriving during the final checks cancels even the last retry.
+        canTwaiHandleAlerts();
+        if (!mux1Retry.left || !idle || st.msgs_to_rx ||
+            (uint32_t)((uint32_t)millis() - receivedMs) > MUX1_RETRY_MAX_AGE_MS) {
+          xSemaphoreGive(canTxBarrierMutex);
+          return ESP_ERR_INVALID_STATE;
+        }
+        --mux1Retry.left;
+      }
       // Drop a colliding clone instead of retrying against the stock sender.
       // mux1RetryService() resends it only after a clean arbitration loss.
       out.flags = TWAI_MSG_FLAG_SS;
@@ -99,9 +141,12 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
       canBTraceRecordTx(&out, err);
 
       visionControlRecordTx(visionChanged, VISION_CONTROL_CHASSIS_PURE, err == ESP_OK);
-      if (!retry && err == ESP_OK)
-        mux1Retry = {*msg, expectedEpoch, displayGeneration, receivedMs, 0u,
-                     MUX1_RETRY_MAX, false, requireVisionChange, requireDms};
+      if (retry && dmsChanged) dmsRecordTx(err);
+      if (idle && err == ESP_OK)
+        mux1Retry = {*msg, expectedEpoch, displayGeneration, receivedMs,
+                     __atomic_load_n(&canBTxTraceSeq, __ATOMIC_RELAXED),
+                     st.tx_failed_count, st.arb_lost_count, 0,
+                     retry ? mux1Retry.left : MUX1_RETRY_MAX, false, requireVisionChange, requireDms};
     }
   }
   xSemaphoreGive(canTxBarrierMutex);
@@ -112,15 +157,17 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
 // and overlay policy is evaluated again. Success needs no alert: without
 // another TX_FAILED the retry never becomes due and ages out.
 static void mux1RetryService() {
-  if (!mux1Retry.left || !mux1Retry.due) return;
+  if (!mux1Retry.left) return;
   const uint32_t now = (uint32_t)millis();
   if ((uint32_t)(now - mux1Retry.receivedMs) > MUX1_RETRY_MAX_AGE_MS) {
     mux1Retry.left = 0;
     return;
   }
-  if ((uint32_t)(now - mux1Retry.failedMs) < MUX1_RETRY_SPACING_MS) return;
-  mux1Retry.due = false;
-  --mux1Retry.left;
+  if (!mux1Retry.due) {
+    mux1RetryCheckCompletion(false);
+    return;
+  }
+  if (esp_timer_get_time() - mux1Retry.failedUs < MUX1_RETRY_SPACING_US) return;
   if (mux1DisplayTransmit(&mux1Retry.stock, mux1Retry.epoch, CAN_TX_FRESH_VH,
                           mux1Retry.requireVisionChange, mux1Retry.receivedMs,
                           mux1Retry.requireDms, true) != ESP_OK)
@@ -1158,16 +1205,14 @@ static void retiredLabSpeedSettingsCleanup() {
 // Standalone Disable Driver Monitoring: clone each stock 0x3FD mux1 frame with
 // bit43 cleared (plus any Visual Speed Control overlay) while AP is active.
 // Returns true when this stock frame was claimed, even if enqueue failed.
-static bool dmsTransmit(const twai_message_t &src) {
+static bool dmsTransmit(const twai_message_t &src, uint32_t receivedMs = (uint32_t)millis()) {
   if (src.data_length_code < 8u || readMuxID(src.data) != 1u ||
       !dmsControlActive() || canTxAdministrativeHold || !autopilotControlTransportReady()) return false;
   twai_message_t out = src;
   if (!getBit(out.data, DMS_ENABLE_CABIN_CAMERA_BIT_PURE)) return false;
   const esp_err_t err = mux1DisplayTransmit(&out, canTxEpochSnapshot(), CAN_TX_FRESH_VH, false,
-      (uint32_t)millis(), true);
-  portENTER_CRITICAL(&dmsMux);
-  if (err == ESP_OK) { dmsTxOk++; dmsLastTxValid = true; } else dmsTxFail++;
-  portEXIT_CRITICAL(&dmsMux);
+      receivedMs, true);
+  dmsRecordTx(err);
   return true;
 }
 

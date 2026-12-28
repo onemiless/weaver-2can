@@ -162,8 +162,9 @@ static void recordTwaiBusOffSnapshot(const twai_status_info_t &st, uint32_t now)
 static void canTwaiResetErrorAlertWindow() {
   portENTER_CRITICAL(&canRecoveryMux);
   canTwaiErrorAlertWindow = {};
-  mux1BackoffUntilUs = 0;
   portEXIT_CRITICAL(&canRecoveryMux);
+  // Called on the TWAI task or while it is stopped. Restart cannot shorten backoff.
+  mux1Retry = {};
 }
 
 static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
@@ -171,7 +172,8 @@ static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
   static constexpr int64_t MUX1_BACKOFF_US = 1000000;
   portENTER_CRITICAL(&canRecoveryMux);
   canTwaiErrorAlertWindow.seenMask |= errorMask;
-  if (errorMask & (TWAI_ALERT_ERR_PASS | TWAI_ALERT_BUS_ERROR))
+  const bool pause = busOff || (errorMask & (TWAI_ALERT_ERR_PASS | TWAI_ALERT_BUS_ERROR));
+  if (pause)
     mux1BackoffUntilUs = esp_timer_get_time() + MUX1_BACKOFF_US;
   if (errorMask & TWAI_ALERT_TX_FAILED)
     canTwaiErrorAlertWindow.lastTxFailedMs = now;
@@ -198,13 +200,10 @@ static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
   }
   portEXIT_CRITICAL(&canRecoveryMux);
 
-  // Only single-shot mux1 clones raise TX_FAILED without a bus error: the
-  // controller retries every other frame itself after losing arbitration.
-  if (busOff || (errorMask & (TWAI_ALERT_ERR_PASS | TWAI_ALERT_BUS_ERROR))) {
+  if (pause) {
     mux1Retry.left = 0;
-  } else if ((errorMask & TWAI_ALERT_TX_FAILED) && !mux1Retry.due) {
-    mux1Retry.due = true;
-    mux1Retry.failedMs = now;
+  } else if (errorMask & TWAI_ALERT_TX_FAILED) {
+    mux1RetryCheckCompletion(true);
   }
 }
 
@@ -476,7 +475,8 @@ static void canTaskTwai(void* arg) {
                                      CAN_TASK_STAGE_RECEIVE,
                                      (uint32_t)millis());
     uint32_t countryRxEpoch = canTxEpochSnapshot();
-    esp_err_t rxResult = twai_receive(&f, pdMS_TO_TICKS(2));
+    // Keep draining RX first, without another blocking wait during retry spacing.
+    esp_err_t rxResult = twai_receive(&f, mux1Retry.left && mux1Retry.due ? 0 : pdMS_TO_TICKS(2));
     uint32_t stockRxMs = (uint32_t)millis();
     while (rxBudget < TWAI_RX_DRAIN_BUDGET && rxResult == ESP_OK) {
       rxBudget++;
@@ -490,7 +490,7 @@ static void canTaskTwai(void* arg) {
       if (!f.extd && !f.rtr && f.identifier == 0x3FD && f.data_length_code == 8u &&
           readMuxID(f.data) == 1u) {
         visionControlCacheStock(VISION_CONTROL_CHASSIS_PURE, f.data, countryRxEpoch, stockRxMs);
-        mux1StockClaimed = dmsTransmit(f);
+        mux1StockClaimed = dmsTransmit(f, stockRxMs);
       }
       // Keep the supervisor heartbeat alive even under sustained CAN B traffic.
       const uint32_t frameNow = (uint32_t)millis();
@@ -591,7 +591,7 @@ static void canTaskTwai(void* arg) {
     canTwaiHandleAlerts();
     // After the RX drain and alert read, so a newer stock frame or a bus error
     // always wins over a pending retry.
-    mux1RetryService();
+    if (rxBudget < TWAI_RX_DRAIN_BUDGET) mux1RetryService();
 
     // TWAI status / recovery. Recovery ends in STOPPED, so explicitly
     // restart the driver instead of leaving CAN B silent after BUS_OFF.

@@ -216,8 +216,8 @@ class DriverMonitorContracts(unittest.TestCase):
                 self.assertIn("dmsControlActive()", transmit)
                 self.assertIn("getBit(out.data, DMS_ENABLE_CABIN_CAMERA_BIT_PURE)", transmit)
                 self.assertIn("mux1DisplayTransmit(&out, canTxEpochSnapshot(), CAN_TX_FRESH_VH, false,", transmit)
-                self.assertIn("(uint32_t)millis(), true);", transmit)
-                self.assertIn("mux1StockClaimed = dmsTransmit(f);", self.runtime)
+                self.assertIn("receivedMs, true);", transmit)
+                self.assertIn("mux1StockClaimed = dmsTransmit(f, stockRxMs);", self.runtime)
                 self.assertIn("dmsObserveStock(f.data, f.data_length_code);", self.runtime)
                 self.assertIn("visionControlObserveStock(f, countryRxEpoch, mux1StockClaimed, stockRxMs);", self.runtime)
 
