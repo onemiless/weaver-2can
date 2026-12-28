@@ -49,7 +49,10 @@ static bool autopilotControlTransportReady() {
   return twaiReady;
 }
 static bool autopilotControlAdmissionOpen() {
-  return twaiNonSummonAdmissionOpen();
+  portENTER_CRITICAL(&canRecoveryMux);
+  const int64_t backoffUntilUs = canTwaiErrorAlertWindow.mux1BackoffUntilUs;
+  portEXIT_CRITICAL(&canRecoveryMux);
+  return esp_timer_get_time() >= backoffUntilUs && twaiNonSummonAdmissionOpen();
 }
 // Caller holds canTxBarrierMutex. Never re-enter the barrier through a send wrapper.
 static esp_err_t autopilotControlTransmitLocked(const twai_message_t *msg, uint16_t waitMs) {
@@ -82,6 +85,8 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
     const bool visionChanged = stockFresh && visionControlApplyFinal(out.data, VISION_CONTROL_CHASSIS_PURE);
     const bool dmsChanged = dmsApplyFinal(out.data);
     if ((!requireDms || dmsChanged) && (!requireVisionChange || (displayGenerationValid && visionChanged))) {
+      // Drop a colliding clone instead of retrying against the stock sender.
+      out.flags = TWAI_MSG_FLAG_SS;
       err = autopilotControlTransmitLocked(&out, 0);
       canBTraceRecordTx(&out, err);
 
@@ -1127,7 +1132,6 @@ static bool dmsTransmit(const twai_message_t &src) {
   if (src.data_length_code < 8u || readMuxID(src.data) != 1u ||
       !dmsControlActive() || canTxAdministrativeHold || !autopilotControlTransportReady()) return false;
   twai_message_t out = src;
-  out.flags = 0;
   if (!getBit(out.data, DMS_ENABLE_CABIN_CAMERA_BIT_PURE)) return false;
   const esp_err_t err = mux1DisplayTransmit(&out, canTxEpochSnapshot(), CAN_TX_FRESH_VH, false,
       (uint32_t)millis(), true);

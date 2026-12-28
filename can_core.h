@@ -1,4 +1,5 @@
 #pragma once
+#include <esp_timer.h>
 
 // BOOT CAPTURE / CAN CORE / NAG
 // Kept in the same translation unit to preserve proven runtime behavior.
@@ -624,6 +625,7 @@ struct CanTwaiErrorAlertWindow {
   uint32_t lastTxFailedMs;
   uint32_t lastErrPassMs;
   uint32_t lastBusErrorMs;
+  int64_t mux1BackoffUntilUs;
 };
 
 struct CanTwaiBusOffAlertEvidence {

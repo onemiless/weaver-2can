@@ -167,8 +167,11 @@ static void canTwaiResetErrorAlertWindow() {
 
 static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
                                       uint32_t now) {
+  static constexpr int64_t MUX1_BACKOFF_US = 1000000;
   portENTER_CRITICAL(&canRecoveryMux);
   canTwaiErrorAlertWindow.seenMask |= errorMask;
+  if (errorMask & (TWAI_ALERT_ERR_PASS | TWAI_ALERT_BUS_ERROR))
+    canTwaiErrorAlertWindow.mux1BackoffUntilUs = esp_timer_get_time() + MUX1_BACKOFF_US;
   if (errorMask & TWAI_ALERT_TX_FAILED)
     canTwaiErrorAlertWindow.lastTxFailedMs = now;
   if (errorMask & TWAI_ALERT_ERR_PASS)
