@@ -165,6 +165,7 @@ static void canTwaiResetErrorAlertWindow() {
   portEXIT_CRITICAL(&canRecoveryMux);
   // Called on the TWAI task or while it is stopped. Restart cannot shorten backoff.
   mux1Retry = {};
+  mux1Keepalive = {};
 }
 
 static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
@@ -204,6 +205,7 @@ static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
 
   if (pause) {
     mux1Retry.left = 0;
+    mux1Keepalive.valid = false;
   } else if (errorMask & TWAI_ALERT_TX_FAILED) {
     mux1RetryCheckCompletion();
   }
@@ -492,6 +494,7 @@ static void canTaskTwai(void* arg) {
       if (!f.extd && !f.rtr && f.identifier == 0x3FD && f.data_length_code == 8u &&
           readMuxID(f.data) == 1u) {
         visionControlCacheStock(VISION_CONTROL_CHASSIS_PURE, f.data, countryRxEpoch, stockRxMs);
+        mux1KeepaliveObserveStock(f, countryRxEpoch, stockRxMs);
         mux1StockClaimed = dmsTransmit(f, stockRxMs);
       }
       // Keep the supervisor heartbeat alive even under sustained CAN B traffic.
@@ -594,6 +597,7 @@ static void canTaskTwai(void* arg) {
     // After the RX drain and alert read, so a newer stock frame or a bus error
     // always wins over a pending retry.
     if (rxBudget < TWAI_RX_DRAIN_BUDGET) mux1RetryService();
+    if (rxBudget < TWAI_RX_DRAIN_BUDGET) mux1KeepaliveService();
 
     // TWAI status / recovery. Recovery ends in STOPPED, so explicitly
     // restart the driver instead of leaving CAN B silent after BUS_OFF.

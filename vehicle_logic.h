@@ -2,6 +2,7 @@
 #include "vision_speed_control_pure.h"
 #pragma once
 
+static bool dmsControlActive();
 static bool dmsApplyFinal(uint8_t *data);
 static portMUX_TYPE dmsMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint32_t dmsTxOk = 0;
@@ -62,6 +63,10 @@ static esp_err_t autopilotControlTransmitLocked(const twai_message_t *msg, uint1
 static constexpr uint8_t MUX1_RETRY_MAX = 6;
 static constexpr int64_t MUX1_RETRY_SPACING_US = 1000;
 static constexpr uint32_t MUX1_RETRY_MAX_AGE_MS = 80;
+static constexpr uint32_t MUX1_CONFIRM_DELAY_MS = 15u;
+static constexpr uint32_t MUX1_KEEPALIVE_PERIOD_MS = 120u;
+// Stop before the next ~500 ms stock mux1: two nodes sending one ID can cause bit errors.
+static constexpr uint32_t MUX1_KEEPALIVE_MAX_AGE_MS = 410u;
 static void canTwaiHandleAlerts();
 
 static void dmsRecordTx(esp_err_t err) {
@@ -93,12 +98,15 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
                                      bool requireVisionChange,
                                      uint32_t receivedMs = (uint32_t)millis(),
                                      bool requireDms = false,
-                                     bool retry = false) {
+                                     bool retry = false,
+                                     bool keepalive = false) {
   if (!msg || msg->extd || msg->rtr || msg->identifier != activeAutopilotControlId() ||
       msg->data_length_code != 8u || readMuxID(msg->data) != 1u) return ESP_ERR_INVALID_ARG;
+  const bool managed = retry || keepalive;
   const uint32_t displayGeneration = retry ? mux1Retry.generation :
+      keepalive ? mux1Keepalive.generation :
       __atomic_load_n(&mux1DisplayGeneration, __ATOMIC_ACQUIRE);
-  if (!retry) mux1Retry.left = 0; // A newer stock frame replaces any pending retry.
+  if (!managed) mux1Retry.left = 0; // A newer stock frame replaces any pending retry.
   if (!canTxBarrierMutex) return ESP_ERR_INVALID_STATE;
   if (xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) return ESP_ERR_TIMEOUT;
   twai_message_t out = *msg;
@@ -112,15 +120,17 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
     const bool stockFresh = (uint32_t)((uint32_t)millis() - receivedMs) <= VISION_CONTROL_FRESH_MS_PURE;
     const bool visionChanged = stockFresh && visionControlApplyFinal(out.data, VISION_CONTROL_CHASSIS_PURE);
     const bool dmsChanged = dmsApplyFinal(out.data);
-    if ((!retry || displayGenerationValid) && (!requireDms || dmsChanged) &&
+    if ((!managed || displayGenerationValid) && (!requireDms || dmsChanged) &&
         (!requireVisionChange || (displayGenerationValid && visionChanged))) {
       twai_status_info_t st = {};
       const bool running = twai_get_status_info(&st) == ESP_OK && st.state == TWAI_STATE_RUNNING;
-      if (retry) {
-        // A fault arriving during the final checks cancels even the last retry.
+      if (managed) {
+        // A fault arriving during the final checks cancels even the last retry/keepalive.
         canTwaiHandleAlerts();
-        if (!mux1Retry.left || !running ||
-            (uint32_t)((uint32_t)millis() - receivedMs) > MUX1_RETRY_MAX_AGE_MS) {
+        const bool active = retry ? (mux1Retry.left != 0u) : mux1Keepalive.valid;
+        const uint32_t maxAgeMs = retry ? MUX1_RETRY_MAX_AGE_MS : MUX1_KEEPALIVE_MAX_AGE_MS;
+        if (!active || !running ||
+            (uint32_t)((uint32_t)millis() - receivedMs) > maxAgeMs) {
           xSemaphoreGive(canTxBarrierMutex);
           return ESP_ERR_INVALID_STATE;
         }
@@ -128,7 +138,7 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
           xSemaphoreGive(canTxBarrierMutex);
           return ESP_ERR_TIMEOUT;
         }
-        --mux1Retry.left;
+        if (retry) --mux1Retry.left;
       }
       // Only mux1RetryService() may retry a colliding clone.
       out.flags = TWAI_MSG_FLAG_SS;
@@ -136,9 +146,9 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
       canBTraceRecordTx(&out, err);
 
       visionControlRecordTx(visionChanged, VISION_CONTROL_CHASSIS_PURE, err == ESP_OK);
-      if (retry && dmsChanged) dmsRecordTx(err);
+      if (managed && dmsChanged) dmsRecordTx(err);
       if (retry && err == ESP_ERR_TIMEOUT) mux1Retry.failedUs = esp_timer_get_time();
-      if (running && err == ESP_OK)
+      if (!keepalive && running && err == ESP_OK)
         mux1Retry = {*msg, expectedEpoch, displayGeneration, receivedMs,
                      __atomic_load_n(&canBTxTraceSeq, __ATOMIC_RELAXED),
                      st.tx_failed_count, st.arb_lost_count, 0,
@@ -147,6 +157,44 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
   }
   xSemaphoreGive(canTxBarrierMutex);
   return err;
+}
+
+// canTaskTwai only. Cache the latest stock 0x3FD mux1 frame for +15 ms
+// double-send confirmation and 120 ms low-frequency single-shot keepalive.
+static void mux1KeepaliveObserveStock(const twai_message_t &src, uint32_t txEpoch,
+                                      uint32_t receivedMs = (uint32_t)millis()) {
+  if (src.extd || src.rtr || src.identifier != activeAutopilotControlId() ||
+      src.data_length_code != 8u || readMuxID(src.data) != 1u) return;
+  if (!getBit(src.data, DMS_ENABLE_CABIN_CAMERA_BIT_PURE)) {
+    mux1Keepalive.valid = false;
+    return;
+  }
+  mux1Keepalive = {src, txEpoch,
+                   __atomic_load_n(&mux1DisplayGeneration, __ATOMIC_ACQUIRE),
+                   receivedMs, (uint32_t)(receivedMs + MUX1_CONFIRM_DELAY_MS), true};
+}
+
+// canTaskTwai only. Rebuilds a single-shot clone from the latest stock 0x3FD
+// mux1 frame at +15 ms (confirm) and every 120 ms thereafter while DMS is active.
+static void mux1KeepaliveService() {
+  if (!mux1Keepalive.valid) return;
+  const uint32_t now = (uint32_t)millis();
+  if ((uint32_t)(now - mux1Keepalive.receivedMs) > MUX1_KEEPALIVE_MAX_AGE_MS ||
+      mux1Keepalive.generation != __atomic_load_n(&mux1DisplayGeneration, __ATOMIC_ACQUIRE)) {
+    mux1Keepalive.valid = false;
+    return;
+  }
+  if (!dmsControlActive() || mux1Retry.left) return;
+  if ((int32_t)(now - mux1Keepalive.nextTxMs) < 0) return;
+  if (!autopilotControlAdmissionOpen()) return; // Backoff pauses, not cancels.
+  const esp_err_t err = mux1DisplayTransmit(&mux1Keepalive.stock, mux1Keepalive.epoch,
+                                            CAN_TX_FRESH_VH, false, mux1Keepalive.receivedMs,
+                                            true, false, true);
+  if (err == ESP_OK) {
+    mux1Keepalive.nextTxMs = now + MUX1_KEEPALIVE_PERIOD_MS;
+  } else if (err != ESP_ERR_TIMEOUT) {
+    mux1Keepalive.valid = false;
+  }
 }
 
 // canTaskTwai only. The clone is rebuilt from the stock frame, so every TX gate

@@ -106,6 +106,7 @@ for name in ('getBit','dmsControlActive','dmsApplyFinal','autopilotControlTransp
              'visionControlObserveStock','visionControlObserveBody'):
  code+=function(name)
 code+=function('mux1CancelPendingLocked')+function('mux1RetryService')
+code+=function('mux1KeepaliveObserveStock')+function('mux1KeepaliveService')
 code+=r'''
 void reset(uint32_t now=100){fakeNow=lastDASStatusMillis=now;canTxBarrierState={1,3};
  apSinceMs=millis()-DMS_AP_ENGAGE_DELAY_MS_PURE;
@@ -336,14 +337,93 @@ int main(){
  for(unsigned reason=0;reason<5;++reason){reset();auto bad=stock;bad.data[0]=reason==0?0:1;
   if(reason==1)bad.extd=true;if(reason==2)bad.rtr=true;if(reason==3)bad.data_length_code=7;if(reason==4)bad.identifier=0x399;
   visionControlObserveStock(bad,1,false,100);assert(!sends);}
+ // +15 ms double-send confirm and 120 ms low-frequency single-shot keepalive.
+ {
+  auto rxStock=[&](const twai_message_t& m,bool transmit=true){
+   visionControlCacheStock(0,m.data,canTxBarrierState.epoch,millis());
+   mux1KeepaliveObserveStock(m,canTxBarrierState.epoch,millis());
+   if(transmit)dmsTransmit(m,millis());
+  };
+  // A due retry defers keepalive even when the TX queue is empty.
+  reset();dmsOn=true;rxStock(dmsStock);lose();fakeNow+=15;
+  assert(mux1Retry.left&&mux1Retry.due&&!status.msgs_to_tx);
+  mux1KeepaliveService();assert(sends==1&&mux1Keepalive.valid);
+  reset();dmsOn=true;rxStock(dmsStock);assert(sends==1&&dmsTxOk==1&&mux1Keepalive.valid);
+  fakeNow+=15;
+  status.msgs_to_tx=0;mux1RetryService();assert(!mux1Retry.left);
+  // Confirm fires at +15 ms, composes Vision bit49, single-shot, does not arm retry.
+  mux1KeepaliveService();
+  assert(sends==2&&dmsTxOk==2&&visionControlTxOk==2&&sent.flags==TWAI_MSG_FLAG_SS&&
+         sent.data[5]==0x80&&sent.data[6]==0xA0&&!mux1Retry.left&&!held);
+  // Periodic keepalive every 120 ms thereafter.
+  status.msgs_to_tx=0;fakeNow+=119;mux1KeepaliveService();assert(sends==2);
+  ++fakeNow;mux1KeepaliveService();assert(sends==3&&dmsTxOk==3&&sent.flags==TWAI_MSG_FLAG_SS&&!mux1Retry.left);
+  // Busy TX queue or barrier defers without dropping keepalive.
+  fakeNow+=120;mux1KeepaliveService();assert(sends==3&&mux1Keepalive.valid);
+  status.msgs_to_tx=0;busy=true;mux1KeepaliveService();assert(sends==3&&mux1Keepalive.valid);
+  busy=false;mux1KeepaliveService();assert(sends==4&&dmsTxOk==4);
+  // Newer stock frame refreshes payload and resets schedule to +15 ms.
+  status.msgs_to_tx=0;auto newer=dmsStock;newer.data[1]=0x3C;
+  rxStock(newer);assert(sends==5);status.msgs_to_tx=0;mux1RetryService();
+  fakeNow+=14;mux1KeepaliveService();assert(sends==5);
+  ++fakeNow;mux1KeepaliveService();assert(sends==6&&sent.data[1]==0x3C&&sent.data[5]==0x80);
+  // Stock frame with bit43=0 cancels keepalive immediately.
+  status.msgs_to_tx=0;rxStock(stock,false);assert(!mux1Keepalive.valid);
+  fakeNow+=200;mux1KeepaliveService();assert(sends==6);
+  // Cached stock before DMS 15s threshold activates keepalive once threshold passes.
+  reset();dmsOn=true;apSinceMs=millis()-14980u;rxStock(dmsStock,false);
+  fakeNow+=15;mux1KeepaliveService();assert(!sends&&mux1Keepalive.valid);
+  fakeNow+=5;mux1KeepaliveService();assert(sends==1&&dmsTxOk==1&&sent.data[5]==0x80);
+  // Bus faults (including late fault during status) cancel keepalive.
+  for(uint32_t fault:{TWAI_ALERT_BUS_ERROR,TWAI_ALERT_ERR_PASS,TWAI_ALERT_BUS_OFF}){
+   reset();dmsOn=true;rxStock(dmsStock,false);alert(fault);
+   assert(!mux1Keepalive.valid);fakeNow+=15;mux1KeepaliveService();assert(!sends);
+   reset();dmsOn=true;rxStock(dmsStock,false);fakeNow+=15;faultDuringStatus=fault;
+   mux1KeepaliveService();assert(!sends&&!held&&!mux1Keepalive.valid);
+  }
+  // Generation/epoch/gate cancellations stop keepalive cleanly.
+  for(int reason=0;reason<7;++reason){
+   reset();dmsOn=true;rxStock(dmsStock,false);fakeNow+=15;
+   if(reason==0)mux1CancelPendingLocked();if(reason==1)recover();if(reason==2)canTxAdministrativeHold=true;
+   if(reason==3)twaiReady=false;if(reason==4)admission=false;if(reason==5)takeHook=releaseAp;
+   if(reason==6)status.state=0;
+   // Closed admission only pauses; every other reason cancels.
+   mux1KeepaliveService();assert(!sends&&!held&&mux1Keepalive.valid==(reason==4));
+   if(reason==4){admission=true;mux1KeepaliveService();assert(sends==1);}
+  }
+  // Stock received during bus-error backoff resumes keepalive once the backoff ends.
+  reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);fakeNow+=100;rxStock(dmsStock);
+  fakeNow+=149;mux1KeepaliveService();assert(!sends&&mux1Keepalive.valid);
+  ++fakeNow;mux1KeepaliveService();assert(sends==1&&sent.data[5]==0x80);
+  // One 500 ms stock cycle: nothing is sent close to the next stock frame.
+  reset();dmsOn=true;rxStock(dmsStock);assert(sends==1);
+  for(int ms=1,expected=1;ms<500;++ms){
+   status.msgs_to_tx=0;++fakeNow;mux1RetryService();mux1KeepaliveService();
+   if(ms==15||ms==135||ms==255||ms==375)++expected;
+   assert(sends==expected);
+  }
+  assert(!mux1Keepalive.valid);
+  // AP inactive or DMS toggle off pauses without sending.
+  reset();dmsOn=true;rxStock(dmsStock,false);releaseAp();fakeNow+=15;mux1KeepaliveService();assert(!sends&&mux1Keepalive.valid);
+  reset();dmsOn=true;rxStock(dmsStock,false);dmsOn=false;fakeNow+=15;mux1KeepaliveService();assert(!sends&&mux1Keepalive.valid);
+  // Max age boundary (410 ms) and millis() wraparound.
+  reset();dmsOn=true;rxStock(dmsStock,false);fakeNow+=410;mux1KeepaliveService();assert(sends==1);
+  reset();dmsOn=true;rxStock(dmsStock,false);fakeNow+=411;mux1KeepaliveService();assert(!sends&&!mux1Keepalive.valid);
+  reset(UINT32_MAX-5);dmsOn=true;rxStock(dmsStock,false);
+  fakeNow=8;lastDASStatusMillis=8;mux1KeepaliveService();assert(!sends);
+  fakeNow=9;lastDASStatusMillis=9;mux1KeepaliveService();assert(sends==1&&sent.data[5]==0x80);
+ }
 }
 '''
 # The retry runs only after the RX drain and the second alert read of the loop.
 task=runtime[runtime.index('static void canTaskTwai('):]
 assert task.count('mux1RetryService();')==1
+assert task.count('mux1KeepaliveService();')==1
+assert 'mux1KeepaliveObserveStock(f, countryRxEpoch, stockRxMs);' in task
 assert 'twai_receive(&f, mux1Retry.left && mux1Retry.due ? 0 : pdMS_TO_TICKS(2))' in task
 assert 'if (rxBudget < TWAI_RX_DRAIN_BUDGET) mux1RetryService();' in task
-assert task.index('rxResult = rxBudget') < task.rindex('canTwaiHandleAlerts();') < task.index('mux1RetryService();') < task.index('twai_get_status_info')
+assert 'if (rxBudget < TWAI_RX_DRAIN_BUDGET) mux1KeepaliveService();' in task
+assert task.index('rxResult = rxBudget') < task.rindex('canTwaiHandleAlerts();') < task.index('mux1RetryService();') < task.index('mux1KeepaliveService();') < task.index('twai_get_status_info')
 with tempfile.TemporaryDirectory() as d:
  source=Path(d)/'vision3fd.cpp';exe=Path(d)/'vision3fd';source.write_text(code)
  subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I',str(ROOT),str(source),'-o',str(exe)],check=True)

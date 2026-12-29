@@ -729,6 +729,17 @@ struct Mux1Retry {
   bool requireDms;
 };
 static Mux1Retry mux1Retry = {};
+// Owned by canTaskTwai. Caches the latest stock 0x3FD mux1 frame with bit43=1
+// for +15 ms confirmation and 120 ms low-frequency single-shot keepalive.
+struct Mux1Keepalive {
+  twai_message_t stock;
+  uint32_t epoch;
+  uint32_t generation;
+  uint32_t receivedMs;
+  uint32_t nextTxMs;
+  bool valid;
+};
+static Mux1Keepalive mux1Keepalive = {};
 
 static bool mcpSpiStarted = false;
 static bool recoveryEverBothActive = false;
