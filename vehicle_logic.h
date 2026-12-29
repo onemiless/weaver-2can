@@ -301,6 +301,7 @@ static void turnIntentReset() {
 static portMUX_TYPE countryOverrideMux = portMUX_INITIALIZER_UNLOCKED;
 static volatile uint8_t countryOverrideMode = COUNTRY_OVERRIDE_STOCK_PURE;
 static volatile uint8_t countryOverrideMapMode = MAP_REGION_STOCK_PURE;
+static bool mapPlusEnabled = true;
 static volatile uint32_t countryOverrideRx238 = 0;
 static volatile uint32_t countryOverrideRx7ffA = 0;
 static volatile uint32_t countryOverrideRx7ffB = 0;
@@ -812,11 +813,12 @@ static void countryOverrideObserve238CanB(const twai_message_t &src, uint32_t tx
         &countryOverrideCancelGeneration);
     const uint8_t mode = countryOverrideModeSnapshot();
     portENTER_CRITICAL(&countryOverrideMux);
+    const bool mapPlus = mapPlusEnabled;
     countryOverrideRx238++;
     portEXIT_CRITICAL(&countryOverrideMux);
     twai_message_t out = src;
-    if (!countryOverrideApply238Pure(out.data, out.data_length_code, mode)) return;
-    if (!countryOverrideGateOpen()) {
+    if (!countryOverrideApply238Pure(out.data, out.data_length_code, mode, mapPlus)) return;
+    if (!mapPlus && !countryOverrideGateOpen()) {
         portENTER_CRITICAL(&countryOverrideMux);
         countryOverrideBlocked++;
         portEXIT_CRITICAL(&countryOverrideMux);
@@ -926,11 +928,12 @@ static void countryOverrideObserve238CanA(const struct can_frame &src, uint32_t 
         &countryOverrideCancelGeneration);
     const uint8_t mode = countryOverrideModeSnapshot();
     portENTER_CRITICAL(&countryOverrideMux);
+    const bool mapPlus = mapPlusEnabled;
     countryOverrideRx238++;
     portEXIT_CRITICAL(&countryOverrideMux);
     struct can_frame out = src;
-    if (!countryOverrideApply238Pure(out.data, out.can_dlc, mode)) return;
-    if (!countryOverrideGateOpen()) {
+    if (!countryOverrideApply238Pure(out.data, out.can_dlc, mode, mapPlus)) return;
+    if (!mapPlus && !countryOverrideGateOpen()) {
         portENTER_CRITICAL(&countryOverrideMux);
         countryOverrideBlocked++;
         portEXIT_CRITICAL(&countryOverrideMux);
@@ -1326,6 +1329,7 @@ static void featureCfgLoad() {
         featuresOpened && prefs.isKey("isaSuppress");
     const bool persistedIsaSuppressionControl =
         featuresOpened && prefs.getBool("isaSuppress", false);
+    const bool storedMapPlus = prefs.getBool("mapPlus5", true);
     const bool storedLab = found ? bytes[1] != 0u : prefs.getBool("lab", true);
     // bytes[2..13] are retired feature slots (Banned Car, Door Cancel, TLSSC
     // Restore, AP Drive Profile/regen, right-scroll assist); kept reserved
@@ -1333,6 +1337,7 @@ static void featureCfgLoad() {
     featureCfgReadOk = prefs.ok();
     prefs.end();
     if (!featureCfgReadOk) return;
+    mapPlusEnabled = storedMapPlus;
     labMenuEnabled = storedLab;
 
     if (hasDriverMonitoringControl) {

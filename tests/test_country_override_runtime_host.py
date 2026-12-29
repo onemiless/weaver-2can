@@ -115,6 +115,35 @@ void disableLab() {
 void canBOffline() { twaiReady=false; }
 
 int main() {
+  assert(mapPlusEnabled);
+  activeVehicleTopologyValue=2;
+  for (unsigned raw=0; raw<32; ++raw) {
+    reset();
+    countryOverrideMode=countryOverrideMapMode=0;
+    can_frame a{0x238,8,{0x80,uint8_t(0x20|raw),0xfa,0x80,4,5,0xf4,0}};
+    a.data[7]=countryOverride238ChecksumPure(a.data);
+    twai_message_t b{0x238,false,false,8,{}};
+    memcpy(b.data,a.data,8);
+    countryOverrideObserve238CanA(a,1);
+    countryOverrideObserve238CanB(b,1);
+    bool bump=raw==1 || (raw>=3 && raw<=24);
+    assert(sendsA==int(bump) && sendsB==int(bump));
+    if (!bump) continue;
+    assert(!memcmp(sentA.data,sentB.data,8));
+    assert(sentB.data[1]==0x20+raw+(raw==1?2:1));
+    assert(sentB.data[6]==4 && sentB.data[7]==countryOverride238ChecksumPure(sentB.data));
+    mapPlusEnabled=false;
+    countryOverrideObserve238CanB(b,1);
+    assert(sendsB==1);
+    mapPlusEnabled=true;
+    countryOverrideMode=1;
+    countryOverrideObserve238CanB(b,1);
+    assert(sendsB==2 && sentB.data[6]==4 && sentB.data[1]==sentA.data[1]);
+    assert(countryOverrideRead238CountryPure(sentB.data,8)==840);
+    b.data[7]^=1;
+    countryOverrideObserve238CanB(b,1);
+    assert(sendsB==2);
+  }
   // Actual 0x238 country 250 (France), checksum 0x34; untouched high bits,
   // road flags and low counter nibble make payload preservation observable.
   const uint8_t mapData[8]={0x01,0x02,0xFA,0x80,0x04,0x05,0x74,0x34};

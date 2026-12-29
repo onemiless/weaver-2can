@@ -615,6 +615,7 @@ body.t2-2027 .panel{scroll-padding-bottom:calc(100px + env(safe-area-inset-botto
 <div class="listrow" id="isaSuppressionRow"><div><div class="listkey">ISA Suppression</div><div class="listdesc" id="isaSuppressionDesc">Reduce ISA warning chimes during Autopilot.</div><div class="listdesc" id="isaSuppressionSaveState" aria-live="polite"></div></div><label class="toggle"><input id="isaSuppressionToggle" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow" id="driverMonitoringRow"><div><div class="listkey">Disable Driver Monitoring</div><div class="listdesc" id="driverMonitoringDesc">Request cabin-camera monitoring off during Autopilot.</div><div class="listdesc" id="driverMonitoringSaveState" aria-live="polite"></div></div><label class="toggle"><input id="driverMonitoringToggle" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow clickable" data-panel="panelVisionControl"><div><div class="listkey">Visual Speed Control</div><div class="listdesc">Request visual speed control off.</div></div><div class="rowRight"><span class="value" id="visionControlRowState">OFF</span><span class="chev">›</span></div></div>
+<div class="listrow"><div><div class="listkey">地图限速 +5 km/h</div><div class="listdesc">台架实时 0x238 · 仅公制可精确加 5 的档位 · 不修改融合限速</div><div class="listdesc" id="mapPlusStatus" aria-live="polite"></div></div><label class="toggle"><input id="mapPlusToggle" aria-label="地图限速加 5" type="checkbox" disabled/><span class="track"></span></label></div>
 <div class="listrow clickable" data-panel="panelSpeedOrch" id="speedOrchSettingsRow"><div><div class="listkey">速度编排</div><div class="listdesc">按融合限速自动调整巡航设定速度（与 fsd-hybrid 一致）</div></div><div class="rowRight"><span class="value" id="speedOrchRowState">OFF</span><span class="chev">›</span></div></div>
 <div class="listrow clickable" data-panel="panelBatteryPreheat" id="batteryPreheatSettingsRow"><div><div class="listkey">Battery Preheating</div><div class="listdesc">Preheat the battery and view thermal status.</div></div><span class="chev">›</span></div>
 </section>
@@ -1102,6 +1103,15 @@ async function updateCountryOverrideMode(key='countryMode'){
   if(!Number.isInteger(value)||value<0||value>(key==='mapMode'?2:3))return;
   await state.save('/api/country/update?'+key+'='+value);
 }
+const mapPlusControl=createSettingsController({
+  url:'/api/map-plus',validate:enabledSettingsResponse,
+  render:s=>{
+    $('mapPlusToggle').checked=s?.enabled===true;
+    $('mapPlusToggle').disabled=mapPlusControl.saving||mapPlusControl.uncertain;
+  },
+  status:message=>toggleSettingsStatus('mapPlusStatus',message)
+});
+$('mapPlusToggle').onchange=()=>mapPlusControl.save('/api/map-plus?enabled='+Number($('mapPlusToggle').checked));
 const driverMonitoringControl=createSettingsController({url:'/api/driver-monitoring/config',validate:enabledSettingsResponse,render:renderDriverMonitoringControl,status:message=>toggleSettingsStatus('driverMonitoringSaveState',message)});
 function renderDriverMonitoringControl(s){
   const toggle=$('driverMonitoringToggle');toggle.checked=s?.enabled===true;toggle.disabled=driverMonitoringControl.saving||driverMonitoringControl.uncertain||s?.supported!==true;
@@ -1863,6 +1873,7 @@ function pollTick(force=false){
     if(force||!settingsLiteValid)pollDue('settingsSnap',500,fetchSettingsSnapshot,now,force);
     else pollDue('heartbeat',3000,fetchHeartbeat,now,false);
     pollDue('speedOrch',2500,()=>fetchSpeedOrch(false),now,force);
+    if(mapPlusControl.uncertain)pollDue('mapPlusRecovery',1500,mapPlusControl.refresh,now,false);
     if(driverMonitoringControl.uncertain)pollDue('driverMonitoringRecovery',1500,fetchDriverMonitoringControl,now,false);
     if(isaSuppressionControl.uncertain)pollDue('isaSuppressionRecovery',1500,fetchIsaSuppressionControl,now,false);
   }
@@ -1936,7 +1947,7 @@ setInterval(()=>{if(universalBootReady){pollTick(false);renderHeartbeatSnapshot(
     // Profile status only feeds the CAN detection card; it never gates the main UI.
     try{s=await profileRequest('/api/profile/status')}catch(e){setConn(false);profileRetryTimer=setTimeout(boot,1500);return}
     applyProfile(s);
-    await refreshFeatures();await fetchDriverMonitoringControl();await fetchIsaSuppressionControl();await fetchVisionControlLab();
+    await refreshFeatures();await mapPlusControl.refresh();await fetchDriverMonitoringControl();await fetchIsaSuppressionControl();await fetchVisionControlLab();
     otaUiPhase='idle';try{await loadNag()}catch(e){}
     // Ready only after the last await, so a panel opened on ready is not closed by forceHomeTop.
     universalBootReady=true;forceHomeTop();forcePoll();

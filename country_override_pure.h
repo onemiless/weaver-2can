@@ -56,19 +56,24 @@ static inline uint8_t countryOverride238ChecksumPure(const uint8_t *data) {
 }
 
 static inline bool countryOverrideApply238Pure(uint8_t *data, uint8_t len,
-                                              uint8_t mode) {
+                                              uint8_t mode, bool mapPlus = false) {
   if (data == nullptr || len != 8u || !countryOverrideModeValidPure(mode) ||
-      mode == COUNTRY_OVERRIDE_STOCK_PURE) return false;
-  if (data[7] != countryOverride238ChecksumPure(data)) return false;
+      data[7] != countryOverride238ChecksumPure(data)) return false;
   const uint16_t source = countryOverrideRead238CountryPure(data, len);
   const uint16_t target = mode == COUNTRY_OVERRIDE_US_PURE ? 840u :
       mode == COUNTRY_OVERRIDE_NZ_PURE ? 554u : 410u;
-  // Validate the three-digit wire domain, not ISO membership. Reject UNKNOWN
-  // (0), SNA (1023), and values outside that domain before modifying any byte.
-  if (source == 0u || source > 999u || source == target) return false;
-
-  data[2] = (uint8_t)target;
-  data[3] = (uint8_t)((data[3] & 0xFCu) | (target >> 8));
+  const bool country = mode != COUNTRY_OVERRIDE_STOCK_PURE &&
+      source > 0u && source <= 999u && source != target;
+  const uint8_t raw = data[1] & 31u;
+  // 5, 7, 10, 15 ... 120, 130 ... Only exact +5 results exist on these codes.
+  const bool bump = mapPlus && (data[0] & 0x80u) &&
+      (raw == 1u || (raw >= 3u && raw <= 24u));
+  if (!country && !bump) return false;
+  if (country) {
+    data[2] = (uint8_t)target;
+    data[3] = (uint8_t)((data[3] & 0xFCu) | (target >> 8));
+  }
+  if (bump) data[1] += raw == 1u ? 2u : 1u;
 
   const uint8_t nextCounter = (uint8_t)((((data[6] >> 4) & 0x0Fu) + 1u) & 0x0Fu);
   data[6] = (uint8_t)((data[6] & 0x0Fu) | (nextCounter << 4));

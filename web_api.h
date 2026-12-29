@@ -2886,6 +2886,29 @@ static String countryOverrideStatsToJson() {
   return s;
 }
 
+static void httpMapPlus() {
+  if (server.method() == HTTP_POST) {
+    bool enabled;
+    if (!httpBoolArg("enabled", enabled)) {
+      server.send(400, "application/json", R"({"error":"invalid enabled"})"); return;
+    }
+    xSemaphoreTake(canTxBarrierMutex, portMAX_DELAY);
+    const bool saved = featureBoolPersist("mapPlus5", enabled);
+    if (saved) {
+      portENTER_CRITICAL(&countryOverrideMux);
+      mapPlusEnabled = enabled;
+      portEXIT_CRITICAL(&countryOverrideMux);
+      __atomic_add_fetch(&countryOverrideCancelGeneration, 1u, __ATOMIC_ACQ_REL);
+    }
+    xSemaphoreGive(canTxBarrierMutex);
+    if (!saved) {
+      server.send(503, "application/json", R"({"error":"settings save failed"})"); return;
+    }
+  }
+  server.send(200, "application/json", mapPlusEnabled
+      ? R"({"enabled":true,"supported":true})" : R"({"enabled":false,"supported":true})");
+}
+
 static void httpCountryOverrideStats() {
   server.send(200, "application/json", countryOverrideStatsToJson());
 }
@@ -3350,6 +3373,8 @@ static void webTask(void *arg) {
     server.on("/api/speed-orch/resume", HTTP_POST, httpSpeedOrchResume);
     server.on("/api/lab/vision-control/stats", HTTP_GET, httpVisionControlStats);
     server.on("/api/lab/vision-control/update", HTTP_POST, httpVisionControlUpdate);
+    server.on("/api/map-plus", HTTP_GET, httpMapPlus);
+    server.on("/api/map-plus", HTTP_POST, httpMapPlus);
     server.on("/api/country/stats", HTTP_GET, httpCountryOverrideStats);
     server.on("/api/country/update", HTTP_POST, httpCountryOverrideUpdate);
     server.on("/api/lab/country/stats", HTTP_GET, httpCountryOverrideStats);
