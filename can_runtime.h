@@ -482,9 +482,15 @@ static void canTaskTwai(void* arg) {
                                      CAN_TASK_STAGE_RECEIVE,
                                      (uint32_t)millis());
     uint32_t countryRxEpoch = canTxEpochSnapshot();
-    // Keep draining RX first; avoid blocking while a mux1 single-shot clone
-    // is in flight or due so arbitration loss is detected within ~50 us.
-    esp_err_t rxResult = twai_receive(&f, mux1Retry.left ? 0 : pdMS_TO_TICKS(2));
+    // Keep draining RX first. Block in twai_receive while idle or waiting for
+    // the winning higher-priority frame to finish (~250 us) so Core 1 stays
+    // responsive to canTaskMcp without busy-spinning or blind 1 ms sleeps.
+    const uint32_t rxWaitTicks = mux1RetryReadyNow() ? 0u
+        : (mux1Retry.left ? pdMS_TO_TICKS(1) : pdMS_TO_TICKS(2));
+    const uint32_t rxWaitStartUs = (uint32_t)micros();
+    esp_err_t rxResult = twai_receive(&f, rxWaitTicks);
+    const bool rxBlocked = rxWaitTicks != 0u &&
+        (uint32_t)((uint32_t)micros() - rxWaitStartUs) >= 100u;
     uint32_t stockRxMs = (uint32_t)millis();
     while (rxBudget < TWAI_RX_DRAIN_BUDGET && rxResult == ESP_OK) {
       rxBudget++;
@@ -704,14 +710,7 @@ static void canTaskTwai(void* arg) {
     canTaskDiagnosticsFinishLoopPure(canTaskTwaiDiagnostics,
                                      (uint32_t)micros());
     const uint32_t yieldNow = (uint32_t)millis();
-    if (mux1Retry.left) {
-      if ((uint32_t)(yieldNow - lastTwaiYieldMs) >= 10u) {
-        vTaskDelay(1);
-        lastTwaiYieldMs = (uint32_t)millis();
-      } else {
-        delayMicroseconds(50);
-      }
-    } else if (rxBudget == 0) {
+    if (rxBlocked || rxBudget == 0) {
       lastTwaiYieldMs = yieldNow;
     } else if (rxBudget >= TWAI_RX_DRAIN_BUDGET ||
                (uint32_t)(yieldNow - lastTwaiYieldMs) >= 5u) {
@@ -989,7 +988,7 @@ static bool recoveryStartCanTasks() {
     canTaskMcpHandle = nullptr;
     return false;
   }
-  BaseType_t b = xTaskCreatePinnedToCore(canTaskTwai, "canB", 8192, nullptr, 5, &canTaskTwaiHandle, 0);
+  BaseType_t b = xTaskCreatePinnedToCore(canTaskTwai, "canB", 8192, nullptr, 6, &canTaskTwaiHandle, 1);
   if (b != pdPASS) {
     vTaskDelete(canTaskMcpHandle);
     canTaskMcpHandle = nullptr;

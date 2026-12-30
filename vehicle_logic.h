@@ -60,9 +60,11 @@ static esp_err_t autopilotControlTransmitLocked(const twai_message_t *msg, uint1
   return twai_transmit(msg, pdMS_TO_TICKS(waitMs));
 }
 
-static constexpr uint8_t MUX1_RETRY_MAX = 8;
-static constexpr uint8_t MUX1_KEEPALIVE_RETRY_MAX = 2;
-static constexpr int64_t MUX1_RETRY_SPACING_US = 300;
+static constexpr uint8_t MUX1_RETRY_MAX = 10;
+static constexpr uint8_t MUX1_KEEPALIVE_RETRY_MAX = 3;
+static constexpr int64_t MUX1_RETRY_SPACING_FAST_US = 300;
+static constexpr int64_t MUX1_RETRY_SPACING_MED_US = 1000;
+static constexpr int64_t MUX1_RETRY_SPACING_SLOW_US = 2000;
 static constexpr uint32_t MUX1_RETRY_MAX_AGE_MS = 80;
 static constexpr uint32_t MUX1_KEEPALIVE_RETRY_MAX_AGE_MS = 15u;
 static constexpr uint32_t MUX1_CONFIRM_DELAY_MS = 15u;
@@ -71,6 +73,25 @@ static constexpr uint32_t MUX1_KEEPALIVE_PERIOD_MS = 120u;
 static constexpr uint32_t MUX1_KEEPALIVE_MAX_AGE_MS = 410u;
 static constexpr uint16_t MUX1_3FD_GUARD_MS = 12u;
 static constexpr uint16_t MUX1_3FD_POST_NONMUX1_GAP_MS = 3u;
+
+// Fast initial retries catch immediate inter-frame gaps; wider spacing spans
+// 3-5+ ms periodic Chassis CAN bursts without exhausting budget mid-burst.
+static inline int64_t mux1RetrySpacingUs(uint8_t retriesLeft, bool fromKeepalive) {
+  if (fromKeepalive) {
+    if (retriesLeft >= 3u) return 500;
+    if (retriesLeft == 2u) return 1500;
+    return MUX1_RETRY_SPACING_SLOW_US;
+  }
+  if (retriesLeft >= 8u) return MUX1_RETRY_SPACING_FAST_US;
+  if (retriesLeft >= 5u) return MUX1_RETRY_SPACING_MED_US;
+  return MUX1_RETRY_SPACING_SLOW_US;
+}
+
+static inline bool mux1RetryReadyNow() {
+  return mux1Retry.left && mux1Retry.due &&
+         (esp_timer_get_time() - mux1Retry.failedUs) >=
+             mux1RetrySpacingUs(mux1Retry.left, mux1Retry.fromKeepalive);
+}
 static void canTwaiHandleAlerts();
 
 static void dmsRecordTx(esp_err_t err) {
@@ -118,7 +139,7 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
         autopilotControlAdmissionOpen()) {
       mux1Retry = {*msg, expectedEpoch, displayGeneration, receivedMs, (uint32_t)millis(),
                    __atomic_load_n(&canBTxTraceSeq, __ATOMIC_RELAXED),
-                   0u, 0u, esp_timer_get_time() - MUX1_RETRY_SPACING_US,
+                   0u, 0u, esp_timer_get_time() - MUX1_RETRY_SPACING_SLOW_US,
                    MUX1_RETRY_MAX, true, requireVisionChange, requireDms, false};
     }
     return ESP_ERR_TIMEOUT;
@@ -270,7 +291,8 @@ static void mux1RetryService() {
     mux1RetryCheckCompletion();
     return;
   }
-  if (esp_timer_get_time() - mux1Retry.failedUs < MUX1_RETRY_SPACING_US) return;
+  if (esp_timer_get_time() - mux1Retry.failedUs <
+      mux1RetrySpacingUs(mux1Retry.left, mux1Retry.fromKeepalive)) return;
   const esp_err_t err = mux1DisplayTransmit(&mux1Retry.stock, mux1Retry.epoch, CAN_TX_FRESH_VH,
                                            mux1Retry.requireVisionChange, mux1Retry.receivedMs,
                                            mux1Retry.requireDms, true);

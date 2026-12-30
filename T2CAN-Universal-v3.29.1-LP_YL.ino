@@ -219,7 +219,7 @@ void setup() {
     restartT2CanSafely();
   }
 
-  BaseType_t retTwai = xTaskCreatePinnedToCore(canTaskTwai, "canB", 8192, nullptr, 5, &canTaskTwaiHandle, 0);
+  BaseType_t retTwai = xTaskCreatePinnedToCore(canTaskTwai, "canB", 8192, nullptr, 6, &canTaskTwaiHandle, 1);
   if (retTwai != pdPASS) {
     T2CAN_SERIAL_PRINTF("CAN B task creation failed: %d\n", retTwai);
     restartT2CanSafely();
