@@ -60,13 +60,17 @@ static esp_err_t autopilotControlTransmitLocked(const twai_message_t *msg, uint1
   return twai_transmit(msg, pdMS_TO_TICKS(waitMs));
 }
 
-static constexpr uint8_t MUX1_RETRY_MAX = 6;
-static constexpr int64_t MUX1_RETRY_SPACING_US = 1000;
+static constexpr uint8_t MUX1_RETRY_MAX = 8;
+static constexpr uint8_t MUX1_KEEPALIVE_RETRY_MAX = 2;
+static constexpr int64_t MUX1_RETRY_SPACING_US = 300;
 static constexpr uint32_t MUX1_RETRY_MAX_AGE_MS = 80;
+static constexpr uint32_t MUX1_KEEPALIVE_RETRY_MAX_AGE_MS = 15u;
 static constexpr uint32_t MUX1_CONFIRM_DELAY_MS = 15u;
 static constexpr uint32_t MUX1_KEEPALIVE_PERIOD_MS = 120u;
 // Stop before the next ~500 ms stock mux1: two nodes sending one ID can cause bit errors.
 static constexpr uint32_t MUX1_KEEPALIVE_MAX_AGE_MS = 410u;
+static constexpr uint16_t MUX1_3FD_GUARD_MS = 12u;
+static constexpr uint16_t MUX1_3FD_POST_NONMUX1_GAP_MS = 3u;
 static void canTwaiHandleAlerts();
 
 static void dmsRecordTx(esp_err_t err) {
@@ -81,10 +85,10 @@ static void mux1RetryCheckCompletion() {
   twai_status_info_t st = {};
   if (twai_get_status_info(&st) != ESP_OK || st.state != TWAI_STATE_RUNNING) {
     mux1Retry.left = 0;
-  } else if (st.tx_failed_count > mux1Retry.txFailedCount) {
+  } else if (st.tx_failed_count != mux1Retry.txFailedCount) {
     mux1Retry.due = true;
     mux1Retry.failedUs = esp_timer_get_time();
-  } else if (!st.msgs_to_tx && st.tx_failed_count == mux1Retry.txFailedCount) {
+  } else if (!st.msgs_to_tx) {
     mux1Retry.left = 0;
   }
 }
@@ -108,7 +112,17 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
       __atomic_load_n(&mux1DisplayGeneration, __ATOMIC_ACQUIRE);
   if (!managed) mux1Retry.left = 0; // A newer stock frame replaces any pending retry.
   if (!canTxBarrierMutex) return ESP_ERR_INVALID_STATE;
-  if (xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) return ESP_ERR_TIMEOUT;
+  if (xSemaphoreTake(canTxBarrierMutex, managed ? 0 : pdMS_TO_TICKS(1)) != pdTRUE) {
+    if (!managed && expectedEpoch != 0u && !canTxAdministrativeHold &&
+        autopilotControlTransportReady() && activeCanBIsChassis() &&
+        autopilotControlAdmissionOpen()) {
+      mux1Retry = {*msg, expectedEpoch, displayGeneration, receivedMs, (uint32_t)millis(),
+                   __atomic_load_n(&canBTxTraceSeq, __ATOMIC_RELAXED),
+                   0u, 0u, esp_timer_get_time() - MUX1_RETRY_SPACING_US,
+                   MUX1_RETRY_MAX, true, requireVisionChange, requireDms, false};
+    }
+    return ESP_ERR_TIMEOUT;
+  }
   twai_message_t out = *msg;
   esp_err_t err = ESP_ERR_INVALID_STATE;
   if (!canTxAdministrativeHold && autopilotControlTransportReady() &&
@@ -117,20 +131,24 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
       autopilotControlAdmissionOpen()) {
     const bool displayGenerationValid = displayGeneration ==
         __atomic_load_n(&mux1DisplayGeneration, __ATOMIC_ACQUIRE);
-    const bool stockFresh = (uint32_t)((uint32_t)millis() - receivedMs) <= VISION_CONTROL_FRESH_MS_PURE;
+    const uint32_t nowMs = (uint32_t)millis();
+    const bool stockFresh = (uint32_t)(nowMs - receivedMs) <= VISION_CONTROL_FRESH_MS_PURE;
     const bool visionChanged = stockFresh && visionControlApplyFinal(out.data, VISION_CONTROL_CHASSIS_PURE);
     const bool dmsChanged = dmsApplyFinal(out.data);
     if ((!managed || displayGenerationValid) && (!requireDms || dmsChanged) &&
         (!requireVisionChange || (displayGenerationValid && visionChanged))) {
       twai_status_info_t st = {};
       const bool running = twai_get_status_info(&st) == ESP_OK && st.state == TWAI_STATE_RUNNING;
+      const bool fromKeepalive = keepalive || (retry && mux1Retry.fromKeepalive);
       if (managed) {
         // A fault arriving during the final checks cancels even the last retry/keepalive.
         canTwaiHandleAlerts();
         const bool active = retry ? (mux1Retry.left != 0u) : mux1Keepalive.valid;
-        const uint32_t maxAgeMs = retry ? MUX1_RETRY_MAX_AGE_MS : MUX1_KEEPALIVE_MAX_AGE_MS;
-        if (!active || !running ||
-            (uint32_t)((uint32_t)millis() - receivedMs) > maxAgeMs) {
+        const uint32_t maxAgeMs = fromKeepalive ? MUX1_KEEPALIVE_MAX_AGE_MS : MUX1_RETRY_MAX_AGE_MS;
+        const bool retryWindowExpired = retry && fromKeepalive &&
+            (uint32_t)(nowMs - mux1Retry.armedMs) > MUX1_KEEPALIVE_RETRY_MAX_AGE_MS;
+        if (!active || !running || retryWindowExpired ||
+            (uint32_t)(nowMs - receivedMs) > maxAgeMs) {
           xSemaphoreGive(canTxBarrierMutex);
           return ESP_ERR_INVALID_STATE;
         }
@@ -148,15 +166,52 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
       visionControlRecordTx(visionChanged, VISION_CONTROL_CHASSIS_PURE, err == ESP_OK);
       if (managed && dmsChanged) dmsRecordTx(err);
       if (retry && err == ESP_ERR_TIMEOUT) mux1Retry.failedUs = esp_timer_get_time();
-      if (!keepalive && running && err == ESP_OK)
-        mux1Retry = {*msg, expectedEpoch, displayGeneration, receivedMs,
+      if (running && err == ESP_OK) {
+        const uint8_t retryLeft = retry ? mux1Retry.left
+            : keepalive ? MUX1_KEEPALIVE_RETRY_MAX : MUX1_RETRY_MAX;
+        const uint32_t armedMs = retry ? mux1Retry.armedMs : nowMs;
+        mux1Retry = {*msg, expectedEpoch, displayGeneration, receivedMs, armedMs,
                      __atomic_load_n(&canBTxTraceSeq, __ATOMIC_RELAXED),
                      st.tx_failed_count, st.arb_lost_count, 0,
-                     retry ? mux1Retry.left : MUX1_RETRY_MAX, false, requireVisionChange, requireDms};
+                     retryLeft, false, requireVisionChange, requireDms, fromKeepalive};
+      } else if (!managed && running && err == ESP_ERR_TIMEOUT) {
+        mux1Retry = {*msg, expectedEpoch, displayGeneration, receivedMs, nowMs,
+                     __atomic_load_n(&canBTxTraceSeq, __ATOMIC_RELAXED),
+                     st.tx_failed_count, st.arb_lost_count, esp_timer_get_time(),
+                     MUX1_RETRY_MAX, true, requireVisionChange, requireDms, false};
+      }
     }
   }
   xSemaphoreGive(canTxBarrierMutex);
   return err;
+}
+
+// canTaskTwai only. Track cadence of all stock 0x3FD mux pages so keepalive
+// and confirm clones avoid colliding with other 0x3FD muxes on the bus.
+static void mux1ObserveAny3fd(uint32_t nowMs, bool isMux1) {
+  if (mux1BusPhase.hasLast) {
+    const uint32_t gap = (uint32_t)(nowMs - mux1BusPhase.lastAny3fdMs);
+    if (gap >= 20u && gap <= 600u) {
+      mux1BusPhase.periodMs = (uint16_t)gap;
+    } else if (gap > 600u) {
+      mux1BusPhase.periodMs = 0u;
+    }
+  }
+  mux1BusPhase.lastAny3fdMs = nowMs;
+  mux1BusPhase.hasLast = true;
+  mux1BusPhase.lastWasMux1 = isMux1;
+}
+
+static bool mux1KeepaliveSafeWindow(uint32_t nowMs) {
+  if (!mux1BusPhase.hasLast) return true;
+  const uint32_t elapsed = (uint32_t)(nowMs - mux1BusPhase.lastAny3fdMs);
+  if (!mux1BusPhase.lastWasMux1 && elapsed < MUX1_3FD_POST_NONMUX1_GAP_MS) return false;
+  if (mux1BusPhase.periodMs >= (uint16_t)(MUX1_3FD_GUARD_MS * 2u + 6u)) {
+    const uint32_t lo = (uint32_t)mux1BusPhase.periodMs - MUX1_3FD_GUARD_MS;
+    const uint32_t hi = (uint32_t)mux1BusPhase.periodMs + MUX1_3FD_GUARD_MS;
+    if (elapsed >= lo && elapsed <= hi) return false;
+  }
+  return true;
 }
 
 // canTaskTwai only. Cache the latest stock 0x3FD mux1 frame for +15 ms
@@ -187,6 +242,7 @@ static void mux1KeepaliveService() {
   if (!dmsControlActive() || mux1Retry.left) return;
   if ((int32_t)(now - mux1Keepalive.nextTxMs) < 0) return;
   if (!autopilotControlAdmissionOpen()) return; // Backoff pauses, not cancels.
+  if (!mux1KeepaliveSafeWindow(now)) return;    // Defer across other stock 0x3FD mux slots.
   const esp_err_t err = mux1DisplayTransmit(&mux1Keepalive.stock, mux1Keepalive.epoch,
                                             CAN_TX_FRESH_VH, false, mux1Keepalive.receivedMs,
                                             true, false, true);
@@ -202,7 +258,11 @@ static void mux1KeepaliveService() {
 static void mux1RetryService() {
   if (!mux1Retry.left) return;
   const uint32_t now = (uint32_t)millis();
-  if ((uint32_t)(now - mux1Retry.receivedMs) > MUX1_RETRY_MAX_AGE_MS) {
+  const uint32_t maxAgeMs = mux1Retry.fromKeepalive
+      ? MUX1_KEEPALIVE_MAX_AGE_MS : MUX1_RETRY_MAX_AGE_MS;
+  if ((uint32_t)(now - mux1Retry.receivedMs) > maxAgeMs ||
+      (mux1Retry.fromKeepalive &&
+       (uint32_t)(now - mux1Retry.armedMs) > MUX1_KEEPALIVE_RETRY_MAX_AGE_MS)) {
     mux1Retry.left = 0;
     return;
   }

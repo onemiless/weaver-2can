@@ -30,6 +30,7 @@ static void invalidateCanTxStateInternal(uint8_t invalidatedBusMask) {
     const uint8_t preserved = canTxPreservedFreshMaskPure(
         canTxBarrierState.freshMask, invalidatedBusMask, physicalFreshMask);
     canTxBarrierInvalidatePreservePure(canTxBarrierState, preserved);
+    __atomic_store_n(&canTxEpochFast, canTxBarrierState.epoch, __ATOMIC_RELEASE);
     __atomic_store_n(&canTxFreshMaskFast, preserved, __ATOMIC_RELEASE);
   }
 
@@ -166,6 +167,7 @@ static void canTwaiResetErrorAlertWindow() {
   // Called on the TWAI task or while it is stopped. Restart cannot shorten backoff.
   mux1Retry = {};
   mux1Keepalive = {};
+  mux1BusPhase = {};
 }
 
 static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
@@ -451,6 +453,7 @@ static void canTaskTwai(void* arg) {
   unsigned long lastTwaiStatusMs = 0;
   unsigned long lastNoCanWarn = 0;
   uint32_t lastQueueStatusMs = 0;
+  uint32_t lastTwaiYieldMs = (uint32_t)millis();
 
   canTaskDiagnosticsResetPure(canTaskTwaiDiagnostics);
   for (;;) {
@@ -479,8 +482,9 @@ static void canTaskTwai(void* arg) {
                                      CAN_TASK_STAGE_RECEIVE,
                                      (uint32_t)millis());
     uint32_t countryRxEpoch = canTxEpochSnapshot();
-    // Keep draining RX first, without another blocking wait during retry spacing.
-    esp_err_t rxResult = twai_receive(&f, mux1Retry.left && mux1Retry.due ? 0 : pdMS_TO_TICKS(2));
+    // Keep draining RX first; avoid blocking while a mux1 single-shot clone
+    // is in flight or due so arbitration loss is detected within ~50 us.
+    esp_err_t rxResult = twai_receive(&f, mux1Retry.left ? 0 : pdMS_TO_TICKS(2));
     uint32_t stockRxMs = (uint32_t)millis();
     while (rxBudget < TWAI_RX_DRAIN_BUDGET && rxResult == ESP_OK) {
       rxBudget++;
@@ -491,11 +495,14 @@ static void canTaskTwai(void* arg) {
       // 0x3FD mux1 fast path: the DMS clone is sent before RX-gap accounting,
       // capture, and normal decoding to keep it close to the stock frame.
       bool mux1StockClaimed = false;
-      if (!f.extd && !f.rtr && f.identifier == 0x3FD && f.data_length_code == 8u &&
-          readMuxID(f.data) == 1u) {
-        visionControlCacheStock(VISION_CONTROL_CHASSIS_PURE, f.data, countryRxEpoch, stockRxMs);
-        mux1KeepaliveObserveStock(f, countryRxEpoch, stockRxMs);
-        mux1StockClaimed = dmsTransmit(f, stockRxMs);
+      if (!f.extd && !f.rtr && f.identifier == 0x3FD && f.data_length_code == 8u) {
+        const bool isMux1 = readMuxID(f.data) == 1u;
+        mux1ObserveAny3fd(stockRxMs, isMux1);
+        if (isMux1) {
+          visionControlCacheStock(VISION_CONTROL_CHASSIS_PURE, f.data, countryRxEpoch, stockRxMs);
+          mux1KeepaliveObserveStock(f, countryRxEpoch, stockRxMs);
+          mux1StockClaimed = dmsTransmit(f, stockRxMs);
+        }
       }
       // Keep the supervisor heartbeat alive even under sustained CAN B traffic.
       const uint32_t frameNow = (uint32_t)millis();
@@ -696,7 +703,21 @@ static void canTaskTwai(void* arg) {
                                      (uint32_t)millis());
     canTaskDiagnosticsFinishLoopPure(canTaskTwaiDiagnostics,
                                      (uint32_t)micros());
-    vTaskDelay(1);
+    const uint32_t yieldNow = (uint32_t)millis();
+    if (mux1Retry.left) {
+      if ((uint32_t)(yieldNow - lastTwaiYieldMs) >= 10u) {
+        vTaskDelay(1);
+        lastTwaiYieldMs = (uint32_t)millis();
+      } else {
+        delayMicroseconds(50);
+      }
+    } else if (rxBudget == 0) {
+      lastTwaiYieldMs = yieldNow;
+    } else if (rxBudget >= TWAI_RX_DRAIN_BUDGET ||
+               (uint32_t)(yieldNow - lastTwaiYieldMs) >= 5u) {
+      vTaskDelay(1);
+      lastTwaiYieldMs = (uint32_t)millis();
+    }
   }
 }
 
@@ -968,7 +989,7 @@ static bool recoveryStartCanTasks() {
     canTaskMcpHandle = nullptr;
     return false;
   }
-  BaseType_t b = xTaskCreatePinnedToCore(canTaskTwai, "canB", 8192, nullptr, 4, &canTaskTwaiHandle, 1);
+  BaseType_t b = xTaskCreatePinnedToCore(canTaskTwai, "canB", 8192, nullptr, 5, &canTaskTwaiHandle, 0);
   if (b != pdPASS) {
     vTaskDelete(canTaskMcpHandle);
     canTaskMcpHandle = nullptr;

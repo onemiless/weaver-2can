@@ -160,6 +160,7 @@ static volatile uint8_t mcpLastErrorFlags = 0;
 static volatile uint32_t mcpLastErrorFlagsMs = 0;
 static volatile uint32_t canAMcpBusOffCount = 0;
 static volatile uint8_t canTxFreshMaskFast = 0;
+static volatile uint32_t canTxEpochFast = 1u;
 
 static void mcpRxOverflowObserve(uint32_t now, uint8_t flags) {
   portENTER_CRITICAL(&mcpRxOverflowMux);
@@ -190,10 +191,8 @@ static void mcpRxOverflowReset() {
 // mutex makes epoch validation and the nonblocking hardware enqueue one atomic
 // operation with respect to recovery-state invalidation.
 static uint32_t canTxEpochSnapshot() {
-  if (!canTxBarrierMutex || xSemaphoreTake(canTxBarrierMutex, 0) != pdTRUE) return 0;
-  const uint32_t epoch = canTxBarrierState.epoch;
-  xSemaphoreGive(canTxBarrierMutex);
-  return epoch;
+  if (!canTxBarrierMutex) return 0;
+  return __atomic_load_n(&canTxEpochFast, __ATOMIC_ACQUIRE);
 }
 
 static void canTxMarkFresh(uint8_t busBit) {
@@ -719,6 +718,7 @@ struct Mux1Retry {
   uint32_t epoch;
   uint32_t generation;
   uint32_t receivedMs;
+  uint32_t armedMs;
   uint32_t traceSeq;
   uint32_t txFailedCount;
   uint32_t arbLostCount;
@@ -727,6 +727,7 @@ struct Mux1Retry {
   bool due;
   bool requireVisionChange;
   bool requireDms;
+  bool fromKeepalive;
 };
 static Mux1Retry mux1Retry = {};
 // Owned by canTaskTwai. Caches the latest stock 0x3FD mux1 frame with bit43=1
@@ -740,6 +741,15 @@ struct Mux1Keepalive {
   bool valid;
 };
 static Mux1Keepalive mux1Keepalive = {};
+// Owned by canTaskTwai. Tracks all stock 0x3FD mux arrivals so confirm and
+// keepalive shots stay clear of other stock 0x3FD mux pages.
+struct Mux1BusPhase {
+  uint32_t lastAny3fdMs;
+  uint16_t periodMs;
+  bool hasLast;
+  bool lastWasMux1;
+};
+static Mux1BusPhase mux1BusPhase = {};
 
 static bool mcpSpiStarted = false;
 static bool recoveryEverBothActive = false;
