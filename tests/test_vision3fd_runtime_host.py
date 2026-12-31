@@ -631,6 +631,15 @@ int main(){
  lose();fakeNow=1088;mux1RetryService();assert(sends==1&&mux1Retry.left==3); // 88 ms: inside the guard.
  fakeNow=1102;mux1RetryService();assert(sends==1);
  fakeNow=1103;mux1RetryService();assert(sends==1&&!mux1Retry.left); // 15 ms retry window ends.
+ // Shared CAN-B pause seen by every generic TWAI wrapper: BUS_ERROR 250 ms, ERR_PASS/BUS_OFF 1000 ms.
+ for(uint32_t fault:{TWAI_ALERT_BUS_ERROR,TWAI_ALERT_ERR_PASS,TWAI_ALERT_BUS_OFF}){
+  const uint32_t pauseMs=fault==TWAI_ALERT_BUS_ERROR?250:1000;
+  reset();assert(!canBTxBackoffActive());alert(fault);assert(canBTxBackoffActive());
+  fakeNow+=pauseMs-1;subMsUs=999;assert(canBTxBackoffActive()&&!autopilotControlAdmissionOpen());
+  ++fakeNow;subMsUs=0;assert(!canBTxBackoffActive()&&autopilotControlAdmissionOpen());
+ }
+ reset();canTwaiObserveErrorAlerts(0u,true,millis()); // Polled BUS_OFF without an alert.
+ fakeNow+=999;assert(canBTxBackoffActive());++fakeNow;assert(!canBTxBackoffActive());
 }
 '''
 # The retry runs only after the RX drain and the second alert read of the loop.

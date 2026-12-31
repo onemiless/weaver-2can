@@ -119,4 +119,13 @@ assert "} else if (!running || !autopilotControlAdmissionOpen()) {" in transmit[
 assert "(fromKeepalive && !mux1KeepaliveSafeWindow(nowMs))" in transmit[second:send]
 assert "if (err == ESP_OK) mux1IsolatedShotCount++; // Never arms a retry." in transmit
 
+# Every generic CAN-B TWAI wrapper obeys the shared pause before twai_transmit().
+for wrapper in ("canTxTwaiTransmitWithMaskTagged(", "canTxTwaiTransmitWithMaskTaggedGuarded(",
+                "canTxTwaiTransmitWithMaskValidated("):
+    body = CORE[CORE.index("static esp_err_t " + wrapper):]
+    body = body[:body.index("\n}\n")]
+    assert body.index("!canBTxBackoffActive()") < body.index("twai_transmit(msg, 0)"), wrapper
+assert CORE.count("twai_transmit(") == 3
+assert "return !canBTxBackoffActive() && twaiNonSummonAdmissionOpen();" in LOGIC
+
 print("v3.28.3 TWAI error-alert diagnostics contract: PASS")

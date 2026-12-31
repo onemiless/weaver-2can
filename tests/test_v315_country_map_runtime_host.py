@@ -86,6 +86,8 @@ code += state[state.index("static constexpr uint8_t CAN_TX_FRESH_PARTY"):
 for name in ("canTxBarrierAllowsMaskedPure", "canTxBarrierInvalidatePreservePure"):
     code += function(state, name)
 code += "\nCanTxBarrierState canTxBarrierState{1, 3};\n"
+code += "\nint canRecoveryMux=0; int64_t mux1BackoffUntilUs=0, fakeUs=0;\nint64_t esp_timer_get_time(){return fakeUs;}\n"
+code += function(core[core.index("static bool canBTxBackoffActive()"):], "canBTxBackoffActive")
 for name in ("canTxCancellationGenerationSnapshot", "canTxTwaiTransmitWithMaskTaggedGuarded",
              "canTxMcpSendTaggedGuarded"):
     code += function(core, name)

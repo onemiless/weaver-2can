@@ -50,10 +50,7 @@ static bool autopilotControlTransportReady() {
   return twaiReady;
 }
 static bool autopilotControlAdmissionOpen() {
-  portENTER_CRITICAL(&canRecoveryMux);
-  const int64_t backoffUntilUs = mux1BackoffUntilUs;
-  portEXIT_CRITICAL(&canRecoveryMux);
-  return esp_timer_get_time() >= backoffUntilUs && twaiNonSummonAdmissionOpen();
+  return !canBTxBackoffActive() && twaiNonSummonAdmissionOpen();
 }
 // Caller holds canTxBarrierMutex. Never re-enter the barrier through a send wrapper.
 static esp_err_t autopilotControlTransmitLocked(const twai_message_t *msg, uint16_t waitMs) {
@@ -131,9 +128,7 @@ static void canTwaiHandleAlerts();
 static bool mux1KeepaliveSafeWindow(uint32_t nowMs);
 
 static void dmsRecordTx(esp_err_t err) {
-  portENTER_CRITICAL(&canRecoveryMux);
-  const bool backoff = esp_timer_get_time() < mux1BackoffUntilUs;
-  portEXIT_CRITICAL(&canRecoveryMux);
+  const bool backoff = canBTxBackoffActive();
   const uint32_t nowMs = (uint32_t)millis();
   portENTER_CRITICAL(&dmsMux);
   if (err == ESP_OK) {

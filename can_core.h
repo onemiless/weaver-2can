@@ -380,7 +380,7 @@ static esp_err_t canTxTwaiTransmitWithMaskTagged(
     return ESP_ERR_TIMEOUT;
   }
   esp_err_t err = ESP_ERR_INVALID_STATE;
-  if (!canTxAdministrativeHold && twaiReady &&
+  if (!canTxAdministrativeHold && twaiReady && !canBTxBackoffActive() &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, requiredFreshMask))
     err = twai_transmit(msg, 0);
   xSemaphoreGive(canTxBarrierMutex);
@@ -412,7 +412,7 @@ static esp_err_t canTxTwaiTransmitWithMaskTaggedGuarded(
     return ESP_ERR_TIMEOUT;
   }
   esp_err_t err = ESP_ERR_INVALID_STATE;
-  if (!canTxAdministrativeHold && twaiReady &&
+  if (!canTxAdministrativeHold && twaiReady && !canBTxBackoffActive() &&
       canTxCancellationGenerationSnapshot(generation) == expectedGeneration &&
       canTxBarrierAllowsMaskedPure(
           canTxBarrierState, expectedEpoch, requiredFreshMask))
@@ -435,7 +435,7 @@ static esp_err_t canTxTwaiTransmitWithMaskValidated(
   }
   esp_err_t err = ESP_ERR_INVALID_STATE;
   bool attempted = false;
-  if (!canTxAdministrativeHold && twaiReady &&
+  if (!canTxAdministrativeHold && twaiReady && !canBTxBackoffActive() &&
       canTxBarrierAllowsMaskedPure(
           canTxBarrierState, expectedEpoch, requiredFreshMask) &&
       prepareUnderBarrier(msg, arg)) {
@@ -711,6 +711,14 @@ static CanTwaiErrorAlertWindow canTwaiErrorAlertWindow = {};
 static CanTwaiBusOffAlertEvidence canTwaiBusOffAlertEvidence = {};
 // Live TX state under canRecoveryMux survives diagnostic resets.
 static int64_t mux1BackoffUntilUs = 0;
+// Shared CAN-B pause: generic TWAI wrappers obey the same BUS_ERROR 250 ms /
+// ERR_PASS and BUS_OFF 1000 ms window as the 0x3FD mux1 clones.
+static bool canBTxBackoffActive() {
+  portENTER_CRITICAL(&canRecoveryMux);
+  const int64_t backoffUntilUs = mux1BackoffUntilUs;
+  portEXIT_CRITICAL(&canRecoveryMux);
+  return esp_timer_get_time() < backoffUntilUs;
+}
 // Owned by canTaskTwai. Other tasks cancel it through the TX epoch and
 // mux1DisplayGeneration, which every retry rechecks.
 struct Mux1Retry {
