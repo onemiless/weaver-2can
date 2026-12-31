@@ -81,11 +81,22 @@ static constexpr uint8_t MUX1_ISOLATED_SHOT_TEC_LIMIT = 32u;
 static constexpr uint32_t TWAI_ERROR_PASSIVE_COUNTER = 128u;
 // why: a single-shot keepalive leaves an idle queue at once; its BUS_ERROR is read within ~2 task loops.
 static constexpr int64_t MUX1_KEEPALIVE_COLLISION_WINDOW_US = 3000;
+// CAN-B clone pauses. ERR_PASS/BUS_OFF keep the full 1000 ms stop (hard 0 BUS_OFF limit).
+static constexpr int64_t MUX1_LONG_BACKOFF_US = 1000000;
+static constexpr int64_t MUX1_BUS_ERROR_BACKOFF_US = 250000;
+static_assert(MUX1_LONG_BACKOFF_US == 1000000, "ERR_PASS/BUS_OFF must stop CAN-B clones for 1000 ms");
+static_assert(MUX1_BUS_ERROR_BACKOFF_US == 250000, "BUS_ERROR pause must stay 250 ms");
+static constexpr int64_t MUX1_ISOLATED_SHOT_GAP_US = (int64_t)MUX1_ISOLATED_BUS_ERROR_GAP_MS * 1000;
+static_assert(MUX1_ISOLATED_SHOT_GAP_US >= MUX1_BUS_ERROR_BACKOFF_US, "shot gap spans a BUS_ERROR pause");
 
 // canTaskTwai only. Armed by an isolated BUS_ERROR (low TEC re-checked at send):
 // one fast-path DMS clone of a stock frame received after it, never retried.
 static bool mux1IsolatedShotArmed = false;
 static uint32_t mux1IsolatedShotArmedMs = 0;
+// Live rate-limit state on the monotonic esp_timer clock (no millis() wrap). Neither
+// resetRuntimeStats() nor a TWAI restart clears it, so a reset cannot allow a second shot.
+static int64_t mux1LastBusFaultUs = -MUX1_ISOLATED_SHOT_GAP_US;
+static int64_t mux1IsolatedShotLastTryUs = -MUX1_ISOLATED_SHOT_GAP_US;
 static int64_t mux1KeepaliveLastTxUs = 0;   // 0 = no keepalive awaiting collision attribution.
 static uint32_t mux1KeepaliveDeferredSlotMs = 0;
 static bool dmsClearedLastOkValid = false;
@@ -117,6 +128,7 @@ static inline bool mux1RetryReadyNow() {
              mux1RetrySpacingUs(mux1Retry.left, mux1Retry.fromKeepalive);
 }
 static void canTwaiHandleAlerts();
+static bool mux1KeepaliveSafeWindow(uint32_t nowMs);
 
 static void dmsRecordTx(esp_err_t err) {
   portENTER_CRITICAL(&canRecoveryMux);
@@ -142,6 +154,7 @@ static void dmsRecordTx(esp_err_t err) {
 // canTaskTwai only. The shot is for a stock frame received after the isolated BUS_ERROR.
 static bool mux1IsolatedShotReady(uint32_t receivedMs) {
   return mux1IsolatedShotArmed && (int32_t)(receivedMs - mux1IsolatedShotArmedMs) >= 0 &&
+         esp_timer_get_time() - mux1IsolatedShotLastTryUs >= MUX1_ISOLATED_SHOT_GAP_US &&
          twaiNonSummonAdmissionOpen();
 }
 
@@ -207,12 +220,15 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
     const bool dmsChanged = dmsApplyFinal(out.data);
     if ((!managed || displayGenerationValid) && (!requireDms || dmsChanged) &&
         (!requireVisionChange || (displayGenerationValid && visionChanged))) {
+      const bool fromKeepalive = keepalive || (retry && mux1Retry.fromKeepalive);
+      // Final gate for every path, sampled last: alerts, controller status, alerts again,
+      // then only flag/counter checks before twai_transmit(). Residual race: a fault
+      // latched after the second alert read is invisible to software until after enqueue.
+      canTwaiHandleAlerts();
       twai_status_info_t st = {};
       const bool running = twai_get_status_info(&st) == ESP_OK && st.state == TWAI_STATE_RUNNING;
-      const bool fromKeepalive = keepalive || (retry && mux1Retry.fromKeepalive);
+      canTwaiHandleAlerts();
       if (managed) {
-        // A fault arriving during the final checks cancels even the last retry/keepalive.
-        canTwaiHandleAlerts();
         const bool active = retry ? (mux1Retry.left != 0u) : mux1Keepalive.valid;
         const uint32_t maxAgeMs = fromKeepalive ? MUX1_KEEPALIVE_MAX_AGE_MS : MUX1_RETRY_MAX_AGE_MS;
         const bool retryWindowExpired = retry && fromKeepalive &&
@@ -222,7 +238,8 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
           xSemaphoreGive(canTxBarrierMutex);
           return ESP_ERR_INVALID_STATE;
         }
-        if (st.msgs_to_tx) {
+        // Keepalive-derived retries re-check the stock 0x3FD phase guard too.
+        if (st.msgs_to_tx || (fromKeepalive && !mux1KeepaliveSafeWindow(nowMs))) {
           xSemaphoreGive(canTxBarrierMutex);
           return ESP_ERR_TIMEOUT;
         }
@@ -230,8 +247,7 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
         // Final retry: this frame already lost the first send and MUX1_RETRY_MAX - 1 retries.
         if (retry && !mux1Retry.left && !fromKeepalive) mux1RetryExhaustedCount++;
       } else if (isolatedShot) {
-        // Re-read alerts: an ERR_PASS/BUS_OFF or second BUS_ERROR disarms the shot.
-        canTwaiHandleAlerts();
+        // The alert reads above disarm on ERR_PASS/BUS_OFF or a second BUS_ERROR.
         const bool shotOk = running && !st.msgs_to_tx &&
             st.tx_error_counter < MUX1_ISOLATED_SHOT_TEC_LIMIT &&
             st.rx_error_counter < TWAI_ERROR_PASSIVE_COUNTER &&
@@ -241,6 +257,11 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
           xSemaphoreGive(canTxBarrierMutex);
           return ESP_ERR_INVALID_STATE;
         }
+        mux1IsolatedShotLastTryUs = esp_timer_get_time();
+      } else if (!running || !autopilotControlAdmissionOpen()) {
+        // A fault read just now also stops a first stock clone.
+        xSemaphoreGive(canTxBarrierMutex);
+        return ESP_ERR_INVALID_STATE;
       }
       // Only mux1RetryService() may retry a colliding clone.
       out.flags = TWAI_MSG_FLAG_SS;
@@ -1421,6 +1442,33 @@ static bool dmsTransmit(const twai_message_t &src, uint32_t receivedMs = (uint32
       receivedMs, true);
   dmsRecordTx(err);
   return true;
+}
+
+// canTaskTwai only. 0x3FD fast path for one drained frame, then the in-drain
+// retry service. A stock mux1 frame supersedes the pending retry before anything
+// is serviced, so an older payload never goes out after it, even when this frame
+// gets no DMS clone. Shortcut: a newer stock frame still queued in RX is unseen;
+// safe while stock mux1 is far slower than the MUX1_RETRY_MAX_AGE_MS retry limit.
+static bool mux1DrainFastPath(const twai_message_t &f, uint32_t countryRxEpoch,
+                              uint32_t stockRxMs, uint8_t rxBudget) {
+  bool mux1StockClaimed = false;
+  if (!f.extd && !f.rtr && f.identifier == 0x3FD && f.data_length_code == 8u) {
+    const bool isMux1 = readMuxID(f.data) == 1u;
+    mux1ObserveAny3fd(stockRxMs, isMux1);
+    if (isMux1) {
+      mux1Retry.left = 0;
+      visionControlCacheStock(VISION_CONTROL_CHASSIS_PURE, f.data, countryRxEpoch, stockRxMs);
+      mux1KeepaliveObserveStock(f, countryRxEpoch, stockRxMs);
+      mux1StockClaimed = dmsTransmit(f, stockRxMs);
+    }
+  }
+  // A full drain must not starve a pending retry: read alerts first so a bus
+  // error still cancels it.
+  if (mux1Retry.left && (rxBudget % TWAI_RX_RETRY_SERVICE_FRAMES) == 0u) {
+    canTwaiHandleAlerts();
+    mux1RetryService();
+  }
+  return mux1StockClaimed;
 }
 
 static void dmsObserveStock(const uint8_t *data, uint8_t dlc) {

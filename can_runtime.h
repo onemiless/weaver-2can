@@ -177,13 +177,15 @@ static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
   const bool pause = longBackoff || (errorMask & TWAI_ALERT_BUS_ERROR);
   const int64_t nowUs = esp_timer_get_time();
   portENTER_CRITICAL(&canRecoveryMux);
-  // Isolated: a lone BUS_ERROR with no pause running and no BUS_ERROR in the last gap.
+  // Isolated: a lone BUS_ERROR, no pause running, and a full gap since both the last
+  // bus fault and the last shot attempt (live state, not the resettable alert window).
   const bool isolatedBusError = pause && !longBackoff && nowUs >= mux1BackoffUntilUs &&
-      (!(canTwaiErrorAlertWindow.seenMask & TWAI_ALERT_BUS_ERROR) ||
-       (uint32_t)(now - canTwaiErrorAlertWindow.lastBusErrorMs) >= MUX1_ISOLATED_BUS_ERROR_GAP_MS);
+      nowUs - mux1LastBusFaultUs >= MUX1_ISOLATED_SHOT_GAP_US &&
+      nowUs - mux1IsolatedShotLastTryUs >= MUX1_ISOLATED_SHOT_GAP_US;
+  if (pause) mux1LastBusFaultUs = nowUs;
   canTwaiErrorAlertWindow.seenMask |= errorMask;
   if (pause) {
-    const int64_t untilUs = nowUs + (longBackoff ? 1000000 : 250000);
+    const int64_t untilUs = nowUs + (longBackoff ? MUX1_LONG_BACKOFF_US : MUX1_BUS_ERROR_BACKOFF_US);
     if (untilUs > mux1BackoffUntilUs) mux1BackoffUntilUs = untilUs;
     if (busOff) mux1BackoffBusOffCount++;
     else if (longBackoff) mux1BackoffErrPassCount++;
@@ -517,22 +519,7 @@ static void canTaskTwai(void* arg) {
                                        (uint32_t)millis());
       // 0x3FD mux1 fast path: the DMS clone is sent before RX-gap accounting,
       // capture, and normal decoding to keep it close to the stock frame.
-      bool mux1StockClaimed = false;
-      if (!f.extd && !f.rtr && f.identifier == 0x3FD && f.data_length_code == 8u) {
-        const bool isMux1 = readMuxID(f.data) == 1u;
-        mux1ObserveAny3fd(stockRxMs, isMux1);
-        if (isMux1) {
-          visionControlCacheStock(VISION_CONTROL_CHASSIS_PURE, f.data, countryRxEpoch, stockRxMs);
-          mux1KeepaliveObserveStock(f, countryRxEpoch, stockRxMs);
-          mux1StockClaimed = dmsTransmit(f, stockRxMs);
-        }
-      }
-      // A full drain must not starve a pending retry: read alerts first so a bus
-      // error still cancels it.
-      if (mux1Retry.left && (rxBudget % TWAI_RX_RETRY_SERVICE_FRAMES) == 0u) {
-        canTwaiHandleAlerts();
-        mux1RetryService();
-      }
+      const bool mux1StockClaimed = mux1DrainFastPath(f, countryRxEpoch, stockRxMs, rxBudget);
       // Keep the supervisor heartbeat alive even under sustained CAN B traffic.
       const uint32_t frameNow = (uint32_t)millis();
       canTaskTwaiHeartbeatMs = frameNow;

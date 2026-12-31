@@ -92,7 +92,8 @@ uint32_t pendingAlerts=0,faultDuringStatus=0;
 esp_err_t statusResult=ESP_OK;
 esp_err_t twai_get_status_info(twai_status_info_t*s){
  *s=status;pendingAlerts|=faultDuringStatus;faultDuringStatus=0;return statusResult;}
-esp_err_t twai_read_alerts(uint32_t*a,int wait){assert(!wait);*a=pendingAlerts;pendingAlerts=0;return ESP_OK;}
+void(*alertHook)()=nullptr; // Controller state change that lands during an alert read.
+esp_err_t twai_read_alerts(uint32_t*a,int wait){assert(!wait);if(alertHook){auto h=alertHook;alertHook=nullptr;h();}*a=pendingAlerts;pendingAlerts=0;return ESP_OK;}
 uint32_t canTwaiBusOffCount=0;
 void recordTwaiBusOffSnapshot(const twai_status_info_t&,uint32_t){}
 '''
@@ -108,6 +109,8 @@ for name in ('getBit','dmsControlActive','dmsApplyFinal','autopilotControlTransp
 code+=function('mux1CancelPendingLocked')+function('mux1RetryService')
 code+=function('mux1ObserveAny3fd')+function('mux1KeepaliveSafeWindow')
 code+=function('mux1KeepaliveObserveStock')+function('mux1KeepaliveService')
+code+=re.search(r'^static constexpr uint8_t\s+TWAI_RX_RETRY_SERVICE_FRAMES = \d+;$',logic,re.M).group(0)+'\n'
+code+=function('mux1DrainFastPath')
 code+=r'''
 void reset(uint32_t now=100){fakeNow=lastDASStatusMillis=now;canTxBarrierState={1,3};
  apSinceMs=millis()-DMS_AP_ENGAGE_DELAY_MS_PURE;
@@ -120,7 +123,8 @@ void reset(uint32_t now=100){fakeNow=lastDASStatusMillis=now;canTxBarrierState={
  mux1KeepaliveLastTxUs=0;mux1KeepaliveDeferredSlotMs=0;dmsClearedLastOkValid=false;dmsClearedMaxGapMs=0;
  dmsTxFailBackoffCount=dmsTxFailTimeoutCount=dmsTxFailOtherCount=0;
  mux1BackoffBusErrorCount=mux1BackoffErrPassCount=mux1BackoffBusOffCount=0;mux1RetryExhaustedCount=0;
- mux1KeepaliveDeferredCount=mux1KeepaliveCollisionCount=mux1IsolatedShotCount=0;}
+ mux1KeepaliveDeferredCount=mux1KeepaliveCollisionCount=mux1IsolatedShotCount=0;
+ mux1LastBusFaultUs=mux1IsolatedShotLastTryUs=-MUX1_ISOLATED_SHOT_GAP_US;alertHook=nullptr;}
 void releaseAp(){dasAutopilotState4=2;}
 void expireRx(){fakeNow=3101;lastDASStatusMillis=3101;}
 void recover(){++canTxBarrierState.epoch;}
@@ -561,14 +565,83 @@ int main(){
  reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);result=ESP_ERR_TIMEOUT;assert(dmsTransmit(dmsStock));
  assert(sends==1&&!mux1IsolatedShotCount&&!mux1Retry.left&&dmsTxFailTimeoutCount==1);
  result=ESP_OK;fakeNow+=2;mux1RetryService();assert(sends==1);
+ // Review fix 1: shot attempts are >= 1000 ms apart on the monotonic us clock, measured from
+ // the last real attempt, and neither a stats reset nor a TWAI restart forgets that history.
+ reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);fakeNow+=240;assert(dmsTransmit(dmsStock));
+ assert(sends==1&&mux1IsolatedShotCount==1);status.msgs_to_tx=0;
+ fakeNow+=760;alert(TWAI_ALERT_BUS_ERROR);assert(!mux1IsolatedShotArmed); // 1000 ms after the fault, 760 ms after the try.
+ assert(dmsTransmit(dmsStock));assert(sends==1);
+ for(int edge=0;edge<2;++edge){ // 999.999 ms refused, 1000.000 ms allowed.
+  reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);assert(dmsTransmit(dmsStock));assert(sends==1);status.msgs_to_tx=0;
+  if(edge==0){fakeNow+=999;subMsUs=999;}else fakeNow+=1000;
+  alert(TWAI_ALERT_BUS_ERROR);assert(mux1IsolatedShotArmed==(edge==1));
+  assert(dmsTransmit(dmsStock));assert(sends==1+edge&&mux1IsolatedShotCount==1u+edge);
+ }
+ for(int edge=0;edge<2;++edge){ // The send-time limiter holds even if the shot is armed.
+  reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);assert(dmsTransmit(dmsStock));assert(sends==1);status.msgs_to_tx=0;
+  if(edge==0){fakeNow+=999;subMsUs=999;}else fakeNow+=1000;
+  mux1BackoffUntilUs=esp_timer_get_time()+MUX1_BUS_ERROR_BACKOFF_US;mux1IsolatedShotArmed=true;mux1IsolatedShotArmedMs=millis();
+  assert(dmsTransmit(dmsStock));assert(sends==1+edge);
+ }
+ for(int restart=0;restart<2;++restart){
+  reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);assert(dmsTransmit(dmsStock));assert(sends==1);status.msgs_to_tx=0;
+  if(restart)canTwaiResetErrorAlertWindow();else canTwaiErrorAlertWindow={}; // resetRuntimeStats() clears this.
+  fakeNow+=400;alert(TWAI_ALERT_BUS_ERROR);assert(!mux1IsolatedShotArmed);
+  assert(dmsTransmit(dmsStock));assert(sends==1&&mux1IsolatedShotCount==1);
+ }
+ // Review fix 2: alerts, then status, then alerts again right before enqueue, on every path.
+ for(int flip=0;flip<3;++flip){ // Error passive (REC/TEC) or not running appears during the first alert read.
+  reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);
+  alertHook=flip==0?+[]{status.rx_error_counter=TWAI_ERROR_PASSIVE_COUNTER;}:
+            flip==1?+[]{status.tx_error_counter=MUX1_ISOLATED_SHOT_TEC_LIMIT;}:+[]{status.state=0;};
+  assert(dmsTransmit(dmsStock));assert(!sends&&!held&&!mux1IsolatedShotCount);
+ }
+ reset();dmsOn=true;alertHook=+[]{status.state=0;};assert(dmsTransmit(dmsStock));assert(!sends&&!held);
+ for(uint32_t fault:{TWAI_ALERT_ERR_PASS,TWAI_ALERT_BUS_OFF,TWAI_ALERT_BUS_ERROR}){ // First stock clone.
+  reset();dmsOn=true;faultDuringStatus=fault;assert(dmsTransmit(dmsStock));
+  assert(!sends&&!held&&!autopilotControlAdmissionOpen());
+  reset();dmsOn=true;alertHook=+[]{pendingAlerts|=TWAI_ALERT_ERR_PASS;};assert(dmsTransmit(dmsStock));
+  assert(!sends&&!held&&!autopilotControlAdmissionOpen());
+ }
+ // Review fix 3: a newer stock mux1 frame on an in-drain service slot supersedes the old retry,
+ // even when it gets no DMS clone; other frames on that slot still service the retry.
+ {
+  auto old=dmsStock;old.data[1]=0x11;auto newer=stock;newer.data[1]=0x22; // newer: bit43 already clear.
+  auto armOld=[&]{reset();dmsOn=true;assert(dmsTransmit(old));assert(sends==1);lose();fakeNow+=2;
+   assert(mux1RetryReadyNow());};
+  armOld();assert(!mux1DrainFastPath(newer,1,millis(),TWAI_RX_RETRY_SERVICE_FRAMES));
+  assert(sends==1&&!mux1Retry.left);
+  fakeNow+=2;mux1RetryService();assert(sends==1);
+  armOld();auto newerDms=dmsStock;newerDms.data[1]=0x33;
+  assert(mux1DrainFastPath(newerDms,1,millis(),TWAI_RX_RETRY_SERVICE_FRAMES));
+  assert(sends==2&&sent.data[1]==0x33&&mux1Retry.left==MUX1_RETRY_MAX&&!mux1Retry.due);
+  armOld();auto other=stock;other.identifier=0x3C2;
+  assert(!mux1DrainFastPath(other,1,millis(),TWAI_RX_RETRY_SERVICE_FRAMES-1));assert(sends==1); // Not a slot.
+  assert(!mux1DrainFastPath(other,1,millis(),TWAI_RX_RETRY_SERVICE_FRAMES));
+  assert(sends==2&&sent.data[1]==0x11&&mux1Retry.left==MUX1_RETRY_MAX-1);
+  armOld();pendingAlerts=TWAI_ALERT_BUS_ERROR; // Alerts are read before the in-drain retry.
+  assert(!mux1DrainFastPath(other,1,millis(),TWAI_RX_RETRY_SERVICE_FRAMES));assert(sends==1&&!mux1Retry.left);
+  auto mux2=dmsStock;mux2.data[0]=2;armOld();
+  assert(!mux1DrainFastPath(mux2,1,millis(),TWAI_RX_RETRY_SERVICE_FRAMES));assert(sends==2&&sent.data[1]==0x11);
+ }
+ // Review fix 4: a keepalive-derived retry re-checks the phase guard (100 ms cadence, +/-12 ms).
+ reset(1000);dmsOn=true;mux1ObserveAny3fd(900,false);mux1ObserveAny3fd(1000,true);
+ visionControlCacheStock(0,dmsStock.data,1,1000);mux1KeepaliveObserveStock(dmsStock,1,1000);
+ fakeNow=1087;mux1KeepaliveService();assert(sends==1&&mux1Retry.left==3&&mux1Retry.fromKeepalive);
+ lose();fakeNow=1088;mux1RetryService();assert(sends==1&&mux1Retry.left==3); // 88 ms: inside the guard.
+ fakeNow=1102;mux1RetryService();assert(sends==1);
+ fakeNow=1103;mux1RetryService();assert(sends==1&&!mux1Retry.left); // 15 ms retry window ends.
 }
 '''
 # The retry runs only after the RX drain and the second alert read of the loop.
 task=runtime[runtime.index('static void canTaskTwai('):]
-assert task.count('mux1RetryService();')==2
+assert task.count('mux1RetryService();')==1
 assert task.count('mux1KeepaliveService();')==1
-assert 'mux1ObserveAny3fd(stockRxMs, isMux1);' in task
-assert 'mux1KeepaliveObserveStock(f, countryRxEpoch, stockRxMs);' in task
+fast=logic[logic.index('static bool mux1DrainFastPath('):logic.index('static void dmsObserveStock(')]
+assert 'const bool mux1StockClaimed = mux1DrainFastPath(f, countryRxEpoch, stockRxMs, rxBudget);' in task
+assert 'mux1ObserveAny3fd(stockRxMs, isMux1);' in fast
+assert 'mux1KeepaliveObserveStock(f, countryRxEpoch, stockRxMs);' in fast
+assert fast.index('mux1Retry.left = 0;') < fast.index('dmsTransmit(f, stockRxMs)') < fast.index('mux1RetryService();')
 assert 'const uint32_t rxWaitTicks = mux1RetryReadyNow() ? 0u' in task
 assert 'esp_err_t rxResult = twai_receive(&f, rxWaitTicks);' in task
 assert 'delayMicroseconds(' not in task
@@ -578,9 +651,9 @@ assert '__atomic_load_n(&canTxEpochFast, __ATOMIC_ACQUIRE)' in core
 assert '__atomic_store_n(&canTxEpochFast, canTxBarrierState.epoch, __ATOMIC_RELEASE)' in runtime
 assert task.index('rxResult = rxBudget') < task.rindex('canTwaiHandleAlerts();') < task.rindex('mux1RetryService();') < task.index('mux1KeepaliveService();') < task.index('twai_get_status_info')
 drain=task[task.index('while (rxBudget < TWAI_RX_DRAIN_BUDGET'):task.index('rxResult = rxBudget')]
-in_drain=drain[drain.index('if (mux1Retry.left && (rxBudget % TWAI_RX_RETRY_SERVICE_FRAMES) == 0u) {'):]
+assert 'mux1DrainFastPath(' in drain
+in_drain=fast[fast.index('if (mux1Retry.left && (rxBudget % TWAI_RX_RETRY_SERVICE_FRAMES) == 0u) {'):]
 assert in_drain.index('canTwaiHandleAlerts();') < in_drain.index('mux1RetryService();')
-assert drain.index('dmsTransmit(f, stockRxMs)') < drain.index('TWAI_RX_RETRY_SERVICE_FRAMES')
 assert 'vTaskDelay(1);' in task and 'TWAI_RX_DRAIN_BUDGET' in drain
 with tempfile.TemporaryDirectory() as d:
  source=Path(d)/'vision3fd.cpp';exe=Path(d)/'vision3fd';source.write_text(code)

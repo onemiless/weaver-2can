@@ -91,7 +91,15 @@ for key in DMS_KEYS:
 # ERR_PASS/BUS_OFF keep the strict 1000 ms stop; only a lone BUS_ERROR may arm the shot.
 observe = RUNTIME[RUNTIME.index("static void canTwaiObserveErrorAlerts("):handler_start]
 assert "const bool longBackoff = busOff || (errorMask & TWAI_ALERT_ERR_PASS);" in observe
-assert "(longBackoff ? 1000000 : 250000)" in observe
+assert "(longBackoff ? MUX1_LONG_BACKOFF_US : MUX1_BUS_ERROR_BACKOFF_US)" in observe
+assert 'static_assert(MUX1_LONG_BACKOFF_US == 1000000,' in LOGIC  # Compile-time lock.
+assert 'static_assert(MUX1_BUS_ERROR_BACKOFF_US == 250000,' in LOGIC
+assert "nowUs - mux1LastBusFaultUs >= MUX1_ISOLATED_SHOT_GAP_US" in observe
+assert "nowUs - mux1IsolatedShotLastTryUs >= MUX1_ISOLATED_SHOT_GAP_US" in observe
+# The shot rate limit is live safety state: diagnostic resets and restarts never clear it.
+restart = RUNTIME[RUNTIME.index("static void canTwaiResetErrorAlertWindow()"):RUNTIME.index("static void canTwaiObserveErrorAlerts(")]
+for live in ("mux1LastBusFaultUs", "mux1IsolatedShotLastTryUs"):
+    assert live not in reset and live not in restart, live
 assert "const bool isolatedBusError = pause && !longBackoff && nowUs >= mux1BackoffUntilUs &&" in observe
 assert "mux1IsolatedShotArmed = isolatedBusError;" in observe
 assert "mux1IsolatedShotArmed = false;" in RUNTIME[RUNTIME.index("static void canTwaiResetErrorAlertWindow()"):]
@@ -99,7 +107,16 @@ transmit = LOGIC[LOGIC.index("static esp_err_t mux1DisplayTransmit("):LOGIC.inde
 assert "const bool isolatedShot = !admissionOpen && !managed && requireDms &&" in transmit
 assert "st.tx_error_counter < MUX1_ISOLATED_SHOT_TEC_LIMIT" in transmit
 assert "st.rx_error_counter < TWAI_ERROR_PASSIVE_COUNTER" in transmit
-assert transmit.index("} else if (isolatedShot) {") < transmit.index("canTwaiHandleAlerts();", transmit.index("} else if (isolatedShot) {"))
+# Final gate: alerts, status, alerts, then no further status read before enqueue.
+gate = transmit.index("const bool fromKeepalive")
+first = transmit.index("canTwaiHandleAlerts();", gate)
+status = transmit.index("twai_get_status_info(&st)", first)
+second = transmit.index("canTwaiHandleAlerts();", status)
+send = transmit.index("autopilotControlTransmitLocked(&out, 0)", second)
+assert "twai_get_status_info(" not in transmit[second:send]
+assert transmit.index("} else if (isolatedShot) {", second) < transmit.index("mux1IsolatedShotLastTryUs = esp_timer_get_time();", second) < send
+assert "} else if (!running || !autopilotControlAdmissionOpen()) {" in transmit[second:send]
+assert "(fromKeepalive && !mux1KeepaliveSafeWindow(nowMs))" in transmit[second:send]
 assert "if (err == ESP_OK) mux1IsolatedShotCount++; // Never arms a retry." in transmit
 
 print("v3.28.3 TWAI error-alert diagnostics contract: PASS")
