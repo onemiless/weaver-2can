@@ -66,7 +66,7 @@ struct MCP2515{enum ERROR{ERROR_OK,ERROR_FAIL};ERROR sendMessage(const can_frame
 void canATraceRecordTx(const can_frame*f,McpTxResultReason,MCP2515::ERROR,uint8_t){tracedA=*f;++tracesA;}
 twai_message_t sent{};int sends=0;esp_err_t result=0;
 constexpr int TWAI_STATE_RUNNING=1;
-struct twai_status_info_t{int state=TWAI_STATE_RUNNING;uint32_t msgs_to_tx=0,msgs_to_rx=0,tx_failed_count=0,arb_lost_count=0;} status;
+struct twai_status_info_t{int state=TWAI_STATE_RUNNING;uint32_t msgs_to_tx=0,msgs_to_rx=0,tx_failed_count=0,arb_lost_count=0,tx_error_counter=0,rx_error_counter=0;} status;
 esp_err_t twai_transmit(const twai_message_t*f,int wait){assert(held&&wait==0&&f->flags==TWAI_MSG_FLAG_SS);sent=*f;++sends;if(result==ESP_OK)++status.msgs_to_tx;return result;}
 esp_err_t can3fdTimingTransmit(const twai_message_t*f,int wait,uint8_t){return twai_transmit(f,wait);}
 #if __has_include("vision_speed_control_pure.h")
@@ -116,7 +116,11 @@ void reset(uint32_t now=100){fakeNow=lastDASStatusMillis=now;canTxBarrierState={
  labMenuEnabled=twaiReady=mcpReady=admission=true;canTxAdministrativeHold=busy=mcpFail=false;takeHook=nullptr;
  generation=1;dmsOn=false;dmsTxOk=dmsTxFail=0;dmsLastTxValid=false;sends=sendsA=tracesA=0;canBTxTraceSeq=0;result=0;
  visionControlRequestDisabledState=true;visionControlBus=0;visionControlTxOk=visionControlTxFail=0;
- visionControlStock[0]={};visionControlStock[1]={};}
+ visionControlStock[0]={};visionControlStock[1]={};
+ mux1KeepaliveLastTxUs=0;mux1KeepaliveDeferredSlotMs=0;dmsClearedLastOkValid=false;dmsClearedMaxGapMs=0;
+ dmsTxFailBackoffCount=dmsTxFailTimeoutCount=dmsTxFailOtherCount=0;
+ mux1BackoffBusErrorCount=mux1BackoffErrPassCount=mux1BackoffBusOffCount=0;mux1RetryExhaustedCount=0;
+ mux1KeepaliveDeferredCount=mux1KeepaliveCollisionCount=mux1IsolatedShotCount=0;}
 void releaseAp(){dasAutopilotState4=2;}
 void expireRx(){fakeNow=3101;lastDASStatusMillis=3101;}
 void recover(){++canTxBarrierState.epoch;}
@@ -154,15 +158,16 @@ int main(){
  assert(sends==1&&sent.data[5]==0x80&&sent.data[6]==0xA2);
  for(int i=0;i<8;++i)if(i!=5)assert(sent.data[i]==dmsStock.data[i]);
  // A failed DMS enqueue still claims the frame and is counted.
- reset();dmsOn=true;result=ESP_FAIL;assert(dmsTransmit(dmsStock));assert(dmsTxFail==1&&dmsTxOk==0);
+ reset();dmsOn=true;result=ESP_FAIL;assert(dmsTransmit(dmsStock));assert(dmsTxFail==1&&dmsTxOk==0&&dmsTxFailOtherCount==1);
  can_frame body;
  // Only passive/bus errors pause both CAN-B clone paths. A later error restarts the full window.
  for(auto alert:{TWAI_ALERT_ERR_PASS,TWAI_ALERT_BUS_ERROR}){
   const unsigned pauseMs=alert==TWAI_ALERT_BUS_ERROR?250:1000;
-  reset(UINT32_MAX-500);
+  reset(UINT32_MAX-500);status.tx_error_counter=MUX1_ISOLATED_SHOT_TEC_LIMIT; // High TEC: no isolated shot.
   visionControlCacheStock(0,stock.data,1,millis());
   canTwaiObserveErrorAlerts(alert,false,millis());
   dmsOn=true;assert(dmsTransmit(dmsStock));assert(!sends&&!canBTxTraceSeq&&!held);
+  assert(dmsTxFail==1&&dmsTxFailBackoffCount==1); // TEC-blocked shot also counts as backoff.
   dmsOn=false;fakeNow+=pauseMs-1;visionControlObserveStock(stock,1,false);assert(!sends);
   canTwaiObserveErrorAlerts(alert,false,millis());
   fakeNow+=100;
@@ -201,7 +206,7 @@ int main(){
    mux1RetryService();mux1RetryService();assert(sends==i+1&&canBTxTraceSeq==unsigned(sends)&&!held);
    assert(!memcmp(sent.data,first.data,8)&&sent.flags==TWAI_MSG_FLAG_SS);
    ++fakeNow;subMsUs=0;}
-  lose();fakeNow+=3;mux1RetryService();assert(sends==11&&!mux1Retry.left);
+  lose();fakeNow+=3;mux1RetryService();assert(sends==11&&!mux1Retry.left&&mux1RetryExhaustedCount==1);
   assert(visionControlTxOk==11&&!visionControlTxFail&&dmsTxOk==(dms?11u:0u)&&!dmsTxFail);
   // Crossing one millisecond tick with sub-ms spacing, including millis() rollover.
   arm(UINT32_MAX);subMsUs=800;lose();++fakeNow;subMsUs=99;mux1RetryService();assert(sends==1);
@@ -211,6 +216,7 @@ int main(){
   reset();dmsOn=dms;visionControlCacheStock(0,dmsStock.data,1,millis());busy=true;
   if(dms)assert(dmsTransmit(dmsStock));else visionControlObserveStock(dmsStock,1,false);
   assert(!sends&&mux1Retry.left==10&&mux1Retry.due&&mux1RetryReadyNow()&&!held);
+  assert(dmsTxFailTimeoutCount==unsigned(dms));
   busy=false;mux1RetryService();assert(sends==1&&mux1Retry.left==9&&!mux1Retry.due);
   status.msgs_to_tx=0;mux1RetryService();assert(!mux1Retry.left);
   // Busy initial retry cancels cleanly if epoch/generation/AP changes before the lock frees.
@@ -364,6 +370,7 @@ int main(){
  // +15 ms double-send confirm and 120 ms low-frequency single-shot keepalive.
  {
   auto rxStock=[&](const twai_message_t& m,bool transmit=true){
+   if(!mux1BusPhase.hasLast)mux1ObserveAny3fd(millis()-500u, true);
    mux1ObserveAny3fd(millis(), true);
    visionControlCacheStock(0,m.data,canTxBarrierState.epoch,millis());
    mux1KeepaliveObserveStock(m,canTxBarrierState.epoch,millis());
@@ -394,6 +401,7 @@ int main(){
   ++fakeNow;subMsUs=0;mux1RetryService();assert(sends==6&&mux1Retry.left==1&&dmsTxOk==6);
   lose();fakeNow+=1;subMsUs=999;mux1RetryService();assert(sends==6);
   ++fakeNow;subMsUs=0;mux1RetryService();assert(sends==7&&mux1Retry.left==0&&dmsTxOk==7);
+  assert(!mux1RetryExhaustedCount); // Keepalive retry budget is not the MUX1_RETRY_MAX budget.
   lose();fakeNow+=2;subMsUs=0;mux1RetryService();assert(sends==7&&!mux1Retry.left);
   // Busy TX queue or barrier defers without dropping keepalive.
   fakeNow+=114;status.msgs_to_tx=1;mux1KeepaliveService();assert(sends==7&&mux1Keepalive.valid);
@@ -412,6 +420,10 @@ int main(){
   // Keepalive retry stops on bus fault or 15 ms armed age limit.
   reset();dmsOn=true;rxStock(dmsStock,false);fakeNow+=15;mux1KeepaliveService();assert(sends==1);
   lose();alert(TWAI_ALERT_BUS_ERROR);assert(!mux1Retry.left&&!mux1Keepalive.valid);
+  assert(mux1KeepaliveCollisionCount==1&&mux1BackoffBusErrorCount==1);
+  // A BUS_ERROR outside the 3 ms window is not attributed to the keepalive.
+  reset();dmsOn=true;rxStock(dmsStock,false);fakeNow+=15;mux1KeepaliveService();assert(sends==1);
+  fakeNow+=4;alert(TWAI_ALERT_BUS_ERROR);assert(!mux1KeepaliveCollisionCount);
   reset();dmsOn=true;rxStock(dmsStock,false);fakeNow+=15;mux1KeepaliveService();assert(sends==1);
   lose();fakeNow+=16;mux1RetryService();assert(sends==1&&!mux1Retry.left);
   // Multi-mux 0x3FD phase avoidance: 125 ms round-robin muxes defer the colliding 375 ms keepalive.
@@ -428,6 +440,7 @@ int main(){
   mux1ObserveAny3fd(725, false); // mux0 arrives at t=725
   fakeNow=727;mux1KeepaliveService();assert(sends==4); // < 3 ms post-non-mux1 guard
   fakeNow=728;mux1KeepaliveService();assert(sends==5); // 3 ms after mux0 -> fires safely!
+  assert(mux1KeepaliveDeferredCount==1); // One deferred slot, counted once.
   status.msgs_to_tx=0;mux1RetryService();
   // Guard band never stalls permanently if stock 0x3FD stops arriving (> period + 12 ms).
   reset();dmsOn=true;
@@ -458,8 +471,9 @@ int main(){
   }
   // Stock received during bus-error backoff resumes keepalive once the backoff ends.
   reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);fakeNow+=100;rxStock(dmsStock);
-  fakeNow+=149;mux1KeepaliveService();assert(!sends&&mux1Keepalive.valid);
-  ++fakeNow;mux1KeepaliveService();assert(sends==1&&sent.data[5]==0x80);
+  assert(sends==1&&mux1IsolatedShotCount==1&&!mux1Retry.left);status.msgs_to_tx=0;
+  fakeNow+=149;mux1KeepaliveService();assert(sends==1&&mux1Keepalive.valid);
+  ++fakeNow;mux1KeepaliveService();assert(sends==2&&sent.data[5]==0x80);
   // One 500 ms stock cycle: nothing is sent close to the next stock frame.
   reset();dmsOn=true;rxStock(dmsStock);assert(sends==1);
   for(int ms=1,expected=1;ms<500;++ms){
@@ -478,11 +492,80 @@ int main(){
   fakeNow=8;lastDASStatusMillis=8;mux1KeepaliveService();assert(!sends);
   fakeNow=9;lastDASStatusMillis=9;mux1KeepaliveService();assert(sends==1&&sent.data[5]==0x80);
  }
+ // P3: unknown 0x3FD cadence defers keepalive; both of the last two gaps are guarded.
+ reset();assert(!mux1KeepaliveSafeWindow(100));
+ mux1ObserveAny3fd(100,true);assert(!mux1BusPhase.periodMs&&!mux1KeepaliveSafeWindow(150));
+ reset();dmsOn=true;mux1ObserveAny3fd(millis(),true);mux1KeepaliveObserveStock(dmsStock,1,millis());
+ fakeNow+=15;mux1KeepaliveService();assert(!sends&&mux1Keepalive.valid&&mux1KeepaliveDeferredCount==1);
+ ++fakeNow;mux1KeepaliveService();assert(!sends&&mux1KeepaliveDeferredCount==1);
+ reset();for(uint32_t t:{1000u,1100u,1250u,1350u,1500u})mux1ObserveAny3fd(t,false); // 100/150 alternation
+ assert(mux1BusPhase.periodMs==150&&mux1BusPhase.prevPeriodMs==100);
+ assert(mux1KeepaliveSafeWindow(1560)&&mux1KeepaliveSafeWindow(1613)&&mux1KeepaliveSafeWindow(1663));
+ assert(!mux1KeepaliveSafeWindow(1588)&&!mux1KeepaliveSafeWindow(1600)&&!mux1KeepaliveSafeWindow(1612)); // 100 +/- 12
+ assert(!mux1KeepaliveSafeWindow(1638)&&!mux1KeepaliveSafeWindow(1662));                             // 150 +/- 12
+ mux1ObserveAny3fd(2200,false);assert(!mux1BusPhase.periodMs&&!mux1BusPhase.prevPeriodMs&&!mux1KeepaliveSafeWindow(2300));
+ // P1: backoff reasons are bucketed by the strongest alert of the batch.
+ reset();alert(TWAI_ALERT_BUS_ERROR);alert(TWAI_ALERT_ERR_PASS);alert(TWAI_ALERT_BUS_ERROR|TWAI_ALERT_ERR_PASS);
+ alert(TWAI_ALERT_BUS_OFF);canTwaiObserveErrorAlerts(0u,true,millis());alert(TWAI_ALERT_TX_FAILED);
+ assert(mux1BackoffBusErrorCount==1&&mux1BackoffErrPassCount==2&&mux1BackoffBusOffCount==2);
+ // P1: largest gap between successful cleared clones, restarted when DMS/bit43 stops needing a clone.
+ reset();dmsOn=true;assert(dmsTransmit(dmsStock));fakeNow+=120;assert(dmsTransmit(dmsStock));
+ fakeNow+=50;assert(dmsTransmit(dmsStock));assert(dmsClearedMaxGapMs==120);
+ assert(!dmsTransmit(stock));fakeNow+=5000;assert(dmsTransmit(dmsStock));assert(dmsClearedMaxGapMs==120);
+ dmsOn=false;assert(!dmsTransmit(dmsStock));dmsOn=true;fakeNow+=5000;assert(dmsTransmit(dmsStock));
+ fakeNow+=130;assert(dmsTransmit(dmsStock));assert(dmsClearedMaxGapMs==130&&dmsTxOk==6);
+ // P2: an isolated BUS_ERROR at low TEC allows one single-shot clone of a newer stock frame, never retried.
+ for(uint8_t tec:{0u,31u}){
+  reset();dmsOn=true;status.tx_error_counter=tec;alert(TWAI_ALERT_BUS_ERROR);
+  assert(mux1IsolatedShotArmed&&!autopilotControlAdmissionOpen());
+  fakeNow+=10;assert(dmsTransmit(dmsStock));
+  assert(sends==1&&sent.flags==TWAI_MSG_FLAG_SS&&sent.data[5]==0x80&&mux1IsolatedShotCount==1);
+  assert(!mux1IsolatedShotArmed&&!mux1Retry.left&&!held&&dmsTxOk==1);
+  lose();fakeNow+=2;mux1RetryService();assert(sends==1);             // The lost shot is not retried.
+  status.msgs_to_tx=0;assert(dmsTransmit(dmsStock));assert(sends==1&&dmsTxFailBackoffCount==1); // One shot only.
+  visionControlObserveStock(dmsStock,1,false);assert(sends==1);
+  fakeNow+=237;assert(dmsTransmit(dmsStock));assert(sends==1); // +249 ms: still paused.
+  ++fakeNow;assert(dmsTransmit(dmsStock));assert(sends==2&&mux1IsolatedShotCount==1); // Pause over: normal path.
+ }
+ // P2: high TEC, error-passive REC, a queued frame, an older stock frame or a non-DMS clone get no shot.
+ for(int reason=-1;reason<4;++reason){
+  reset(200);dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);
+  if(reason==-1)status.rx_error_counter=TWAI_ERROR_PASSIVE_COUNTER;
+  if(reason==0)status.tx_error_counter=MUX1_ISOLATED_SHOT_TEC_LIMIT;
+  if(reason==1)status.msgs_to_tx=1;
+  if(reason==2)assert(dmsTransmit(dmsStock,199));
+  else if(reason==3){visionControlCacheStock(0,dmsStock.data,1,millis());visionControlObserveStock(dmsStock,1,false);}
+  else assert(dmsTransmit(dmsStock));
+  assert(!sends&&!held&&!mux1IsolatedShotCount&&!mux1Retry.left);
+  assert(mux1IsolatedShotArmed==(reason>=2)); // Reasons 2/3 never reach the shot check.
+  status.tx_error_counter=status.rx_error_counter=0;status.msgs_to_tx=0;
+  if(reason<2){assert(dmsTransmit(dmsStock));assert(!sends);}
+ }
+ // P2: ERR_PASS, BUS_OFF, a repeated BUS_ERROR or an initial-send timeout keep the full stop.
+ for(uint32_t fault:{TWAI_ALERT_ERR_PASS,TWAI_ALERT_BUS_OFF,TWAI_ALERT_BUS_ERROR|TWAI_ALERT_ERR_PASS}){
+  reset();dmsOn=true;alert(fault);assert(!mux1IsolatedShotArmed);
+  fakeNow+=10;assert(dmsTransmit(dmsStock));assert(!sends);
+  reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);fakeNow+=5;alert(fault);assert(!mux1IsolatedShotArmed);
+  fakeNow+=5;assert(dmsTransmit(dmsStock));assert(!sends);
+  // A fault read during the shot's own status check cancels it (and starts the full pause).
+  reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);fakeNow+=5;faultDuringStatus=fault;
+  assert(dmsTransmit(dmsStock));assert(!sends&&!held&&!mux1IsolatedShotArmed);
+  fakeNow+=999;assert(!autopilotControlAdmissionOpen());
+ }
+ reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);fakeNow+=5;alert(TWAI_ALERT_BUS_ERROR); // Inside the pause.
+ assert(!mux1IsolatedShotArmed);assert(dmsTransmit(dmsStock));assert(!sends);
+ reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);fakeNow+=MUX1_ISOLATED_BUS_ERROR_GAP_MS-1;alert(TWAI_ALERT_BUS_ERROR);
+ assert(!mux1IsolatedShotArmed);assert(dmsTransmit(dmsStock));assert(!sends);
+ reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);fakeNow+=MUX1_ISOLATED_BUS_ERROR_GAP_MS;alert(TWAI_ALERT_BUS_ERROR);
+ assert(mux1IsolatedShotArmed);assert(dmsTransmit(dmsStock));assert(sends==1&&mux1IsolatedShotCount==1);
+ reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);result=ESP_ERR_TIMEOUT;assert(dmsTransmit(dmsStock));
+ assert(sends==1&&!mux1IsolatedShotCount&&!mux1Retry.left&&dmsTxFailTimeoutCount==1);
+ result=ESP_OK;fakeNow+=2;mux1RetryService();assert(sends==1);
 }
 '''
 # The retry runs only after the RX drain and the second alert read of the loop.
 task=runtime[runtime.index('static void canTaskTwai('):]
-assert task.count('mux1RetryService();')==1
+assert task.count('mux1RetryService();')==2
 assert task.count('mux1KeepaliveService();')==1
 assert 'mux1ObserveAny3fd(stockRxMs, isMux1);' in task
 assert 'mux1KeepaliveObserveStock(f, countryRxEpoch, stockRxMs);' in task
@@ -493,7 +576,12 @@ assert 'if (rxBudget < TWAI_RX_DRAIN_BUDGET) mux1RetryService();' in task
 assert 'if (rxBudget < TWAI_RX_DRAIN_BUDGET) mux1KeepaliveService();' in task
 assert '__atomic_load_n(&canTxEpochFast, __ATOMIC_ACQUIRE)' in core
 assert '__atomic_store_n(&canTxEpochFast, canTxBarrierState.epoch, __ATOMIC_RELEASE)' in runtime
-assert task.index('rxResult = rxBudget') < task.rindex('canTwaiHandleAlerts();') < task.index('mux1RetryService();') < task.index('mux1KeepaliveService();') < task.index('twai_get_status_info')
+assert task.index('rxResult = rxBudget') < task.rindex('canTwaiHandleAlerts();') < task.rindex('mux1RetryService();') < task.index('mux1KeepaliveService();') < task.index('twai_get_status_info')
+drain=task[task.index('while (rxBudget < TWAI_RX_DRAIN_BUDGET'):task.index('rxResult = rxBudget')]
+in_drain=drain[drain.index('if (mux1Retry.left && (rxBudget % TWAI_RX_RETRY_SERVICE_FRAMES) == 0u) {'):]
+assert in_drain.index('canTwaiHandleAlerts();') < in_drain.index('mux1RetryService();')
+assert drain.index('dmsTransmit(f, stockRxMs)') < drain.index('TWAI_RX_RETRY_SERVICE_FRAMES')
+assert 'vTaskDelay(1);' in task and 'TWAI_RX_DRAIN_BUDGET' in drain
 with tempfile.TemporaryDirectory() as d:
  source=Path(d)/'vision3fd.cpp';exe=Path(d)/'vision3fd';source.write_text(code)
  subprocess.run([os.environ.get('CXX','c++'),'-std=c++17','-Wall','-Wextra','-Werror','-Wno-misleading-indentation','-I',str(ROOT),str(source),'-o',str(exe)],check=True)

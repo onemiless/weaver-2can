@@ -168,17 +168,26 @@ static void canTwaiResetErrorAlertWindow() {
   mux1Retry = {};
   mux1Keepalive = {};
   mux1BusPhase = {};
+  mux1IsolatedShotArmed = false;
 }
 
 static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
                                       uint32_t now) {
   const bool longBackoff = busOff || (errorMask & TWAI_ALERT_ERR_PASS);
   const bool pause = longBackoff || (errorMask & TWAI_ALERT_BUS_ERROR);
+  const int64_t nowUs = esp_timer_get_time();
   portENTER_CRITICAL(&canRecoveryMux);
+  // Isolated: a lone BUS_ERROR with no pause running and no BUS_ERROR in the last gap.
+  const bool isolatedBusError = pause && !longBackoff && nowUs >= mux1BackoffUntilUs &&
+      (!(canTwaiErrorAlertWindow.seenMask & TWAI_ALERT_BUS_ERROR) ||
+       (uint32_t)(now - canTwaiErrorAlertWindow.lastBusErrorMs) >= MUX1_ISOLATED_BUS_ERROR_GAP_MS);
   canTwaiErrorAlertWindow.seenMask |= errorMask;
   if (pause) {
-    const int64_t untilUs = esp_timer_get_time() + (longBackoff ? 1000000 : 250000);
+    const int64_t untilUs = nowUs + (longBackoff ? 1000000 : 250000);
     if (untilUs > mux1BackoffUntilUs) mux1BackoffUntilUs = untilUs;
+    if (busOff) mux1BackoffBusOffCount++;
+    else if (longBackoff) mux1BackoffErrPassCount++;
+    else mux1BackoffBusErrorCount++;
   }
   if (errorMask & TWAI_ALERT_TX_FAILED)
     canTwaiErrorAlertWindow.lastTxFailedMs = now;
@@ -205,7 +214,15 @@ static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
   }
   portEXIT_CRITICAL(&canRecoveryMux);
 
+  if ((errorMask & TWAI_ALERT_BUS_ERROR) && mux1KeepaliveLastTxUs &&
+      nowUs - mux1KeepaliveLastTxUs <= MUX1_KEEPALIVE_COLLISION_WINDOW_US) {
+    mux1KeepaliveCollisionCount++;
+    mux1KeepaliveLastTxUs = 0;
+  }
   if (pause) {
+    // ERR_PASS/BUS_OFF or a repeated BUS_ERROR disarms; only an isolated one arms.
+    mux1IsolatedShotArmed = isolatedBusError;
+    mux1IsolatedShotArmedMs = now;
     mux1Retry.left = 0;
     mux1Keepalive.valid = false;
   } else if (errorMask & TWAI_ALERT_TX_FAILED) {
@@ -509,6 +526,12 @@ static void canTaskTwai(void* arg) {
           mux1KeepaliveObserveStock(f, countryRxEpoch, stockRxMs);
           mux1StockClaimed = dmsTransmit(f, stockRxMs);
         }
+      }
+      // A full drain must not starve a pending retry: read alerts first so a bus
+      // error still cancels it.
+      if (mux1Retry.left && (rxBudget % TWAI_RX_RETRY_SERVICE_FRAMES) == 0u) {
+        canTwaiHandleAlerts();
+        mux1RetryService();
       }
       // Keep the supervisor heartbeat alive even under sustained CAN B traffic.
       const uint32_t frameNow = (uint32_t)millis();

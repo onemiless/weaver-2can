@@ -746,6 +746,7 @@ static Mux1Keepalive mux1Keepalive = {};
 struct Mux1BusPhase {
   uint32_t lastAny3fdMs;
   uint16_t periodMs;
+  uint16_t prevPeriodMs; // Second-latest gap: alternating mux pages give two cadences.
   bool hasLast;
   bool lastWasMux1;
 };

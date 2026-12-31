@@ -71,4 +71,35 @@ for symbol in (
 ):
     assert symbol in reset
 
+# CAN-B 0x3FD DMS clone diagnostics are serialized in /api/system/stats and
+# cleared with the other runtime counters.
+LOGIC = (ROOT / "vehicle_logic.h").read_text(encoding="utf-8")
+stats_start = API.index("static String systemStatsToJson()")
+stats = API[stats_start:API.index("\n}\n", stats_start)]
+DMS_KEYS = (
+    "dmsTxOk", "dmsTxFail", "dmsTxFailBackoffCount", "dmsTxFailTimeoutCount",
+    "dmsTxFailOtherCount", "dmsClearedMaxGapMs", "mux1BackoffBusErrorCount",
+    "mux1BackoffErrPassCount", "mux1BackoffBusOffCount", "mux1RetryExhaustedCount",
+    "mux1KeepaliveDeferredCount", "mux1KeepaliveCollisionCount", "mux1IsolatedShotCount",
+)
+for key in DMS_KEYS:
+    assert f'jw.u32("{key}", {key});' in stats, key
+    assert f"static volatile uint32_t {key} = 0" in LOGIC or f" {key} = 0" in LOGIC, key
+    if key not in ("dmsTxOk", "dmsTxFail"):
+        assert key in reset, key
+
+# ERR_PASS/BUS_OFF keep the strict 1000 ms stop; only a lone BUS_ERROR may arm the shot.
+observe = RUNTIME[RUNTIME.index("static void canTwaiObserveErrorAlerts("):handler_start]
+assert "const bool longBackoff = busOff || (errorMask & TWAI_ALERT_ERR_PASS);" in observe
+assert "(longBackoff ? 1000000 : 250000)" in observe
+assert "const bool isolatedBusError = pause && !longBackoff && nowUs >= mux1BackoffUntilUs &&" in observe
+assert "mux1IsolatedShotArmed = isolatedBusError;" in observe
+assert "mux1IsolatedShotArmed = false;" in RUNTIME[RUNTIME.index("static void canTwaiResetErrorAlertWindow()"):]
+transmit = LOGIC[LOGIC.index("static esp_err_t mux1DisplayTransmit("):LOGIC.index("static void mux1ObserveAny3fd(")]
+assert "const bool isolatedShot = !admissionOpen && !managed && requireDms &&" in transmit
+assert "st.tx_error_counter < MUX1_ISOLATED_SHOT_TEC_LIMIT" in transmit
+assert "st.rx_error_counter < TWAI_ERROR_PASSIVE_COUNTER" in transmit
+assert transmit.index("} else if (isolatedShot) {") < transmit.index("canTwaiHandleAlerts();", transmit.index("} else if (isolatedShot) {"))
+assert "if (err == ESP_OK) mux1IsolatedShotCount++; // Never arms a retry." in transmit
+
 print("v3.28.3 TWAI error-alert diagnostics contract: PASS")

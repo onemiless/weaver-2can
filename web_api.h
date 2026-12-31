@@ -463,7 +463,7 @@ static String canTrafficStatsToJson() {
 
 static String systemStatsToJson() {
   String s;
-  s.reserve(5200);
+  s.reserve(5700);
   JsonWriterArduino jw(s);
   const uint32_t freeHeap = ESP.getFreeHeap();
   const uint32_t minFreeHeap = ESP.getMinFreeHeap();
@@ -633,6 +633,20 @@ static String systemStatsToJson() {
   jw.u32("twaiRxOverrunCount", (uint32_t)((twaiStatusOk ? twaiNow.rx_overrun_count : 0)));
   jw.u32("twaiArbLostCount", (uint32_t)((twaiStatusOk ? twaiNow.arb_lost_count : 0)));
   jw.u32("twaiBusErrorCount", (uint32_t)((twaiStatusOk ? twaiNow.bus_error_count : 0)));
+  // CAN-B 0x3FD DMS clone diagnostics (see vehicle_logic.h / can_runtime.h).
+  jw.u32("dmsTxOk", dmsTxOk);
+  jw.u32("dmsTxFail", dmsTxFail);
+  jw.u32("dmsTxFailBackoffCount", dmsTxFailBackoffCount);
+  jw.u32("dmsTxFailTimeoutCount", dmsTxFailTimeoutCount);
+  jw.u32("dmsTxFailOtherCount", dmsTxFailOtherCount);
+  jw.u32("dmsClearedMaxGapMs", dmsClearedMaxGapMs);
+  jw.u32("mux1BackoffBusErrorCount", mux1BackoffBusErrorCount);
+  jw.u32("mux1BackoffErrPassCount", mux1BackoffErrPassCount);
+  jw.u32("mux1BackoffBusOffCount", mux1BackoffBusOffCount);
+  jw.u32("mux1RetryExhaustedCount", mux1RetryExhaustedCount);
+  jw.u32("mux1KeepaliveDeferredCount", mux1KeepaliveDeferredCount);
+  jw.u32("mux1KeepaliveCollisionCount", mux1KeepaliveCollisionCount);
+  jw.u32("mux1IsolatedShotCount", mux1IsolatedShotCount);
   jw.boolean("twaiBusOffSnapshotValid", busOffSnap.valid);
   jw.u32("twaiBusOffSnapshotAgeMs", (uint32_t)((busOffSnap.valid && canBRecordCurrent ? statsNow - busOffSnap.capturedMs : 999999UL)));
   jw.u32("twaiBusOffSnapshotRxGapMs", (uint32_t)(busOffSnap.rxGapMs));
@@ -3209,6 +3223,8 @@ static bool resetRuntimeStats() {
 
   portENTER_CRITICAL(&dmsMux);
   dmsTxOk = dmsTxFail = 0;
+  dmsTxFailBackoffCount = dmsTxFailTimeoutCount = dmsTxFailOtherCount = 0;
+  dmsClearedMaxGapMs = 0;
   portEXIT_CRITICAL(&dmsMux);
   portENTER_CRITICAL(&turnIntentMux);
   visualDebugRxCount = 0;
@@ -3262,7 +3278,11 @@ static bool resetRuntimeStats() {
   canTwaiLastBusOffSnapshot = {};
   canTwaiErrorAlertWindow = {};
   canTwaiBusOffAlertEvidence = {};
+  mux1BackoffBusErrorCount = mux1BackoffErrPassCount = mux1BackoffBusOffCount = 0;
   portEXIT_CRITICAL(&canRecoveryMux);
+  mux1RetryExhaustedCount = 0;
+  mux1KeepaliveDeferredCount = mux1KeepaliveCollisionCount = 0;
+  mux1IsolatedShotCount = 0;
   canTaskDiagnosticsResetPure(canTaskMcpDiagnostics);
   canTaskDiagnosticsResetPure(canTaskTwaiDiagnostics);
   canARxDiagnosticsResetPure(canARxDiagnostics);

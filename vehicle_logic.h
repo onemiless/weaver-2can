@@ -73,6 +73,30 @@ static constexpr uint32_t MUX1_KEEPALIVE_PERIOD_MS = 120u;
 static constexpr uint32_t MUX1_KEEPALIVE_MAX_AGE_MS = 410u;
 static constexpr uint16_t MUX1_3FD_GUARD_MS = 12u;
 static constexpr uint16_t MUX1_3FD_POST_NONMUX1_GAP_MS = 3u;
+// Isolated BUS_ERROR = none for this long; why: one shot per clean second caps our TEC rise at +8/s.
+static constexpr uint32_t MUX1_ISOLATED_BUS_ERROR_GAP_MS = 1000u;
+// why: from TEC < 32 a failed shot (+8) stays far below the 96 warning / 128 error-passive limits.
+static constexpr uint8_t MUX1_ISOLATED_SHOT_TEC_LIMIT = 32u;
+// why: REC >= 128 is error passive even at low TEC, and ERR_PASS alerts only on entry.
+static constexpr uint32_t TWAI_ERROR_PASSIVE_COUNTER = 128u;
+// why: a single-shot keepalive leaves an idle queue at once; its BUS_ERROR is read within ~2 task loops.
+static constexpr int64_t MUX1_KEEPALIVE_COLLISION_WINDOW_US = 3000;
+
+// canTaskTwai only. Armed by an isolated BUS_ERROR (low TEC re-checked at send):
+// one fast-path DMS clone of a stock frame received after it, never retried.
+static bool mux1IsolatedShotArmed = false;
+static uint32_t mux1IsolatedShotArmedMs = 0;
+static int64_t mux1KeepaliveLastTxUs = 0;   // 0 = no keepalive awaiting collision attribution.
+static uint32_t mux1KeepaliveDeferredSlotMs = 0;
+static bool dmsClearedLastOkValid = false;
+static uint32_t dmsClearedLastOkMs = 0;
+// /api/system/stats diagnostics, cleared by resetRuntimeStats().
+static volatile uint32_t dmsClearedMaxGapMs = 0;  // Largest gap between OK cleared clones while DMS active.
+static volatile uint32_t dmsTxFailBackoffCount = 0, dmsTxFailTimeoutCount = 0, dmsTxFailOtherCount = 0;
+static volatile uint32_t mux1BackoffBusErrorCount = 0, mux1BackoffErrPassCount = 0, mux1BackoffBusOffCount = 0;
+static volatile uint32_t mux1RetryExhaustedCount = 0;
+static volatile uint32_t mux1KeepaliveDeferredCount = 0, mux1KeepaliveCollisionCount = 0;
+static volatile uint32_t mux1IsolatedShotCount = 0;
 
 // Fast initial retries catch immediate inter-frame gaps; wider spacing spans
 // 3-5+ ms periodic Chassis CAN bursts without exhausting budget mid-burst.
@@ -95,9 +119,30 @@ static inline bool mux1RetryReadyNow() {
 static void canTwaiHandleAlerts();
 
 static void dmsRecordTx(esp_err_t err) {
+  portENTER_CRITICAL(&canRecoveryMux);
+  const bool backoff = esp_timer_get_time() < mux1BackoffUntilUs;
+  portEXIT_CRITICAL(&canRecoveryMux);
+  const uint32_t nowMs = (uint32_t)millis();
   portENTER_CRITICAL(&dmsMux);
-  if (err == ESP_OK) { dmsTxOk++; dmsLastTxValid = true; } else dmsTxFail++;
+  if (err == ESP_OK) {
+    dmsTxOk++; dmsLastTxValid = true;
+    if (dmsClearedLastOkValid && (uint32_t)(nowMs - dmsClearedLastOkMs) > dmsClearedMaxGapMs)
+      dmsClearedMaxGapMs = (uint32_t)(nowMs - dmsClearedLastOkMs);
+    dmsClearedLastOkValid = true;
+    dmsClearedLastOkMs = nowMs;
+  } else {
+    dmsTxFail++;
+    if (err == ESP_ERR_INVALID_STATE && backoff) dmsTxFailBackoffCount++;
+    else if (err == ESP_ERR_TIMEOUT) dmsTxFailTimeoutCount++;
+    else dmsTxFailOtherCount++;
+  }
   portEXIT_CRITICAL(&dmsMux);
+}
+
+// canTaskTwai only. The shot is for a stock frame received after the isolated BUS_ERROR.
+static bool mux1IsolatedShotReady(uint32_t receivedMs) {
+  return mux1IsolatedShotArmed && (int32_t)(receivedMs - mux1IsolatedShotArmedMs) >= 0 &&
+         twaiNonSummonAdmissionOpen();
 }
 
 // Alerts and polling share the controller-wide failure count since enqueue.
@@ -146,10 +191,14 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
   }
   twai_message_t out = *msg;
   esp_err_t err = ESP_ERR_INVALID_STATE;
+  const bool admissionOpen = autopilotControlAdmissionOpen();
+  // Only a new stock DMS frame may use the isolated-BUS_ERROR shot; retry/keepalive stay paused.
+  const bool isolatedShot = !admissionOpen && !managed && requireDms &&
+      mux1IsolatedShotReady(receivedMs);
   if (!canTxAdministrativeHold && autopilotControlTransportReady() &&
       activeCanBIsChassis() &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, requiredFreshMask) &&
-      autopilotControlAdmissionOpen()) {
+      (admissionOpen || isolatedShot)) {
     const bool displayGenerationValid = displayGeneration ==
         __atomic_load_n(&mux1DisplayGeneration, __ATOMIC_ACQUIRE);
     const uint32_t nowMs = (uint32_t)millis();
@@ -178,6 +227,20 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
           return ESP_ERR_TIMEOUT;
         }
         if (retry) --mux1Retry.left;
+        // Final retry: this frame already lost the first send and MUX1_RETRY_MAX - 1 retries.
+        if (retry && !mux1Retry.left && !fromKeepalive) mux1RetryExhaustedCount++;
+      } else if (isolatedShot) {
+        // Re-read alerts: an ERR_PASS/BUS_OFF or second BUS_ERROR disarms the shot.
+        canTwaiHandleAlerts();
+        const bool shotOk = running && !st.msgs_to_tx &&
+            st.tx_error_counter < MUX1_ISOLATED_SHOT_TEC_LIMIT &&
+            st.rx_error_counter < TWAI_ERROR_PASSIVE_COUNTER &&
+            mux1IsolatedShotReady(receivedMs);
+        mux1IsolatedShotArmed = false; // One shot per isolated BUS_ERROR, sent or not.
+        if (!shotOk) {
+          xSemaphoreGive(canTxBarrierMutex);
+          return ESP_ERR_INVALID_STATE;
+        }
       }
       // Only mux1RetryService() may retry a colliding clone.
       out.flags = TWAI_MSG_FLAG_SS;
@@ -187,7 +250,10 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
       visionControlRecordTx(visionChanged, VISION_CONTROL_CHASSIS_PURE, err == ESP_OK);
       if (managed && dmsChanged) dmsRecordTx(err);
       if (retry && err == ESP_ERR_TIMEOUT) mux1Retry.failedUs = esp_timer_get_time();
-      if (running && err == ESP_OK) {
+      if (fromKeepalive && err == ESP_OK) mux1KeepaliveLastTxUs = esp_timer_get_time();
+      if (isolatedShot) {
+        if (err == ESP_OK) mux1IsolatedShotCount++; // Never arms a retry.
+      } else if (running && err == ESP_OK) {
         const uint8_t retryLeft = retry ? mux1Retry.left
             : keepalive ? MUX1_KEEPALIVE_RETRY_MAX : MUX1_RETRY_MAX;
         const uint32_t armedMs = retry ? mux1Retry.armedMs : nowMs;
@@ -213,9 +279,11 @@ static void mux1ObserveAny3fd(uint32_t nowMs, bool isMux1) {
   if (mux1BusPhase.hasLast) {
     const uint32_t gap = (uint32_t)(nowMs - mux1BusPhase.lastAny3fdMs);
     if (gap >= 20u && gap <= 600u) {
+      mux1BusPhase.prevPeriodMs = mux1BusPhase.periodMs;
       mux1BusPhase.periodMs = (uint16_t)gap;
     } else if (gap > 600u) {
       mux1BusPhase.periodMs = 0u;
+      mux1BusPhase.prevPeriodMs = 0u;
     }
   }
   mux1BusPhase.lastAny3fdMs = nowMs;
@@ -224,15 +292,17 @@ static void mux1ObserveAny3fd(uint32_t nowMs, bool isMux1) {
 }
 
 static bool mux1KeepaliveSafeWindow(uint32_t nowMs) {
-  if (!mux1BusPhase.hasLast) return true;
+  // Unknown cadence: defer instead of risking a collision with an unseen stock 0x3FD page.
+  if (!mux1BusPhase.hasLast || !mux1BusPhase.periodMs) return false;
   const uint32_t elapsed = (uint32_t)(nowMs - mux1BusPhase.lastAny3fdMs);
   if (!mux1BusPhase.lastWasMux1 && elapsed < MUX1_3FD_POST_NONMUX1_GAP_MS) return false;
-  if (mux1BusPhase.periodMs >= (uint16_t)(MUX1_3FD_GUARD_MS * 2u + 6u)) {
-    const uint32_t lo = (uint32_t)mux1BusPhase.periodMs - MUX1_3FD_GUARD_MS;
-    const uint32_t hi = (uint32_t)mux1BusPhase.periodMs + MUX1_3FD_GUARD_MS;
-    if (elapsed >= lo && elapsed <= hi) return false;
-  }
-  return true;
+  // Guard both recent gaps so alternating mux-page cadences are both avoided.
+  auto guarded = [elapsed](uint16_t periodMs) {
+    return periodMs >= (uint16_t)(MUX1_3FD_GUARD_MS * 2u + 6u) &&
+           elapsed + MUX1_3FD_GUARD_MS >= periodMs &&
+           elapsed <= (uint32_t)periodMs + MUX1_3FD_GUARD_MS;
+  };
+  return !guarded(mux1BusPhase.periodMs) && !guarded(mux1BusPhase.prevPeriodMs);
 }
 
 // canTaskTwai only. Cache the latest stock 0x3FD mux1 frame for +15 ms
@@ -263,7 +333,13 @@ static void mux1KeepaliveService() {
   if (!dmsControlActive() || mux1Retry.left) return;
   if ((int32_t)(now - mux1Keepalive.nextTxMs) < 0) return;
   if (!autopilotControlAdmissionOpen()) return; // Backoff pauses, not cancels.
-  if (!mux1KeepaliveSafeWindow(now)) return;    // Defer across other stock 0x3FD mux slots.
+  if (!mux1KeepaliveSafeWindow(now)) {          // Defer across other stock 0x3FD mux slots.
+    if (mux1KeepaliveDeferredSlotMs != mux1Keepalive.nextTxMs) {
+      mux1KeepaliveDeferredSlotMs = mux1Keepalive.nextTxMs; // Count each slot once.
+      mux1KeepaliveDeferredCount++;
+    }
+    return;
+  }
   const esp_err_t err = mux1DisplayTransmit(&mux1Keepalive.stock, mux1Keepalive.epoch,
                                             CAN_TX_FRESH_VH, false, mux1Keepalive.receivedMs,
                                             true, false, true);
@@ -618,6 +694,8 @@ static constexpr uint16_t TWAI_TX_QUEUE_LEN = 16;
 static constexpr uint16_t TWAI_PARK_NON_R79_QUEUE_LIMIT = 14;
 static constexpr uint16_t TWAI_SUMMON_NON_R79_QUEUE_LIMIT = 6;
 static constexpr uint8_t  TWAI_RX_DRAIN_BUDGET = 64;
+// why: 8 frames (~2 ms of bus at 500 kbit/s) keeps retry latency near its 0.3-2 ms spacing.
+static constexpr uint8_t  TWAI_RX_RETRY_SERVICE_FRAMES = 8;
 static constexpr uint32_t TWAI_QUEUE_TELEMETRY_PERIOD_MS = 50;
 
 static volatile uint32_t twaiTxQueueNow = 0;
@@ -1331,10 +1409,14 @@ static void retiredLabSpeedSettingsCleanup() {
 // bit43 cleared (plus any Visual Speed Control overlay) while AP is active.
 // Returns true when this stock frame was claimed, even if enqueue failed.
 static bool dmsTransmit(const twai_message_t &src, uint32_t receivedMs = (uint32_t)millis()) {
-  if (src.data_length_code < 8u || readMuxID(src.data) != 1u ||
-      !dmsControlActive() || canTxAdministrativeHold || !autopilotControlTransportReady()) return false;
+  if (src.data_length_code < 8u || readMuxID(src.data) != 1u) return false;
   twai_message_t out = src;
-  if (!getBit(out.data, DMS_ENABLE_CABIN_CAMERA_BIT_PURE)) return false;
+  // The cleared-clone gap only spans time with DMS active and stock bit43 = 1.
+  if (!dmsControlActive() || !getBit(out.data, DMS_ENABLE_CABIN_CAMERA_BIT_PURE)) {
+    dmsClearedLastOkValid = false;
+    return false;
+  }
+  if (canTxAdministrativeHold || !autopilotControlTransportReady()) return false;
   const esp_err_t err = mux1DisplayTransmit(&out, canTxEpochSnapshot(), CAN_TX_FRESH_VH, false,
       receivedMs, true);
   dmsRecordTx(err);
