@@ -85,7 +85,7 @@ code += state[state.index("static constexpr uint8_t CAN_TX_FRESH_PARTY"):
 for name in ("canTxBarrierAllowsMaskedPure", "canTxBarrierInvalidatePreservePure"):
     code += function(state, name)
 code += "\nCanTxBarrierState canTxBarrierState{1, 3};\n"
-code += "\nint canRecoveryMux=0; int64_t mux1BackoffUntilUs=0, fakeUs=0;\nint64_t esp_timer_get_time(){return fakeUs;}\n"
+code += "\nint canRecoveryMux=0; int64_t mux1BackoffUntilUs=0, fakeUs=0;\nint64_t esp_timer_get_time(){return fakeUs;}\nbool pendingErrPass=false; // Undrained ERR_PASS alert: draining starts the 1000 ms pause.\nvoid canTwaiHandleAlerts(){if(pendingErrPass){pendingErrPass=false;mux1BackoffUntilUs=fakeUs+1000000;}}\n"
 code += function(core[core.index("static bool canBTxBackoffActive()"):], "canBTxBackoffActive")
 for name in ("canTxCancellationGenerationSnapshot", "canTxTwaiTransmitWithMaskTagged",
              "canTxTwaiTransmitWithMaskTaggedGuarded", "canTxTwaiTransmitWithMaskValidated",
@@ -104,7 +104,7 @@ void reset() {
   sendsA=sendsB=0; countryOverrideMapMode=1; countryOverrideMode=1; countryOverrideCancelGeneration=1;
   mux1Cancels=0;
   canTxBarrierState={1,3}; labMenuEnabled=true; admission=true;
-  canTxAdministrativeHold=false; mcpReady=twaiReady=true; mutexBusy=false; mux1BackoffUntilUs=fakeUs=0;
+  canTxAdministrativeHold=false; mcpReady=twaiReady=true; mutexBusy=false; mux1BackoffUntilUs=fakeUs=0; pendingErrPass=false;
   exitHook=nullptr; takeHook=nullptr;
 }
 void switchKorea() { assert(countryOverrideSetModeWithBarrier(2)); }
@@ -134,6 +134,18 @@ int main() {
     assert(canTxTwaiTransmitWithMaskValidated(&f,1,CAN_TX_FRESH_VH,CAN_TX_TRACE_SOURCE_DEFAULT,prepare,nullptr,&attempted)==want);
     assert(attempted==!active && prepared==!active && sendsB==(active ? 0 : 3));
   }
+  // A pending ERR_PASS is drained inside each wrapper before its gate; the validated
+  // wrapper rejects before prepareUnderBarrier(), so speed-orch state is not armed.
+  for (int wrapper=0; wrapper<3; ++wrapper) {
+    reset(); fakeUs=5000; pendingErrPass=true;
+    twai_message_t f{0x3C2,false,false,8,{}};
+    uint32_t generation=1; bool attempted=true; prepared=false;
+    const esp_err_t err = wrapper==0 ? canTxTwaiTransmitWithMaskTagged(&f,1,CAN_TX_FRESH_VH,CAN_TX_TRACE_SOURCE_DEFAULT)
+        : wrapper==1 ? canTxTwaiTransmitWithMaskTaggedGuarded(&f,1,CAN_TX_FRESH_VH,CAN_TX_TRACE_SOURCE_DEFAULT,&generation,1)
+        : canTxTwaiTransmitWithMaskValidated(&f,1,CAN_TX_FRESH_VH,CAN_TX_TRACE_SOURCE_DEFAULT,prepare,nullptr,&attempted);
+    assert(err==ESP_ERR_INVALID_STATE && !sendsB && !pendingErrPass && mux1BackoffUntilUs==1005000);
+    if (wrapper==2) assert(!attempted && !prepared);
+  }
   // Actual 0x238 country 250 (France), checksum 0x34; untouched high bits,
   // road flags and low counter nibble make payload preservation observable.
   const uint8_t mapData[8]={0x01,0x02,0xFA,0x80,0x04,0x05,0x74,0x34};
@@ -153,7 +165,7 @@ int main() {
           memcpy(a.data,message ? carConfig : mapData,8);
           memcpy(b.data,a.data,8);
           activeVehicleProfile=profile; activeVehicleTopologyValue=topology;
-          for (int scenario=0; scenario<16; ++scenario) {
+          for (int scenario=0; scenario<17; ++scenario) {
             reset();
             if(scenario==1) exitHook=switchKorea;
             if(scenario==2) exitHook=recoverB;
@@ -170,10 +182,11 @@ int main() {
             if(scenario==13) countryOverrideMode=4;
             if(scenario==14) {fakeUs=1000; mux1BackoffUntilUs=1001;} // Last us of a CAN-B pause.
             if(scenario==15) {fakeUs=1001; mux1BackoffUntilUs=1001;} // Pause just ended.
+            if(scenario==16) pendingErrPass=true; // Alert raised but not yet drained by the task loop.
             if(bus==0) onA(a,1); else onB(b,1);
             // The CAN-B pause never gates the CAN A (MCP2515) route.
             const bool expected=route && (scenario==0 || scenario==3 || scenario==5 || scenario==9 || scenario==10 || scenario==12 ||
-                                          scenario==15 || (scenario==14 && bus==0));
+                                          scenario==15 || ((scenario==14 || scenario==16) && bus==0));
             assert(sendsA==(expected && bus==0 ? 1:0));
             assert(sendsB==(expected && bus==1 ? 1:0));
             if(expected) {
@@ -221,4 +234,4 @@ with tempfile.TemporaryDirectory() as td:
     subprocess.run([os.environ.get("CXX", "c++"), "-std=c++17", "-Wall", "-Wextra", "-Werror",
                     "-I", str(ROOT), str(source), "-o", str(exe)], check=True)
     subprocess.run([str(exe)], check=True)
-print("PASS production country handlers/guarded transport: 960 mode/race/route/backoff cases + 180 malformed cases")
+print("PASS production country handlers/guarded transport: 1020 mode/race/route/backoff cases + 180 malformed cases")

@@ -580,7 +580,8 @@ int main(){
  for(int edge=0;edge<2;++edge){ // The send-time limiter holds even if the shot is armed.
   reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);assert(dmsTransmit(dmsStock));assert(sends==1);status.msgs_to_tx=0;
   if(edge==0){fakeNow+=999;subMsUs=999;}else fakeNow+=1000;
-  mux1BackoffUntilUs=esp_timer_get_time()+MUX1_BUS_ERROR_BACKOFF_US;mux1IsolatedShotArmed=true;mux1IsolatedShotArmedMs=millis();
+  mux1BackoffUntilUs=mux1IsolatedShotDeadlineUs=esp_timer_get_time()+MUX1_BUS_ERROR_BACKOFF_US;
+  mux1IsolatedShotArmed=true;mux1IsolatedShotArmedMs=millis();
   assert(dmsTransmit(dmsStock));assert(sends==1+edge);
  }
  for(int restart=0;restart<2;++restart){
@@ -640,6 +641,33 @@ int main(){
  }
  reset();canTwaiObserveErrorAlerts(0u,true,millis()); // Polled BUS_OFF without an alert.
  fakeNow+=999;assert(canBTxBackoffActive());++fakeNow;assert(!canBTxBackoffActive());
+ // Round 3 fix 2: one fresh snapshot after the alert drain decides the shot, and readiness
+ // itself reads no TWAI status (Summon priority makes twaiNonSummonAdmissionOpen read it).
+ for(int over=0;over<2;++over){
+  reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);
+  alertHook=over?+[]{status.tx_error_counter=MUX1_ISOLATED_SHOT_TEC_LIMIT;}:
+                 +[]{status.rx_error_counter=TWAI_ERROR_PASSIVE_COUNTER;};
+  assert(dmsTransmit(dmsStock));assert(!sends&&!held&&!mux1IsolatedShotArmed);
+ }
+ reset();dmsOn=true;alert(TWAI_ALERT_BUS_ERROR);alertHook=+[]{admission=false;}; // A second queue read would refuse.
+ assert(dmsTransmit(dmsStock));assert(sends==1&&mux1IsolatedShotCount==1); // The empty-queue snapshot decides.
+ // Round 3 fix 3: an unused arm expires with its own 250 ms BUS_ERROR pause.
+ reset();alert(TWAI_ALERT_BUS_ERROR);assert(mux1IsolatedShotDeadlineUs==mux1BackoffUntilUs);
+ fakeNow+=249;subMsUs=999;assert(mux1IsolatedShotReady(millis())&&mux1IsolatedShotArmed);
+ ++fakeNow;subMsUs=0;assert(!mux1IsolatedShotReady(millis())&&!mux1IsolatedShotArmed);
+ mux1BackoffUntilUs=esp_timer_get_time()+MUX1_BUS_ERROR_BACKOFF_US; // Even if admission were closed again.
+ dmsOn=true;assert(dmsTransmit(dmsStock));assert(!sends&&!mux1IsolatedShotCount);
+ // Round 3 fix 4: the keepalive retry's phase/age checks use time sampled after the alert reads.
+ reset(1000);dmsOn=true;mux1ObserveAny3fd(900,false);mux1ObserveAny3fd(1000,true);
+ visionControlCacheStock(0,dmsStock.data,1,1000);mux1KeepaliveObserveStock(dmsStock,1,1000);
+ fakeNow=1086;mux1KeepaliveService();assert(sends==1&&mux1Retry.left==3);
+ lose();fakeNow=1087;alertHook=+[]{fakeNow=1088;}; // 87 ms is safe; time reaches 88 ms in the alert read.
+ mux1RetryService();assert(sends==1&&mux1Retry.left==3&&!held);
+ reset(1000);dmsOn=true;mux1ObserveAny3fd(500,true);mux1ObserveAny3fd(1000,true); // 500 ms cadence.
+ visionControlCacheStock(0,dmsStock.data,1,1000);mux1KeepaliveObserveStock(dmsStock,1,1000);
+ fakeNow=1409;mux1KeepaliveService();assert(sends==1&&mux1Retry.left==3);
+ lose();fakeNow=1410;alertHook=+[]{++fakeNow;}; // Age 410 ms passes before, 411 ms after the alert read.
+ mux1RetryService();assert(sends==1&&!mux1Retry.left&&!held);
 }
 '''
 # The retry runs only after the RX drain and the second alert read of the loop.

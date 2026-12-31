@@ -90,6 +90,7 @@ static_assert(MUX1_ISOLATED_SHOT_GAP_US >= MUX1_BUS_ERROR_BACKOFF_US, "shot gap 
 // one fast-path DMS clone of a stock frame received after it, never retried.
 static bool mux1IsolatedShotArmed = false;
 static uint32_t mux1IsolatedShotArmedMs = 0;
+static int64_t mux1IsolatedShotDeadlineUs = 0; // The arm dies with its own BUS_ERROR pause.
 // Live rate-limit state on the monotonic esp_timer clock (no millis() wrap). Neither
 // resetRuntimeStats() nor a TWAI restart clears it, so a reset cannot allow a second shot.
 static int64_t mux1LastBusFaultUs = -MUX1_ISOLATED_SHOT_GAP_US;
@@ -147,10 +148,12 @@ static void dmsRecordTx(esp_err_t err) {
 }
 
 // canTaskTwai only. The shot is for a stock frame received after the isolated BUS_ERROR.
+// Reads no TWAI status, so the final gate judges one status snapshot.
 static bool mux1IsolatedShotReady(uint32_t receivedMs) {
+  const int64_t nowUs = esp_timer_get_time();
+  if (mux1IsolatedShotArmed && nowUs >= mux1IsolatedShotDeadlineUs) mux1IsolatedShotArmed = false;
   return mux1IsolatedShotArmed && (int32_t)(receivedMs - mux1IsolatedShotArmedMs) >= 0 &&
-         esp_timer_get_time() - mux1IsolatedShotLastTryUs >= MUX1_ISOLATED_SHOT_GAP_US &&
-         twaiNonSummonAdmissionOpen();
+         nowUs - mux1IsolatedShotLastTryUs >= MUX1_ISOLATED_SHOT_GAP_US;
 }
 
 // Alerts and polling share the controller-wide failure count since enqueue.
@@ -202,7 +205,7 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
   const bool admissionOpen = autopilotControlAdmissionOpen();
   // Only a new stock DMS frame may use the isolated-BUS_ERROR shot; retry/keepalive stay paused.
   const bool isolatedShot = !admissionOpen && !managed && requireDms &&
-      mux1IsolatedShotReady(receivedMs);
+      mux1IsolatedShotReady(receivedMs) && twaiNonSummonAdmissionOpen();
   if (!canTxAdministrativeHold && autopilotControlTransportReady() &&
       activeCanBIsChassis() &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, requiredFreshMask) &&
@@ -224,17 +227,18 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
       const bool running = twai_get_status_info(&st) == ESP_OK && st.state == TWAI_STATE_RUNNING;
       canTwaiHandleAlerts();
       if (managed) {
+        const uint32_t gateMs = (uint32_t)millis(); // After the alert/status reads above.
         const bool active = retry ? (mux1Retry.left != 0u) : mux1Keepalive.valid;
         const uint32_t maxAgeMs = fromKeepalive ? MUX1_KEEPALIVE_MAX_AGE_MS : MUX1_RETRY_MAX_AGE_MS;
         const bool retryWindowExpired = retry && fromKeepalive &&
-            (uint32_t)(nowMs - mux1Retry.armedMs) > MUX1_KEEPALIVE_RETRY_MAX_AGE_MS;
+            (uint32_t)(gateMs - mux1Retry.armedMs) > MUX1_KEEPALIVE_RETRY_MAX_AGE_MS;
         if (!active || !running || retryWindowExpired ||
-            (uint32_t)(nowMs - receivedMs) > maxAgeMs) {
+            (uint32_t)(gateMs - receivedMs) > maxAgeMs) {
           xSemaphoreGive(canTxBarrierMutex);
           return ESP_ERR_INVALID_STATE;
         }
         // Keepalive-derived retries re-check the stock 0x3FD phase guard too.
-        if (st.msgs_to_tx || (fromKeepalive && !mux1KeepaliveSafeWindow(nowMs))) {
+        if (st.msgs_to_tx || (fromKeepalive && !mux1KeepaliveSafeWindow(gateMs))) {
           xSemaphoreGive(canTxBarrierMutex);
           return ESP_ERR_TIMEOUT;
         }
@@ -242,7 +246,8 @@ static esp_err_t mux1DisplayTransmit(const twai_message_t *msg,
         // Final retry: this frame already lost the first send and MUX1_RETRY_MAX - 1 retries.
         if (retry && !mux1Retry.left && !fromKeepalive) mux1RetryExhaustedCount++;
       } else if (isolatedShot) {
-        // The alert reads above disarm on ERR_PASS/BUS_OFF or a second BUS_ERROR.
+        // The alert reads above disarm on ERR_PASS/BUS_OFF or a second BUS_ERROR. One
+        // status snapshot decides; an empty TX queue also satisfies Summon queue admission.
         const bool shotOk = running && !st.msgs_to_tx &&
             st.tx_error_counter < MUX1_ISOLATED_SHOT_TEC_LIMIT &&
             st.rx_error_counter < TWAI_ERROR_PASSIVE_COUNTER &&
@@ -709,6 +714,8 @@ static const char *alcStateName(uint8_t v) {
 static constexpr uint16_t TWAI_TX_QUEUE_LEN = 16;
 static constexpr uint16_t TWAI_PARK_NON_R79_QUEUE_LIMIT = 14;
 static constexpr uint16_t TWAI_SUMMON_NON_R79_QUEUE_LIMIT = 6;
+static_assert(TWAI_PARK_NON_R79_QUEUE_LIMIT > 0 && TWAI_SUMMON_NON_R79_QUEUE_LIMIT > 0,
+              "the isolated shot's empty-queue check implies Summon queue admission");
 static constexpr uint8_t  TWAI_RX_DRAIN_BUDGET = 64;
 // why: 8 frames (~2 ms of bus at 500 kbit/s) keeps retry latency near its 0.3-2 ms spacing.
 static constexpr uint8_t  TWAI_RX_RETRY_SERVICE_FRAMES = 8;

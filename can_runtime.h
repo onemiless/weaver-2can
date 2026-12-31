@@ -225,6 +225,7 @@ static void canTwaiObserveErrorAlerts(uint32_t errorMask, bool busOff,
     // ERR_PASS/BUS_OFF or a repeated BUS_ERROR disarms; only an isolated one arms.
     mux1IsolatedShotArmed = isolatedBusError;
     mux1IsolatedShotArmedMs = now;
+    mux1IsolatedShotDeadlineUs = mux1BackoffUntilUs; // Isolated: this BUS_ERROR's own 250 ms end.
     mux1Retry.left = 0;
     mux1Keepalive.valid = false;
   } else if (errorMask & TWAI_ALERT_TX_FAILED) {

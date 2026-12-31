@@ -380,6 +380,7 @@ static esp_err_t canTxTwaiTransmitWithMaskTagged(
     return ESP_ERR_TIMEOUT;
   }
   esp_err_t err = ESP_ERR_INVALID_STATE;
+  canTwaiHandleAlerts(); // A pending ERR_PASS/BUS_OFF/BUS_ERROR starts the pause before this check.
   if (!canTxAdministrativeHold && twaiReady && !canBTxBackoffActive() &&
       canTxBarrierAllowsMaskedPure(canTxBarrierState, expectedEpoch, requiredFreshMask))
     err = twai_transmit(msg, 0);
@@ -412,6 +413,7 @@ static esp_err_t canTxTwaiTransmitWithMaskTaggedGuarded(
     return ESP_ERR_TIMEOUT;
   }
   esp_err_t err = ESP_ERR_INVALID_STATE;
+  canTwaiHandleAlerts(); // A pending ERR_PASS/BUS_OFF/BUS_ERROR starts the pause before this check.
   if (!canTxAdministrativeHold && twaiReady && !canBTxBackoffActive() &&
       canTxCancellationGenerationSnapshot(generation) == expectedGeneration &&
       canTxBarrierAllowsMaskedPure(
@@ -435,6 +437,8 @@ static esp_err_t canTxTwaiTransmitWithMaskValidated(
   }
   esp_err_t err = ESP_ERR_INVALID_STATE;
   bool attempted = false;
+  // Drain alerts first: a pending fault rejects before prepareUnderBarrier() mutates caller state.
+  canTwaiHandleAlerts();
   if (!canTxAdministrativeHold && twaiReady && !canBTxBackoffActive() &&
       canTxBarrierAllowsMaskedPure(
           canTxBarrierState, expectedEpoch, requiredFreshMask) &&

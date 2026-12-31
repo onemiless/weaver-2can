@@ -97,6 +97,7 @@ static void refreshSummonState();
 static bool twaiReadQueueStatus(twai_status_info_t *out);
 static bool twaiNonSummonAdmissionOpen();
 static bool canBTxBackoffActive();
+static void canTwaiHandleAlerts();
 static uint8_t canPhysicalFreshMaskNow(uint32_t now);
 static esp_err_t canTxTwaiTransmitWithMask(const twai_message_t *msg, uint32_t expectedEpoch, uint8_t requiredFreshMask);
 static inline uint32_t readBitsLE(const uint8_t *data, int startBit, int len);

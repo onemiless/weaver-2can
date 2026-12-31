@@ -116,7 +116,8 @@ send = transmit.index("autopilotControlTransmitLocked(&out, 0)", second)
 assert "twai_get_status_info(" not in transmit[second:send]
 assert transmit.index("} else if (isolatedShot) {", second) < transmit.index("mux1IsolatedShotLastTryUs = esp_timer_get_time();", second) < send
 assert "} else if (!running || !autopilotControlAdmissionOpen()) {" in transmit[second:send]
-assert "(fromKeepalive && !mux1KeepaliveSafeWindow(nowMs))" in transmit[second:send]
+assert "(fromKeepalive && !mux1KeepaliveSafeWindow(gateMs))" in transmit[second:send]
+assert "const uint32_t gateMs = (uint32_t)millis();" in transmit[second:send]
 assert "if (err == ESP_OK) mux1IsolatedShotCount++; // Never arms a retry." in transmit
 
 # Every generic CAN-B TWAI wrapper obeys the shared pause before twai_transmit().
